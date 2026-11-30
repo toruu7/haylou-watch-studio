@@ -1962,23 +1962,26 @@ def build_battery_widget(batt_cfg):
                 _pt(r_sp_base, 1.6), _pt(r_sp_wid, 4.6),
             ]
             sh_poly = [
-                _pt(r_tip, 0.0, 2.2, 2.6), _pt(r_sp_wid, -4.6, 2.2, 2.6), _pt(r_sp_base, -1.6, 2.2, 2.6),
-                _pt(r_tail, -1.8, 2.2, 2.6), _pt(r_tail, 1.8, 2.2, 2.6),
-                _pt(r_sp_base, 1.6, 2.2, 2.6), _pt(r_sp_wid, 4.6, 2.2, 2.6),
+                _pt(r_tip, 0.0, 1.5, 1.8), _pt(r_sp_wid, -4.4, 1.5, 1.8), _pt(r_sp_base, -1.5, 1.5, 1.8),
+                _pt(r_tail, -1.6, 1.5, 1.8), _pt(r_tail, 1.6, 1.5, 1.8),
+                _pt(r_sp_base, 1.5, 1.5, 1.8), _pt(r_sp_wid, 4.4, 1.5, 1.8),
             ]
-            ds.polygon(sh_poly, fill=(0, 10, 6, 150))
-            sh_im = sh_im.filter(ImageFilter.GaussianBlur(radius=2.0 * S))
+            ds.polygon(sh_poly, fill=(0, 10, 6, 145))
 
             # Split 3D beveled gold needle: bright lit half + shaded antique gold half
-            poly_left = [_pt(r_tip, 0.0), _pt(r_sp_wid, -4.6), _pt(r_sp_base, -1.6), _pt(r_tail, -1.8), _pt(r_tail, 0.0)]
-            poly_right = [_pt(r_tip, 0.0), _pt(r_tail, 0.0), _pt(r_tail, 1.8), _pt(r_sp_base, 1.6), _pt(r_sp_wid, 4.6)]
+            poly_left = [_pt(r_tip, 0.0), _pt(r_sp_wid, -4.4), _pt(r_sp_base, -1.5), _pt(r_tail, -1.6), _pt(r_tail, 0.0)]
+            poly_right = [_pt(r_tip, 0.0), _pt(r_tail, 0.0), _pt(r_tail, 1.6), _pt(r_sp_base, 1.5), _pt(r_sp_wid, 4.4)]
             df.polygon(poly_left, fill=(*hi_rgb, 255))
             df.polygon(poly_right, fill=(*sh_rgb, 255))
-            df.line([_pt(r_tip, 0.0), _pt(r_tail, 0.0)], fill=(255, 246, 206, 210), width=max(1, int(0.6 * S)))
             # Center gold collar ring
-            hr = 5.5 * S
+            hr = 5.2 * S
             df.ellipse((lcx - hr, lcy - hr, lcx + hr, lcy + hr), fill=(*col_rgb, 255), outline=(*sh_rgb, 255), width=max(1, S))
-            frames.append(Image.alpha_composite(sh_im, fg_im).resize((bw, bh), Image.Resampling.LANCZOS))
+            fr = Image.alpha_composite(sh_im, fg_im).resize((bw, bh), Image.Resampling.LANCZOS)
+            # Snap soft fringe alpha & posterize to keep 11-frame ARGB565-RLE footprint ultra-compact
+            rr, gg, bb, aa = fr.split()
+            aa = aa.point([0 if v < 40 else (255 if v > 205 else 128) for v in range(256)])
+            fr = _posterize_for_rle(Image.merge("RGBA", (rr, gg, bb, aa)), bits=4)
+            frames.append(fr)
         return bx0, by0, frames
 
     if style == "bar":
@@ -2698,6 +2701,13 @@ def compile_config_to_bin(config, out_bin_path, save_preview_path=None):
     prev_blob = encode_image_rle_argb565(prev_img)
     if len(prev_blob) > 65_000:
         prev_blob = encode_image_rle_argb565(_posterize_for_rle(prev_img, bits=5))
+    if len(prev_blob) > 75_000:
+        # Compact watchface-picker thumbnail only (zero effect on live 466x466 display)
+        pr_r, pr_g, pr_b, pr_a = prev_img.split()
+        pr_q = Image.merge("RGB", (pr_r, pr_g, pr_b)).filter(ImageFilter.GaussianBlur(radius=1.05))
+        pr_q = pr_q.quantize(colors=20, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert("RGB")
+        pr_a = pr_a.point([0 if v < 32 else 255 for v in range(256)])
+        prev_blob = encode_image_rle_argb565(Image.merge("RGBA", (*pr_q.split(), pr_a)))
 
     bg_cfg = config.get("background", {})
     anim_specs = normalize_anim_sprites(config)
