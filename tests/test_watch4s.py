@@ -304,6 +304,42 @@ class TestWatchfaceCompiler(unittest.TestCase):
             self.assertLess(len(raw), 450 * 1024, f"Prospex PADI exceeded 450KB: {len(raw)} B")
             self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
 
+    def test_builtin_montrex_avanti_templates_compile_under_budget(self):
+        mdir = os.path.join(REPO_ROOT, "studio", "assets", "montrex_avanti")
+        for fn in ("dial_clean.png", "dial_fungus.png", "hand_hour.png", "hand_min.png", "hand_sec.png", "hand_cap.png"):
+            self.assertTrue(os.path.isfile(os.path.join(mdir, fn)), f"Missing {fn}")
+
+        for variant in ("dial_clean.png", "dial_fungus.png"):
+            cfg = {
+                "layer_order": ["background", "date", "hands"],
+                "background": {"mode": "image", "image_path": os.path.join(mdir, variant), "brightness": 100, "vignette": 0},
+                "date": {"enabled": True, "format": "DD", "show_year": False, "x": 350, "y": 233, "font_size": 17, "spacing": 0, "color": "#141816", "stroke_width": 0, "stroke_color": "#f5f5f0"},
+                "analog_hands": {
+                    "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
+                    "hour_image_path": os.path.join(mdir, "hand_hour.png"),
+                    "min_image_path": os.path.join(mdir, "hand_min.png"),
+                    "sec_image_path": os.path.join(mdir, "hand_sec.png"),
+                    "cap_image_path": os.path.join(mdir, "hand_cap.png"),
+                    "hour_length": 126, "min_length": 178, "sec_length": 222,
+                    "hour_tail_pct": 14.3, "min_tail_pct": 11.2, "sec_tail_pct": 18.9, "cap_size": 20,
+                },
+                "digital_clock": {"enabled": False}, "bezel": {"enabled": False}, "weather": {"enabled": False},
+                "bluetooth": {"enabled": False}, "weekday": {"enabled": False}, "telemetry": {"enabled": False},
+            }
+            with tempfile.TemporaryDirectory() as td:
+                out = os.path.join(td, f"{variant}.bin")
+                watchface_compiler.compile_config_to_bin(cfg, out)
+                with open(out, "rb") as f:
+                    raw = f.read()
+                info = watchface_compiler.inspect_watchface_bin(raw)
+                self.assertTrue(info["valid"], info.get("errors"))
+                self.assertTrue(info["within_flash_budget"])
+                for op in ("01 00", "01 0d", "01 0a"):
+                    self.assertIn(op, info["opcodes"])
+                self.assertEqual(info["opcodes"].count("01 0a"), 3)
+                self.assertLess(len(raw), 256 * 1024, f"Montrex {variant} exceeded 4x64KB sectors: {len(raw)} B")
+                self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
+
     def test_builtin_pipboy_3000_static_template_compiles_under_budget(self):
         bg_fp = os.path.join(REPO_ROOT, "studio", "assets", "pipboy_3000", "bg_pipboy_green.png")
         self.assertTrue(os.path.isfile(bg_fp), f"Missing {bg_fp}")
