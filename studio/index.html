@@ -2059,7 +2059,7 @@
       if (style === "native_bar") { g.metric = "battery"; if (!g.width || g.width > 120) g.width = 56; g.height = g.height || 24; }
       if (style === "omnitrix_low_red") { g.metric = "battery"; g.color = "#ff1818"; g.threshold_pct = 50; g.brightness = 90; }
       if (style === "ring_mask") { g.metric = "battery"; g.color = "#161a1e"; g.thickness = 8; g.radius_inset = 3; }
-      if (style === "power_reserve_needle") { g.metric = "battery"; g.color = g.color || "#dfc173"; g.x = 233; g.y = 233; g.start_angle = g.start_angle ?? -79; g.end_angle = g.end_angle ?? 34; g.length = g.length ?? 141; g.tail = g.tail ?? 18; }
+      if (style === "power_reserve_needle") { g.metric = "battery"; g.color = g.color || "#dfc173"; g.x = 233; g.y = 233; g.start_angle = g.start_angle ?? -79; g.end_angle = g.end_angle ?? 34; g.length = g.length ?? 141; g.tail = g.tail ?? 0; }
       bindGaugeInspector(g.id);
       renderLayerList();
       syncDragChips();
@@ -3128,7 +3128,7 @@
           gauges: [
             {
               id: "g_power_reserve", enabled: true, kind: "progress", metric: "battery", style: "power_reserve_needle",
-              color: "#dfc173", start_angle: -79, end_angle: 34, length: 141, tail: 18, x: 233, y: 233
+              color: "#dfc173", start_angle: -79, end_angle: 34, length: 141, tail: 0, x: 233, y: 233
             }
           ],
           date: {

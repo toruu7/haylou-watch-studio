@@ -233,7 +233,7 @@ class TestWatchfaceCompiler(unittest.TestCase):
         # Verify power_reserve_needle generates 11 distinct sweep frames for 0%..100% battery
         _gx, _gy, n_frames = watchface_compiler.build_battery_widget({
             "metric": "battery", "style": "power_reserve_needle", "color": "#dfc173",
-            "start_angle": -79, "end_angle": 34, "length": 141, "tail": 18, "x": 233, "y": 233,
+            "start_angle": -79, "end_angle": 34, "length": 141, "tail": 0, "x": 233, "y": 233,
         })
         self.assertEqual(len(n_frames), 11)
         self.assertNotEqual(n_frames[0].tobytes(), n_frames[10].tobytes())
@@ -241,7 +241,7 @@ class TestWatchfaceCompiler(unittest.TestCase):
         cfg = {
             "layer_order": ["background", "gauge:g_power_reserve", "date", "hands"],
             "background": {"mode": "image", "image_path": os.path.join(pdir, "dial.png"), "brightness": 100, "vignette": 0},
-            "gauges": [{"id": "g_power_reserve", "enabled": True, "kind": "progress", "metric": "battery", "style": "power_reserve_needle", "color": "#dfc173", "start_angle": -79, "end_angle": 34, "length": 141, "tail": 18, "x": 233, "y": 233}],
+            "gauges": [{"id": "g_power_reserve", "enabled": True, "kind": "progress", "metric": "battery", "style": "power_reserve_needle", "color": "#dfc173", "start_angle": -79, "end_angle": 34, "length": 141, "tail": 0, "x": 233, "y": 233}],
             "date": {"enabled": True, "format": "DD", "show_year": False, "x": 233, "y": 314, "font_size": 18, "spacing": 0, "color": "#ecd38a", "stroke_width": 1, "stroke_color": "#04160e"},
             "analog_hands": {
                 "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
@@ -266,6 +266,7 @@ class TestWatchfaceCompiler(unittest.TestCase):
             for op in ("01 00", "01 12", "01 0d", "01 0a"):
                 self.assertIn(op, info["opcodes"])
             self.assertEqual(info["opcodes"].count("01 0a"), 3)
+            self.assertLess(len(raw), 256 * 1024, f"Presage exceeded 4x64KB sectors: {len(raw)} B")
             self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
 
     def test_builtin_seiko_prospex_padi_template_compiles_under_budget(self):
@@ -300,6 +301,7 @@ class TestWatchfaceCompiler(unittest.TestCase):
             for op in ("01 00", "01 0d", "01 0a"):
                 self.assertIn(op, info["opcodes"])
             self.assertEqual(info["opcodes"].count("01 0a"), 3)
+            self.assertLess(len(raw), 450 * 1024, f"Prospex PADI exceeded 450KB: {len(raw)} B")
             self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
 
     def test_amazfit_huami_bitmap_unpacker(self):

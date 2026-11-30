@@ -1918,19 +1918,19 @@ def build_battery_widget(batt_cfg):
         a_start = float(batt_cfg.get("start_angle", -79.0))
         a_end = float(batt_cfg.get("end_angle", 34.0))
         n_len = max(48.0, min(195.0, float(batt_cfg.get("length", 142.0))))
-        n_tail = max(0.0, min(48.0, float(batt_cfg.get("tail", 20.0))))
+        n_tail = max(0.0, min(48.0, float(batt_cfg.get("tail", 0.0))))
         # Compute tight bounding box covering all 11 sweep positions (keeps RLE size minimal)
-        xs = [px_c - 16.0, px_c + 16.0]
-        ys = [py_c - 16.0, py_c + 16.0]
+        xs = [px_c - 4.0, px_c + 4.0]
+        ys = [py_c - 4.0, py_c + 4.0]
         for step in range(11):
             ang = math.radians(a_start + (a_end - a_start) * (step / 10.0))
             ca, sa = math.cos(ang), math.sin(ang)
             xs.extend([px_c + n_len * ca, px_c - n_tail * ca])
             ys.extend([py_c + n_len * sa, py_c - n_tail * sa])
-        bx0 = max(0, int(math.floor(min(xs) - 12.0)))
-        by0 = max(0, int(math.floor(min(ys) - 12.0)))
-        bx1 = min(W, int(math.ceil(max(xs) + 12.0)))
-        by1 = min(H, int(math.ceil(max(ys) + 12.0)))
+        bx0 = max(0, int(math.floor(min(xs) - 4.0)))
+        by0 = max(0, int(math.floor(min(ys) - 4.0)))
+        bx1 = min(W, int(math.ceil(max(xs) + 4.0)))
+        by1 = min(H, int(math.ceil(max(ys) + 4.0)))
         bw, bh = max(24, bx1 - bx0), max(24, by1 - by0)
 
         hi_rgb = (min(255, col_rgb[0] + 38), min(255, col_rgb[1] + 32), min(255, col_rgb[2] + 44))
@@ -1946,42 +1946,34 @@ def build_battery_widget(batt_cfg):
             def _pt(rv, tv, ox=0.0, oy=0.0):
                 return (lcx + (rv * ux + tv * nx_v + ox) * S, lcy + (rv * uy + tv * ny_v + oy) * S)
 
-            sh_im = Image.new("RGBA", (bw * S, bh * S), (0, 0, 0, 0))
             fg_im = Image.new("RGBA", (bw * S, bh * S), (0, 0, 0, 0))
-            ds = ImageDraw.Draw(sh_im)
             df = ImageDraw.Draw(fg_im)
 
-            # Seiko 4R57 spearhead power-reserve silhouette: slender needle + distinctive kite spear near tip
+            # Seiko 4R57 spearhead power-reserve silhouette: crisp contact edge + split 3D beveled gold
             r_tip = n_len
             r_sp_wid = n_len - 13.0
             r_sp_base = n_len - 23.0
             r_tail = -n_tail
-            poly_full = [
-                _pt(r_tip, 0.0), _pt(r_sp_wid, -4.6), _pt(r_sp_base, -1.6),
-                _pt(r_tail, -1.8), _pt(r_tail, 1.8),
-                _pt(r_sp_base, 1.6), _pt(r_sp_wid, 4.6),
-            ]
             sh_poly = [
-                _pt(r_tip, 0.0, 1.5, 1.8), _pt(r_sp_wid, -4.4, 1.5, 1.8), _pt(r_sp_base, -1.5, 1.5, 1.8),
-                _pt(r_tail, -1.6, 1.5, 1.8), _pt(r_tail, 1.6, 1.5, 1.8),
-                _pt(r_sp_base, 1.5, 1.5, 1.8), _pt(r_sp_wid, 4.4, 1.5, 1.8),
+                _pt(r_tip, 0.0, 1.3, 1.5), _pt(r_sp_wid, -4.4, 1.3, 1.5), _pt(r_sp_base, -1.5, 1.3, 1.5),
+                _pt(r_tail, -1.5, 1.3, 1.5), _pt(r_tail, 1.5, 1.3, 1.5),
+                _pt(r_sp_base, 1.5, 1.3, 1.5), _pt(r_sp_wid, 4.4, 1.3, 1.5),
             ]
-            ds.polygon(sh_poly, fill=(0, 10, 6, 145))
+            df.polygon(sh_poly, fill=(0, 12, 7, 160))
 
-            # Split 3D beveled gold needle: bright lit half + shaded antique gold half
-            poly_left = [_pt(r_tip, 0.0), _pt(r_sp_wid, -4.4), _pt(r_sp_base, -1.5), _pt(r_tail, -1.6), _pt(r_tail, 0.0)]
-            poly_right = [_pt(r_tip, 0.0), _pt(r_tail, 0.0), _pt(r_tail, 1.6), _pt(r_sp_base, 1.5), _pt(r_sp_wid, 4.4)]
+            poly_left = [_pt(r_tip, 0.0), _pt(r_sp_wid, -4.4), _pt(r_sp_base, -1.5), _pt(r_tail, -1.5), _pt(r_tail, 0.0)]
+            poly_right = [_pt(r_tip, 0.0), _pt(r_tail, 0.0), _pt(r_tail, 1.5), _pt(r_sp_base, 1.5), _pt(r_sp_wid, 4.4)]
             df.polygon(poly_left, fill=(*hi_rgb, 255))
             df.polygon(poly_right, fill=(*sh_rgb, 255))
-            # Center gold collar ring
-            hr = 5.2 * S
-            df.ellipse((lcx - hr, lcy - hr, lcx + hr, lcy + hr), fill=(*col_rgb, 255), outline=(*sh_rgb, 255), width=max(1, S))
-            fr = Image.alpha_composite(sh_im, fg_im).resize((bw, bh), Image.Resampling.LANCZOS)
-            # Snap soft fringe alpha & posterize to keep 11-frame ARGB565-RLE footprint ultra-compact
+            if n_tail > 0:
+                hr = 4.8 * S
+                df.ellipse((lcx - hr, lcy - hr, lcx + hr, lcy + hr), fill=(*col_rgb, 255), outline=(*sh_rgb, 255), width=max(1, S))
+            fr = fg_im.resize((bw, bh), Image.Resampling.LANCZOS)
+            # Crisp metallic edge alpha & clean 6-tone gold+shadow palette for ultra-compact RLE
             rr, gg, bb, aa = fr.split()
-            aa = aa.point([0 if v < 40 else (255 if v > 205 else 128) for v in range(256)])
-            fr = _posterize_for_rle(Image.merge("RGBA", (rr, gg, bb, aa)), bits=4)
-            frames.append(fr)
+            aa = aa.point([0 if v < 120 else 255 for v in range(256)])
+            qrgb = Image.merge("RGB", (rr, gg, bb)).quantize(colors=4, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert("RGB")
+            frames.append(Image.merge("RGBA", (*qrgb.split(), aa)))
         return bx0, by0, frames
 
     if style == "bar":
@@ -2701,13 +2693,28 @@ def compile_config_to_bin(config, out_bin_path, save_preview_path=None):
     prev_blob = encode_image_rle_argb565(prev_img)
     if len(prev_blob) > 65_000:
         prev_blob = encode_image_rle_argb565(_posterize_for_rle(prev_img, bits=5))
-    if len(prev_blob) > 75_000:
+    if len(prev_blob) > 45_000:
         # Compact watchface-picker thumbnail only (zero effect on live 466x466 display)
         pr_r, pr_g, pr_b, pr_a = prev_img.split()
-        pr_q = Image.merge("RGB", (pr_r, pr_g, pr_b)).filter(ImageFilter.GaussianBlur(radius=1.05))
-        pr_q = pr_q.quantize(colors=20, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert("RGB")
-        pr_a = pr_a.point([0 if v < 32 else 255 for v in range(256)])
-        prev_blob = encode_image_rle_argb565(Image.merge("RGBA", (*pr_q.split(), pr_a)))
+        pr_q = Image.merge("RGB", (pr_r, pr_g, pr_b)).filter(ImageFilter.GaussianBlur(radius=2.0))
+        pr_q = pr_q.quantize(colors=8, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert("RGB")
+        pr_a = pr_a.point([0 if v < 48 else 255 for v in range(256)])
+        p_comp = Image.merge("RGBA", (*pr_q.split(), pr_a))
+        # Horizontal RLE snap on picker thumbnail only for compact watch storage
+        pw_s, ph_s = p_comp.size
+        psrc = p_comp.load()
+        for py_s in range(ph_s):
+            ppr, ppg, ppb, ppa = 0, 0, 0, 0
+            for px_s in range(pw_s):
+                rr_s, gg_s, bb_s, aa_s = psrc[px_s, py_s]
+                if aa_s == 0:
+                    rr_s = gg_s = bb_s = 0
+                if px_s > 0 and aa_s == ppa and (abs(rr_s - ppr) + abs(gg_s - ppg) + abs(bb_s - ppb) <= 36):
+                    psrc[px_s, py_s] = (ppr, ppg, ppb, ppa)
+                else:
+                    psrc[px_s, py_s] = (rr_s, gg_s, bb_s, aa_s)
+                    ppr, ppg, ppb, ppa = rr_s, gg_s, bb_s, aa_s
+        prev_blob = encode_image_rle_argb565(p_comp)
 
     bg_cfg = config.get("background", {})
     anim_specs = normalize_anim_sprites(config)
