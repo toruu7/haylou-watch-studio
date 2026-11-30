@@ -7,7 +7,7 @@
 
 An all-in-one, **point-and-click Watchface Studio** and **Haylou Fun companion app patcher** for the **Haylou Watch 4S** (`LS26` · `466×466` Round AMOLED).
 
-- **Design custom watchfaces in your browser** — photos without a forced clock, custom fonts, analog hands, live weather/steps/HR/battery gauges, animated GIFs, tap-to-switch multi-scene dials (Ben 10 Omnitrix, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler), or imported Amazfit `.bin` dials.
+- **Design custom watchfaces in your browser** — photos without a forced clock, custom fonts, analog hands, live weather/steps/HR/battery gauges, animated GIFs, tap-to-switch multi-scene dials (Ben 10 Omnitrix, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler), photorealistic mechanical horology dials (Seiko Presage Mockingbird, Seiko Prospex PADI Diver), or imported Amazfit `.bin` dials.
 - **Unlock & fix the Haylou Fun Android app** — enables hidden Watch 4S health cards, fixes cycling phantom steps & missing speed/HR charts, fixes Health Connect sleep sync crashes, adds night-only wrist-wake off, and rings your watch for WhatsApp/Messenger/Telegram/Discord/Instagram/Viber calls with working wrist reject.
 - **100% safe & reversible** — never flashes watch firmware or bootloaders. Everything installs through the watch's official cloud watchface slot, and switching faces on the watch restores stock dials instantly.
 - **No Java or Android Studio required** — runs purely on Python.
@@ -104,7 +104,7 @@ You only need to do this once so Haylou Fun accepts your custom watchfaces and i
 
 1. Plug your phone into your PC over USB (keep the screen unlocked).
 2. In Watch 4S Studio (**Designer** tab), either:
-   - Pick one of the **14 built-in templates** in the left sidebar (like **Alien Force · 5 Holograms**, **Pip-Boy 3000 · 4 Themes**, **16-Bit RPG Boss Battle**, **X-Ray Caseback Peeler**, **Tactical Weather HUD**, **Diver Chronograph**, **Fitness HUD**, or **Pure Photo (No Clock)**), **or**
+   - Pick one of the **17 built-in templates** in the left sidebar (like **Seiko Presage · Mockingbird**, **Seiko Prospex · PADI Diver**, **Alien Force · 5 Holograms**, **Pip-Boy 3000 · 4 Themes**, **16-Bit RPG Boss Battle**, **X-Ray Caseback Peeler**, **Tactical Weather HUD**, **Diver Chronograph**, **Fitness HUD**, or **Pure Photo (No Clock)**), **or**
    - Upload your own photo, GIF, custom `.ttf`/`.otf` font, or even an Amazfit `.bin` watchface, and drag elements directly on the round preview.
 3. Click **`Save & Push`** (or open the **Gallery** tab and click **`Push to Watch`**). Studio compiles your `.bin` file, checks that it fits safely inside the watch's `960 KB` limit, and copies it straight to your phone.
 4. Now pick up your phone and open **Haylou Fun** (with your Watch 4S connected):

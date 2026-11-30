@@ -741,6 +741,8 @@
         <div>
           <div class="rail-head"><div class="rail-group-title">Templates</div></div>
           <div class="tpl-list">
+            <button class="tpl-btn" onclick="applyTemplate('seiko_presage')">Seiko Presage · Mockingbird <span class="tpl-swatch" style="background:linear-gradient(135deg,#0f5c3a 55%,#dfc173 55%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('seiko_prospex_padi')">Seiko Prospex · PADI Diver <span class="tpl-swatch" style="background:linear-gradient(135deg,#1d2e3d 55%,#c4d67c 55%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('rpg_boss_battle')">16-Bit RPG Boss Battle <span class="tpl-swatch" style="background:linear-gradient(135deg,#34d366 33%,#38d8ff 33%,#38d8ff 66%,#a855f7 66%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('xray_caseback')">X-Ray Caseback Peeler <span class="tpl-swatch" style="background:linear-gradient(135deg,#2c3544 33%,#38bdf8 33%,#38bdf8 66%,#f97316 66%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('alien_force_holograms')">Alien Force · 5 Holograms <span class="tpl-swatch" style="background:linear-gradient(135deg,#39ff14 55%,#ff1818 55%)"></span></button>
@@ -1218,9 +1220,9 @@
             <div id="handCustomOpts" class="sub-box" style="display:none;">
               <div style="font-size:11.5px; color:var(--label-secondary);">Upload transparent PNG hands pointing straight up (12 o'clock). Blank slots fall back to classic hands.</div>
               <div id="handSlotsContainer" style="display:flex; flex-direction:column; gap:7px;"></div>
-              <div class="prop-row"><label>Hour Length <span class="tabular" id="handHourLenVal">132px</span></label><input type="range" id="handHourLen" min="60" max="180" value="132" oninput="document.getElementById('handHourLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
-              <div class="prop-row"><label>Minute Length <span class="tabular" id="handMinLenVal">184px</span></label><input type="range" id="handMinLen" min="80" max="220" value="184" oninput="document.getElementById('handMinLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
-              <div class="prop-row"><label>Second Length <span class="tabular" id="handSecLenVal">208px</span></label><input type="range" id="handSecLen" min="80" max="226" value="208" oninput="document.getElementById('handSecLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label>Hour Length <span class="tabular" id="handHourLenVal">132px</span></label><input type="range" id="handHourLen" min="60" max="210" value="132" oninput="document.getElementById('handHourLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label>Minute Length <span class="tabular" id="handMinLenVal">184px</span></label><input type="range" id="handMinLen" min="80" max="260" value="184" oninput="document.getElementById('handMinLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label>Second Length <span class="tabular" id="handSecLenVal">208px</span></label><input type="range" id="handSecLen" min="80" max="310" value="208" oninput="document.getElementById('handSecLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
               <div class="prop-inline">
                 <div class="prop-row"><label>Tail Pivot <span class="tabular" id="handTailVal">14%</span></label><input type="range" id="handTail" min="0" max="40" value="14" oninput="document.getElementById('handTailVal').textContent=this.value+'%'; schedulePreview()" /></div>
                 <div class="prop-row"><label>Cap Size <span class="tabular" id="handCapSzVal">28px</span></label><input type="range" id="handCapSz" min="16" max="60" value="28" oninput="document.getElementById('handCapSzVal').textContent=this.value+'px'; schedulePreview()" /></div>
@@ -1398,6 +1400,7 @@
                 <option value="bar">Horizontal Bar (01 12)</option>
                 <option value="pixel_bar">16-Bit Pixel HP/MP Bar (01 12)</option>
                 <option value="subdial_arc">Horological Sub-Dial Arc (01 12)</option>
+                <option value="power_reserve_needle">Horological Power Reserve Needle (01 12)</option>
                 <option value="icon">Battery Pill Icon (01 12)</option>
                 <option value="omnitrix_low_red">Omnitrix &lt;50% Red Timeout (01 12)</option>
                 <option value="native_bar">Native Dynamic Battery Fill Bar (01 05)</option>
@@ -1639,6 +1642,9 @@
     let inlineBgData = "";
     let inlineBgPath = "";
     let customHandsData = { hour: "", min: "", sec: "", cap: "" };
+    let customHandsPaths = { hour: "", min: "", sec: "", cap: "" };
+    let customHandsMeta = {};
+    let dateExtraOpts = {};
     let tapPreviewIndex = 0;
     let tapDayNightThemes = [
       { label: "Midnight Cyber", c1: "#060b18", c2: "#132244" },
@@ -2033,11 +2039,12 @@
     function syncGaugeFieldVisibility(style) {
       const isNative = style === "native_bar";
       const isOmniLow = style === "omnitrix_low_red";
+      const isNeedle = style === "power_reserve_needle";
       const isRingOrArc = ["ring", "ring_mask", "inner_ring", "arc", "top_arc", "left_arc", "right_arc"].includes(style);
-      const isPos = ["bar", "pixel_bar", "subdial_arc", "icon", "native_bar"].includes(style);
+      const isPos = ["bar", "pixel_bar", "subdial_arc", "power_reserve_needle", "icon", "native_bar"].includes(style);
       document.getElementById("gMetricRow").style.display = (isNative || isOmniLow) ? "none" : "flex";
       document.getElementById("gBorderColRow").style.display = isNative ? "flex" : "none";
-      document.getElementById("gThickRow").style.display = (isNative || isOmniLow) ? "none" : "flex";
+      document.getElementById("gThickRow").style.display = (isNative || isOmniLow || isNeedle) ? "none" : "flex";
       document.getElementById("gInsetRow").style.display = isRingOrArc ? "flex" : "none";
       document.getElementById("gDimRow").style.display = (isNative || style === "bar" || style === "pixel_bar") ? "flex" : "none";
       document.getElementById("gPosBox").style.display = isPos ? "flex" : "none";
@@ -2052,6 +2059,7 @@
       if (style === "native_bar") { g.metric = "battery"; if (!g.width || g.width > 120) g.width = 56; g.height = g.height || 24; }
       if (style === "omnitrix_low_red") { g.metric = "battery"; g.color = "#ff1818"; g.threshold_pct = 50; g.brightness = 90; }
       if (style === "ring_mask") { g.metric = "battery"; g.color = "#161a1e"; g.thickness = 8; g.radius_inset = 3; }
+      if (style === "power_reserve_needle") { g.metric = "battery"; g.color = g.color || "#dfc173"; g.x = 233; g.y = 233; g.start_angle = g.start_angle ?? -79; g.end_angle = g.end_angle ?? 34; g.length = g.length ?? 141; g.tail = g.tail ?? 18; }
       bindGaugeInspector(g.id);
       renderLayerList();
       syncDragChips();
@@ -2325,12 +2333,15 @@
       ];
       document.getElementById("handSlotsContainer").innerHTML = roles.map(([role, title, sub]) => {
         const data = customHandsData[role];
+        const bpath = customHandsPaths[role];
+        const previewSrc = data || (bpath && bpath.startsWith("builtin://") ? ("/builtin-assets/" + bpath.slice("builtin://".length)) : "");
+        const hasAsset = !!(data || bpath);
         return `
           <div class="hand-slot">
-            <div class="hand-thumb">${data ? `<img src="${data}" alt="${title}" />` : '<span style="font-size:11px; color:var(--label-tertiary);">PNG</span>'}</div>
-            <div class="hand-meta"><b>${title}</b><span>${data ? "Custom PNG loaded" : sub}</span></div>
-            <button type="button" class="btn btn-xs" onclick="document.getElementById('handUpload_${role}').click()">${data ? "Replace" : "Upload"}</button>
-            ${data ? `<button type="button" class="btn btn-danger btn-xs" onclick="customHandsData.${role}=''; renderCustomHandSlots(); schedulePreview(0)">×</button>` : ""}
+            <div class="hand-thumb">${previewSrc ? `<img src="${previewSrc}" alt="${title}" />` : '<span style="font-size:11px; color:var(--label-tertiary);">PNG</span>'}</div>
+            <div class="hand-meta"><b>${title}</b><span>${data ? "Custom PNG loaded" : (bpath ? "Built-in horological PNG" : sub)}</span></div>
+            <button type="button" class="btn btn-xs" onclick="document.getElementById('handUpload_${role}').click()">${hasAsset ? "Replace" : "Upload"}</button>
+            ${hasAsset ? `<button type="button" class="btn btn-danger btn-xs" onclick="customHandsData.${role}=''; customHandsPaths.${role}=''; renderCustomHandSlots(); schedulePreview(0)">×</button>` : ""}
             <input type="file" id="handUpload_${role}" accept="image/png,image/webp,image/*" style="display:none" onchange="uploadHandPng('${role}', this.files[0]); this.value='';" />
           </div>`;
       }).join("");
@@ -2342,6 +2353,8 @@
       const r = new FileReader();
       r.onload = e => {
         customHandsData[role] = e.target.result;
+        customHandsPaths[role] = "";
+        delete customHandsMeta[role + "_tail_pct"];
         renderCustomHandSlots();
         schedulePreview(0);
       };
@@ -2699,11 +2712,19 @@
           min_image_data: customHandsData.min || undefined,
           sec_image_data: customHandsData.sec || undefined,
           cap_image_data: customHandsData.cap || undefined,
+          hour_image_path: (!customHandsData.hour && customHandsPaths.hour) ? customHandsPaths.hour : undefined,
+          min_image_path: (!customHandsData.min && customHandsPaths.min) ? customHandsPaths.min : undefined,
+          sec_image_path: (!customHandsData.sec && customHandsPaths.sec) ? customHandsPaths.sec : undefined,
+          cap_image_path: (!customHandsData.cap && customHandsPaths.cap) ? customHandsPaths.cap : undefined,
           hour_length: parseInt(document.getElementById("handHourLen").value),
           min_length: parseInt(document.getElementById("handMinLen").value),
           sec_length: parseInt(document.getElementById("handSecLen").value),
           tail_pct: parseInt(document.getElementById("handTail").value),
           cap_size: parseInt(document.getElementById("handCapSz").value),
+          ...(customHandsMeta.exact_pivot ? { exact_pivot: true } : {}),
+          ...(customHandsMeta.hour_tail_pct !== undefined ? { hour_tail_pct: customHandsMeta.hour_tail_pct } : {}),
+          ...(customHandsMeta.min_tail_pct !== undefined ? { min_tail_pct: customHandsMeta.min_tail_pct } : {}),
+          ...(customHandsMeta.sec_tail_pct !== undefined ? { sec_tail_pct: customHandsMeta.sec_tail_pct } : {}),
         },
         weekday: {
           enabled: document.getElementById("wkEnabled").checked,
@@ -2728,6 +2749,7 @@
           year_size: parseInt(document.getElementById("dateYearSize").value),
           year_x: parseInt(document.getElementById("dateYearX").value),
           year_y: parseInt(document.getElementById("dateYearY").value),
+          ...dateExtraOpts,
         },
         telemetry: {
           enabled: document.getElementById("telemEnabled").checked,
@@ -2894,6 +2916,17 @@
         sec:  h.sec_image_data || "",
         cap:  h.cap_image_data || "",
       };
+      customHandsPaths = {
+        hour: h.hour_image_path || "",
+        min:  h.min_image_path || "",
+        sec:  h.sec_image_path || "",
+        cap:  h.cap_image_path || "",
+      };
+      customHandsMeta = {};
+      if (h.exact_pivot) customHandsMeta.exact_pivot = true;
+      if (h.hour_tail_pct !== undefined) customHandsMeta.hour_tail_pct = h.hour_tail_pct;
+      if (h.min_tail_pct !== undefined) customHandsMeta.min_tail_pct = h.min_tail_pct;
+      if (h.sec_tail_pct !== undefined) customHandsMeta.sec_tail_pct = h.sec_tail_pct;
       setSlider("handHourLen", h.hour_length ?? 132, "px");
       setSlider("handMinLen", h.min_length ?? 184, "px");
       setSlider("handSecLen", h.sec_length ?? 208, "px");
@@ -2913,6 +2946,10 @@
 
       // Date & Year
       const dt = cfg.date || {};
+      dateExtraOpts = {};
+      if (dt.spacing !== undefined) dateExtraOpts.spacing = dt.spacing;
+      if (dt.stroke_width !== undefined) dateExtraOpts.stroke_width = dt.stroke_width;
+      if (dt.stroke_color !== undefined) dateExtraOpts.stroke_color = dt.stroke_color;
       document.getElementById("dateEnabled").checked = !!dt.enabled;
       document.getElementById("dateFmt").value = dt.format || "MM/DD";
       document.getElementById("dateMonUpper").checked = dt.month_uppercase !== false;
@@ -3078,6 +3115,65 @@
           analog_hands: { enabled: true, style: "omnitrix_glass", color: "#d8e2ec", accent_color: "#ffffff", show_seconds: true, center_cap: false },
           bezel: { enabled: false }, weather: { enabled: false }, bluetooth: { enabled: false },
           digital_clock: { enabled: false }, weekday: { enabled: false }, date: { enabled: false }, telemetry: { enabled: false }
+        });
+      } else if (t === "seiko_presage") {
+        document.getElementById("presetName").value = "Seiko Presage Mockingbird";
+        loadConfigIntoUI({
+          layer_order: ["background", "gauge:g_power_reserve", "date", "hands"],
+          background: {
+            mode: "image",
+            image_path: "builtin://seiko_presage/dial.png",
+            brightness: 100, vignette: 0
+          },
+          gauges: [
+            {
+              id: "g_power_reserve", enabled: true, kind: "progress", metric: "battery", style: "power_reserve_needle",
+              color: "#dfc173", start_angle: -79, end_angle: 34, length: 141, tail: 18, x: 233, y: 233
+            }
+          ],
+          date: {
+            enabled: true, format: "DD", show_year: false,
+            x: 233, y: 314, font_size: 18, spacing: 0,
+            color: "#ecd38a", stroke_width: 1, stroke_color: "#04160e"
+          },
+          analog_hands: {
+            enabled: true, style: "custom", exact_pivot: true, show_seconds: true, center_cap: true,
+            hour_image_path: "builtin://seiko_presage/hand_hour.png",
+            min_image_path: "builtin://seiko_presage/hand_min.png",
+            sec_image_path: "builtin://seiko_presage/hand_sec.png",
+            cap_image_path: "builtin://seiko_presage/hand_cap.png",
+            hour_length: 152, min_length: 218, sec_length: 250,
+            hour_tail_pct: 17.1, min_tail_pct: 11.9, sec_tail_pct: 21.6, tail_pct: 15, cap_size: 22
+          },
+          digital_clock: { enabled: false }, bezel: { enabled: false }, weather: { enabled: false },
+          bluetooth: { enabled: false }, weekday: { enabled: false }, telemetry: { enabled: false }, tap_switch: { enabled: false }
+        });
+      } else if (t === "seiko_prospex_padi") {
+        document.getElementById("presetName").value = "Seiko Prospex PADI Diver";
+        loadConfigIntoUI({
+          layer_order: ["background", "date", "hands"],
+          background: {
+            mode: "image",
+            image_path: "builtin://seiko_prospex_padi/dial.png",
+            brightness: 100, vignette: 0
+          },
+          date: {
+            enabled: true, format: "DD", show_year: false,
+            x: 406, y: 233, font_size: 26, spacing: 0,
+            color: "#c0cf58", stroke_width: 0, stroke_color: "#040608"
+          },
+          analog_hands: {
+            enabled: true, style: "custom", exact_pivot: true, show_seconds: true, center_cap: true,
+            hour_image_path: "builtin://seiko_prospex_padi/hand_hour.png",
+            min_image_path: "builtin://seiko_prospex_padi/hand_min.png",
+            sec_image_path: "builtin://seiko_prospex_padi/hand_sec.png",
+            cap_image_path: "builtin://seiko_prospex_padi/hand_cap.png",
+            hour_length: 180, min_length: 238, sec_length: 298,
+            hour_tail_pct: 20.0, min_tail_pct: 15.1, sec_tail_pct: 24.8, tail_pct: 18, cap_size: 20
+          },
+          digital_clock: { enabled: false }, bezel: { enabled: false }, weather: { enabled: false },
+          bluetooth: { enabled: false }, weekday: { enabled: false }, telemetry: { enabled: false },
+          tap_switch: { enabled: false }, gauges: []
         });
       } else if (t === "rpg_boss_battle") {
         document.getElementById("presetName").value = "16-Bit RPG Boss Battle";

@@ -1474,18 +1474,20 @@ def _composite_telemetry_icons(bg_rgba, telem_assets):
 # Analog Hands (01 0a): 7 Procedural Styles + Custom PNG Uploads
 # --------------------------------------------------------------------------- #
 
-def _load_custom_hand_png(path, target_len, tail_pct=14):
+def _load_custom_hand_png(path, target_len, tail_pct=14, exact_pivot=False):
     """Load an uploaded transparent PNG hand (pointing up at 12 o'clock) and position pivot at (233, 233)."""
     if not path or not os.path.isfile(path):
         return None
     try:
         with Image.open(path) as im:
             raw = im.convert("RGBA")
-        # Trim empty transparent margin cleanly
-        bbox = raw.getbbox()
-        if bbox:
-            raw = raw.crop(bbox)
-        target_h = max(40, min(228, int(target_len)))
+        # Preserve symmetric horizontal pivot axis for precision-authored hands (exact_pivot=True),
+        # otherwise trim empty transparent margin cleanly for arbitrary user uploads.
+        if not exact_pivot:
+            bbox = raw.getbbox()
+            if bbox:
+                raw = raw.crop(bbox)
+        target_h = max(40, min(320, int(target_len)))
         scale = target_h / max(1, raw.height)
         target_w = max(4, min(140, int(round(raw.width * scale))))
         resized = raw.resize((target_w, target_h), Image.Resampling.LANCZOS)
@@ -1535,10 +1537,12 @@ def build_analog_hands(hand_cfg):
     if style == "custom":
         fallback = {h[0]: h for h in _build_classic_set()}
         tail_pct = float(hand_cfg.get("tail_pct", hand_cfg.get("custom_tail_pct", 14)))
+        exact_pivot = bool(hand_cfg.get("exact_pivot", False))
         hands = []
         for hid, key, def_len in ((0, "hour", 132), (1, "min", 184), (2, "sec", 208)):
             custom_len = int(hand_cfg.get(f"{key}_length", def_len))
-            loaded = _load_custom_hand_png(hand_cfg.get(f"{key}_image_path"), custom_len, tail_pct)
+            hand_tail = float(hand_cfg.get(f"{key}_tail_pct", tail_pct))
+            loaded = _load_custom_hand_png(hand_cfg.get(f"{key}_image_path"), custom_len, hand_tail, exact_pivot=exact_pivot)
             if loaded:
                 hx, hy, himg = loaded
                 hands.append((hid, hx, hy, himg))
@@ -1906,6 +1910,76 @@ def build_battery_widget(batt_cfg):
                 d.arc(box, start=a_end - sweep, end=a_end, fill=c, width=thickness * S)
             frames.append(img.resize((sz, sz), Image.Resampling.LANCZOS))
         return bx, by, frames
+
+    if style == "power_reserve_needle":
+        # Horological center-pivoted 3D beveled mechanical power-reserve spear needle (0% -> 100% across start_angle..end_angle)
+        px_c = float(batt_cfg.get("x", CX))
+        py_c = float(batt_cfg.get("y", CY))
+        a_start = float(batt_cfg.get("start_angle", -79.0))
+        a_end = float(batt_cfg.get("end_angle", 34.0))
+        n_len = max(48.0, min(195.0, float(batt_cfg.get("length", 142.0))))
+        n_tail = max(0.0, min(48.0, float(batt_cfg.get("tail", 20.0))))
+        # Compute tight bounding box covering all 11 sweep positions (keeps RLE size minimal)
+        xs = [px_c - 16.0, px_c + 16.0]
+        ys = [py_c - 16.0, py_c + 16.0]
+        for step in range(11):
+            ang = math.radians(a_start + (a_end - a_start) * (step / 10.0))
+            ca, sa = math.cos(ang), math.sin(ang)
+            xs.extend([px_c + n_len * ca, px_c - n_tail * ca])
+            ys.extend([py_c + n_len * sa, py_c - n_tail * sa])
+        bx0 = max(0, int(math.floor(min(xs) - 12.0)))
+        by0 = max(0, int(math.floor(min(ys) - 12.0)))
+        bx1 = min(W, int(math.ceil(max(xs) + 12.0)))
+        by1 = min(H, int(math.ceil(max(ys) + 12.0)))
+        bw, bh = max(24, bx1 - bx0), max(24, by1 - by0)
+
+        hi_rgb = (min(255, col_rgb[0] + 38), min(255, col_rgb[1] + 32), min(255, col_rgb[2] + 44))
+        sh_rgb = (max(0, int(col_rgb[0] * 0.62)), max(0, int(col_rgb[1] * 0.58)), max(0, int(col_rgb[2] * 0.45)))
+        S = 3
+        lcx = (px_c - bx0) * S
+        lcy = (py_c - by0) * S
+        for step in range(11):
+            ang = math.radians(a_start + (a_end - a_start) * (step / 10.0))
+            ux, uy = math.cos(ang), math.sin(ang)
+            nx_v, ny_v = -uy, ux
+
+            def _pt(rv, tv, ox=0.0, oy=0.0):
+                return (lcx + (rv * ux + tv * nx_v + ox) * S, lcy + (rv * uy + tv * ny_v + oy) * S)
+
+            sh_im = Image.new("RGBA", (bw * S, bh * S), (0, 0, 0, 0))
+            fg_im = Image.new("RGBA", (bw * S, bh * S), (0, 0, 0, 0))
+            ds = ImageDraw.Draw(sh_im)
+            df = ImageDraw.Draw(fg_im)
+
+            # Seiko 4R57 spearhead power-reserve silhouette: slender needle + distinctive kite spear near tip
+            r_tip = n_len
+            r_sp_wid = n_len - 13.0
+            r_sp_base = n_len - 23.0
+            r_tail = -n_tail
+            poly_full = [
+                _pt(r_tip, 0.0), _pt(r_sp_wid, -4.6), _pt(r_sp_base, -1.6),
+                _pt(r_tail, -1.8), _pt(r_tail, 1.8),
+                _pt(r_sp_base, 1.6), _pt(r_sp_wid, 4.6),
+            ]
+            sh_poly = [
+                _pt(r_tip, 0.0, 2.2, 2.6), _pt(r_sp_wid, -4.6, 2.2, 2.6), _pt(r_sp_base, -1.6, 2.2, 2.6),
+                _pt(r_tail, -1.8, 2.2, 2.6), _pt(r_tail, 1.8, 2.2, 2.6),
+                _pt(r_sp_base, 1.6, 2.2, 2.6), _pt(r_sp_wid, 4.6, 2.2, 2.6),
+            ]
+            ds.polygon(sh_poly, fill=(0, 10, 6, 150))
+            sh_im = sh_im.filter(ImageFilter.GaussianBlur(radius=2.0 * S))
+
+            # Split 3D beveled gold needle: bright lit half + shaded antique gold half
+            poly_left = [_pt(r_tip, 0.0), _pt(r_sp_wid, -4.6), _pt(r_sp_base, -1.6), _pt(r_tail, -1.8), _pt(r_tail, 0.0)]
+            poly_right = [_pt(r_tip, 0.0), _pt(r_tail, 0.0), _pt(r_tail, 1.8), _pt(r_sp_base, 1.6), _pt(r_sp_wid, 4.6)]
+            df.polygon(poly_left, fill=(*hi_rgb, 255))
+            df.polygon(poly_right, fill=(*sh_rgb, 255))
+            df.line([_pt(r_tip, 0.0), _pt(r_tail, 0.0)], fill=(255, 246, 206, 210), width=max(1, int(0.6 * S)))
+            # Center gold collar ring
+            hr = 5.5 * S
+            df.ellipse((lcx - hr, lcy - hr, lcx + hr, lcy + hr), fill=(*col_rgb, 255), outline=(*sh_rgb, 255), width=max(1, S))
+            frames.append(Image.alpha_composite(sh_im, fg_im).resize((bw, bh), Image.Resampling.LANCZOS))
+        return bx0, by0, frames
 
     if style == "bar":
         bw = max(60, min(260, int(batt_cfg.get("width", 120))))

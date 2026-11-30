@@ -225,6 +225,83 @@ class TestWatchfaceCompiler(unittest.TestCase):
                 self.assertIn(op, info["opcodes"])
             self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
 
+    def test_builtin_seiko_presage_template_compiles_under_budget(self):
+        pdir = os.path.join(REPO_ROOT, "studio", "assets", "seiko_presage")
+        for fn in ("dial.png", "hand_hour.png", "hand_min.png", "hand_sec.png", "hand_cap.png"):
+            self.assertTrue(os.path.isfile(os.path.join(pdir, fn)), f"Missing {fn}")
+
+        # Verify power_reserve_needle generates 11 distinct sweep frames for 0%..100% battery
+        _gx, _gy, n_frames = watchface_compiler.build_battery_widget({
+            "metric": "battery", "style": "power_reserve_needle", "color": "#dfc173",
+            "start_angle": -79, "end_angle": 34, "length": 141, "tail": 18, "x": 233, "y": 233,
+        })
+        self.assertEqual(len(n_frames), 11)
+        self.assertNotEqual(n_frames[0].tobytes(), n_frames[10].tobytes())
+
+        cfg = {
+            "layer_order": ["background", "gauge:g_power_reserve", "date", "hands"],
+            "background": {"mode": "image", "image_path": os.path.join(pdir, "dial.png"), "brightness": 100, "vignette": 0},
+            "gauges": [{"id": "g_power_reserve", "enabled": True, "kind": "progress", "metric": "battery", "style": "power_reserve_needle", "color": "#dfc173", "start_angle": -79, "end_angle": 34, "length": 141, "tail": 18, "x": 233, "y": 233}],
+            "date": {"enabled": True, "format": "DD", "show_year": False, "x": 233, "y": 314, "font_size": 18, "spacing": 0, "color": "#ecd38a", "stroke_width": 1, "stroke_color": "#04160e"},
+            "analog_hands": {
+                "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
+                "hour_image_path": os.path.join(pdir, "hand_hour.png"),
+                "min_image_path": os.path.join(pdir, "hand_min.png"),
+                "sec_image_path": os.path.join(pdir, "hand_sec.png"),
+                "cap_image_path": os.path.join(pdir, "hand_cap.png"),
+                "hour_length": 152, "min_length": 218, "sec_length": 250,
+                "hour_tail_pct": 17.1, "min_tail_pct": 11.9, "sec_tail_pct": 21.6, "cap_size": 22,
+            },
+            "digital_clock": {"enabled": False}, "bezel": {"enabled": False}, "weather": {"enabled": False},
+            "bluetooth": {"enabled": False}, "weekday": {"enabled": False}, "telemetry": {"enabled": False},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "seiko_presage.bin")
+            watchface_compiler.compile_config_to_bin(cfg, out)
+            with open(out, "rb") as f:
+                raw = f.read()
+            info = watchface_compiler.inspect_watchface_bin(raw)
+            self.assertTrue(info["valid"], info.get("errors"))
+            self.assertTrue(info["within_flash_budget"])
+            for op in ("01 00", "01 12", "01 0d", "01 0a"):
+                self.assertIn(op, info["opcodes"])
+            self.assertEqual(info["opcodes"].count("01 0a"), 3)
+            self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
+
+    def test_builtin_seiko_prospex_padi_template_compiles_under_budget(self):
+        pdir = os.path.join(REPO_ROOT, "studio", "assets", "seiko_prospex_padi")
+        for fn in ("dial.png", "hand_hour.png", "hand_min.png", "hand_sec.png", "hand_cap.png"):
+            self.assertTrue(os.path.isfile(os.path.join(pdir, fn)), f"Missing {fn}")
+
+        cfg = {
+            "layer_order": ["background", "date", "hands"],
+            "background": {"mode": "image", "image_path": os.path.join(pdir, "dial.png"), "brightness": 100, "vignette": 0},
+            "date": {"enabled": True, "format": "DD", "show_year": False, "x": 406, "y": 233, "font_size": 26, "spacing": 0, "color": "#c0cf58", "stroke_width": 0, "stroke_color": "#040608"},
+            "analog_hands": {
+                "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
+                "hour_image_path": os.path.join(pdir, "hand_hour.png"),
+                "min_image_path": os.path.join(pdir, "hand_min.png"),
+                "sec_image_path": os.path.join(pdir, "hand_sec.png"),
+                "cap_image_path": os.path.join(pdir, "hand_cap.png"),
+                "hour_length": 180, "min_length": 238, "sec_length": 298,
+                "hour_tail_pct": 20.0, "min_tail_pct": 15.1, "sec_tail_pct": 24.8, "cap_size": 20,
+            },
+            "digital_clock": {"enabled": False}, "bezel": {"enabled": False}, "weather": {"enabled": False},
+            "bluetooth": {"enabled": False}, "weekday": {"enabled": False}, "telemetry": {"enabled": False},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "seiko_prospex_padi.bin")
+            watchface_compiler.compile_config_to_bin(cfg, out)
+            with open(out, "rb") as f:
+                raw = f.read()
+            info = watchface_compiler.inspect_watchface_bin(raw)
+            self.assertTrue(info["valid"], info.get("errors"))
+            self.assertTrue(info["within_flash_budget"])
+            for op in ("01 00", "01 0d", "01 0a"):
+                self.assertIn(op, info["opcodes"])
+            self.assertEqual(info["opcodes"].count("01 0a"), 3)
+            self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
+
     def test_amazfit_huami_bitmap_unpacker(self):
         # Build a synthetic Huami BM\xff\xff 64x64 32-bit BGRA bitmap inside a payload
         w, h = 64, 64
