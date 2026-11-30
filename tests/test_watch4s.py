@@ -16,17 +16,24 @@ from PIL import Image
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 STUDIO_DIR = os.path.join(REPO_ROOT, "studio")
-for p in (SCRIPTS_DIR, STUDIO_DIR):
+TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
+VOICE_BRIDGE_DIR = os.path.join(REPO_ROOT, "tools", "voice_bridge")
+for p in (SCRIPTS_DIR, STUDIO_DIR, TOOLS_DIR, VOICE_BRIDGE_DIR):
     if p not in sys.path:
         sys.path.insert(0, p)
 
 import amazfit_unpacker
 import apk_signer
+import crypto_envelope
 import dex_patcher_lib
+import jieli_fw_repacker
 import jieli_fw_unpacker
+import pc_listener
 import server as studio_server
+import watch4s_ble_tool
 import watchface_bin_maker
 import watchface_compiler
+import wrist_macro_controller
 
 
 class TestWatchfaceCompiler(unittest.TestCase):
@@ -468,6 +475,305 @@ class TestJieliFirmwareUnpacker(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertIn("0x1800", rows[0]["detail"])
         self.assertIn("0xFEEA", rows[1]["detail"])
+
+
+class TestJieliFirmwareRepacker(unittest.TestCase):
+    @staticmethod
+    def _build_synthetic_ufw(app_bytes: bytes, cfg_bytes: bytes, extra_ota: bytes = b"OTA_OK") -> bytes:
+        # Build synthetic flash.bin with root JLFS @ 0x0020 and SFC-encrypted app_dir_head @ 0x1000
+        sfc_key = 0x1607
+        flash = bytearray(b"\xff" * 0x3000)
+
+        # Root JLFS entries @ 0x0020 (uboot.boot) and 0x0040 (app_dir_head)
+        uboot_bytes = b"UBOOT_JL701N_CRC_ONLY"
+        flash[0x00A0 : 0x00A0 + len(uboot_bytes)] = uboot_bytes
+        flash[0x0020:0x0040] = jieli_fw_repacker.build_jlfs_entry(
+            None, name="uboot.boot", addr=0x00A0, length=len(uboot_bytes),
+            data_crc=jieli_fw_unpacker.jl_crc16(uboot_bytes), key=0xFFFF,
+        )
+        flash[0x0040:0x0060] = jieli_fw_repacker.build_jlfs_entry(
+            None, name="app_dir_head", addr=0x1000, length=0xFFFFFFFF,
+            data_crc=0xFFFF, key=0xFFFF,
+        )
+
+        # SFC-encrypted app_dir_head @ 0x1000: app.bin @ +0x0120, cfg_tool.bin @ +0x0900
+        app_rel = 0x0120
+        cfg_rel = 0x0900
+        flash[0x1000:0x1020] = jieli_fw_repacker.build_jlfs_entry(
+            None, name="app.bin", addr=app_rel, length=len(app_bytes),
+            data_crc=jieli_fw_unpacker.jl_crc16(app_bytes), key=sfc_key,
+        )
+        flash[0x1020:0x1040] = jieli_fw_repacker.build_jlfs_entry(
+            None, name="cfg_tool.bin", addr=cfg_rel, length=len(cfg_bytes),
+            data_crc=jieli_fw_unpacker.jl_crc16(cfg_bytes), key=(sfc_key ^ 0x08),
+        )
+        flash[0x1000 + app_rel : 0x1000 + app_rel + len(app_bytes)] = jieli_fw_repacker.sfc_xor_encrypt(
+            app_bytes, app_rel, sfc_key
+        )
+        flash[0x1000 + cfg_rel : 0x1000 + cfg_rel + len(cfg_bytes)] = jieli_fw_repacker.sfc_xor_encrypt(
+            cfg_bytes, cfg_rel, sfc_key
+        )
+        flash_bytes = bytes(flash)
+
+        # Wrap flash.bin and ota.bin into a synthetic UFW container (64 B hdr + 2x80 B part dir)
+        parts_data = [("flash.bin", 1, flash_bytes), ("ota.bin", 2, extra_ota)]
+        data_start = 0x40 + len(parts_data) * 0x50
+        body = bytearray()
+        part_entries_enc = bytearray()
+        for idx, (name, ftype, blob) in enumerate(parts_data):
+            off = data_start + len(body)
+            body.extend(blob)
+            ent = bytearray(0x50)
+            struct.pack_into("<HHHHII", ent, 0, ftype, idx, jieli_fw_unpacker.jl_crc16(blob), 0, off, len(blob))
+            nb = name.encode("ascii")
+            ent[0x40 : 0x40 + len(nb)] = nb
+            part_entries_enc.extend(jieli_fw_unpacker.jl_enc_stream(bytes(ent), 0xFFFF))
+
+        total_size = data_start + len(body)
+        hdr = bytearray(0x40)
+        struct.pack_into("<HHIH", hdr, 0, 0, 0x1F2E, total_size, len(parts_data))
+        hdr[16:22] = b"JL701N"
+        struct.pack_into("<H", hdr, 0, jieli_fw_unpacker.jl_crc16(bytes(hdr[2:0x40])))
+        return jieli_fw_unpacker.jl_enc_stream(bytes(hdr), 0xFFFF) + bytes(part_entries_enc) + bytes(body)
+
+    def test_ufw_repack_roundtrip_and_slot_guard(self):
+        orig_app = b"HAYLOU Watch 4S\x00" + bytes(range(256)) * 4
+        orig_cfg = b"CFG_TOOL_V1" + b"\x11\x22\x33\x44"
+        ufw_raw = self._build_synthetic_ufw(orig_app, orig_cfg)
+
+        patched_app = orig_app.replace(b"HAYLOU Watch 4S", b"CUSTOM Watch 4S")
+        repacked, info = jieli_fw_repacker.repack_ufw_container(ufw_raw, app_replacements={"app.bin": patched_app})
+        self.assertEqual(len(repacked), len(ufw_raw))
+        self.assertEqual(info["crc_mode"], "hdr_2_64")
+
+        # Re-unpack from scratch and confirm both app.bin (patched) and cfg_tool.bin (untouched) pass CRC16
+        v_ufw = jieli_fw_unpacker.parse_ufw_container(repacked)
+        fp = next(p for p in v_ufw["parts"] if p["name"] == "flash.bin")
+        f_blob = repacked[fp["offset"] : fp["offset"] + fp["length"]]
+        self.assertEqual(jieli_fw_unpacker.jl_crc16(f_blob), fp["data_crc"])
+        parsed_flash = jieli_fw_unpacker.parse_flash_image(f_blob)
+        self.assertTrue(parsed_flash["files"]["app.bin"]["crc_ok"])
+        self.assertTrue(parsed_flash["files"]["cfg_tool.bin"]["crc_ok"])
+        self.assertEqual(parsed_flash["files"]["app.bin"]["bytes"], patched_app)
+        self.assertEqual(parsed_flash["files"]["cfg_tool.bin"]["bytes"], orig_cfg)
+
+        # Slot overflow guard must refuse an oversized app.bin that would collide with cfg_tool.bin
+        with self.assertRaises(ValueError):
+            jieli_fw_repacker.repack_ufw_container(ufw_raw, app_replacements={"app.bin": b"\x00" * 0x900})
+
+    def test_ufw_security_audit_detects_crc_only_vs_signature(self):
+        ufw_clean = self._build_synthetic_ufw(b"APP_DATA" * 32, b"CFG_DATA" * 4)
+        res_clean = jieli_fw_repacker.audit_ufw_security(ufw_clean)
+        self.assertEqual(res_clean["verdict"], "CRC16_ONLY_LIKELY")
+        self.assertEqual(res_clean["signature_hits"], 0)
+
+        ufw_signed = self._build_synthetic_ufw(b"APP_DATA" * 32, b"CFG_DATA" * 4, extra_ota=b"VERIFY_SIGN_RSA2048")
+        res_signed = jieli_fw_repacker.audit_ufw_security(ufw_signed)
+        self.assertEqual(res_signed["verdict"], "SIGNATURE_INDICATORS_FOUND")
+        self.assertGreater(res_signed["signature_hits"], 0)
+
+    def test_ufw_audit_decrypts_sfc_metadata_parts_and_uboot(self):
+        # Verify audit_ufw_security handles w[6] encrypt_len > 0 parts (SFC-encrypted at part offset)
+        sfc_key = 0x1607
+        base = self._build_synthetic_ufw(b"APP_DATA" * 16, b"CFG_DATA" * 2)
+        ufw = jieli_fw_unpacker.parse_ufw_container(base)
+        plain_isd = b"[SYS_CFG_PARAM]\nAUTH_CODE=1;\nFLASH_WRITE_PROTECT=YES;\n"
+        # Append SFC-encrypted isd_config.ini aligned at end of synthetic container
+        new_off = (len(base) + 0x50 + 31) & ~31
+        enc_isd = jieli_fw_repacker.sfc_xor_encrypt(plain_isd, new_off, sfc_key)
+        parts_orig = ufw["parts"] + [{
+            "index": len(ufw["parts"]),
+            "type": 0x34,
+            "data_crc": jieli_fw_unpacker.jl_crc16(plain_isd),
+            "offset": new_off,
+            "length": len(plain_isd),
+            "encrypt_len": (len(plain_isd) + 31) & ~31,
+            "name": "isd_config.ini",
+        }]
+        # Rebuild 64B header + N*80B part table + body with updated offsets (+0x50 from extra entry)
+        body = bytearray()
+        part_entries_enc = bytearray()
+        data_start = 0x40 + len(parts_orig) * 0x50
+        for idx, p in enumerate(parts_orig):
+            while (data_start + len(body)) % 32 != 0:
+                body.append(0xFF)
+            off = data_start + len(body)
+            if p["name"] == "isd_config.ini":
+                blob = jieli_fw_repacker.sfc_xor_encrypt(plain_isd, off, sfc_key)
+                dcrc = jieli_fw_unpacker.jl_crc16(plain_isd)
+                elen = (len(plain_isd) + 31) & ~31
+            else:
+                blob = base[p["offset"] : p["offset"] + p["length"]]
+                dcrc = p["data_crc"]
+                elen = 0
+            body.extend(blob)
+            ent = bytearray(0x50)
+            struct.pack_into("<HHHHIIIII", ent, 0, p["type"], idx, dcrc, 0, off, len(blob), len(blob), 0, elen)
+            nb = p["name"].encode("ascii")
+            ent[0x40 : 0x40 + len(nb)] = nb
+            part_entries_enc.extend(jieli_fw_unpacker.jl_enc_stream(bytes(ent), 0xFFFF))
+
+        hdr = bytearray(0x40)
+        struct.pack_into("<HHIH", hdr, 0, 0, 0x1F2E, data_start + len(body), len(parts_orig))
+        hdr[16:22] = b"JL701N"
+        struct.pack_into("<H", hdr, 0, jieli_fw_unpacker.jl_crc16(bytes(hdr[2:0x40])))
+        ufw_with_isd = jieli_fw_unpacker.jl_enc_stream(bytes(hdr), 0xFFFF) + bytes(part_entries_enc) + bytes(body)
+
+        res = jieli_fw_repacker.audit_ufw_security(ufw_with_isd)
+        self.assertTrue(res["parts"]["isd_config.ini"]["crc_ok"])
+        self.assertTrue(res["parts"]["isd_config.ini"]["sfc_encrypted"])
+        self.assertIn("write_protect", res["parts"]["isd_config.ini"]["flags"])
+        self.assertEqual(res["verdict"], "CRC16_ONLY_LIKELY")
+
+
+class TestWatch4sBleTool(unittest.TestCase):
+    def test_feea_packet_encode_decode_and_sig_decoders(self):
+        # Verify exact CRREPA FE EA framing for queryBrightness (0x7F) and queryVibrationStrength (0xB8, 0x01)
+        p_bright = watch4s_ble_tool.encode_feea_packet(0x7F, b"")
+        self.assertEqual(p_bright, bytes([0xFE, 0xEA, 0x20, 0x05, 0x7F]))
+        d_bright = watch4s_ble_tool.decode_feea_packet(p_bright)
+        self.assertIsNotNone(d_bright)
+        self.assertEqual(d_bright["cmd_id"], 0x7F)
+        self.assertEqual(d_bright["payload"], b"")
+
+        p_vib = watch4s_ble_tool.encode_feea_packet(0xB8, b"\x01")
+        self.assertEqual(p_vib, bytes([0xFE, 0xEA, 0x20, 0x06, 0xB8, 0x01]))
+        self.assertIn("current=3, max=5", watch4s_ble_tool.format_feea_reply(0x7F, bytes([3, 5])))
+        self.assertIn("hand=left", watch4s_ble_tool.format_feea_reply(0x24, bytes([0])))
+        self.assertEqual(watch4s_ble_tool.decode_hr_measurement(bytes([0x00, 74])), 74)
+        self.assertEqual(watch4s_ble_tool.decode_hr_measurement(bytes([0x01, 0x04, 0x01])), 260)
+        self.assertEqual(watch4s_ble_tool.decode_wechat_steps(bytes([0x01, 0x39, 0x30, 0x00])), 12345)
+
+
+class TestVoiceBridge(unittest.TestCase):
+    def test_crypto_envelope_seal_open_tamper_expiry_and_replay(self):
+        psk = bytes(range(32))
+        now_ms = 1_795_880_000_000
+        env = crypto_envelope.seal_command("run pytest on backend", psk, ts_ms=now_ms)
+        self.assertEqual(env["v"], 1)
+        self.assertEqual(env["enc"], "aes-256-gcm")
+
+        with tempfile.TemporaryDirectory() as td:
+            ns = crypto_envelope.NonceStore(os.path.join(td, "nonces.json"))
+            opened = crypto_envelope.open_command(env, psk, nonce_store=ns, now_ms=now_ms + 5000)
+            self.assertEqual(opened["text"], "run pytest on backend")
+
+            # Replay must be rejected
+            with self.assertRaises(ValueError):
+                crypto_envelope.open_command(env, psk, nonce_store=ns, now_ms=now_ms + 6000)
+
+            # Tampered signature must be rejected
+            bad_sig = dict(env, sig="0" * 64)
+            with self.assertRaises(ValueError):
+                crypto_envelope.open_command(bad_sig, psk, now_ms=now_ms + 5000)
+
+            # Expired timestamp (>60s) must be rejected
+            with self.assertRaises(ValueError):
+                crypto_envelope.open_command(env, psk, now_ms=now_ms + 120_000)
+
+    def test_busy_agent_queue_and_flush(self):
+        with tempfile.TemporaryDirectory() as td:
+            st_path = os.path.join(td, "state.json")
+            with open(st_path, "w", encoding="utf-8") as f:
+                f.write('{"state": "RUN_STATE_RUNNING"}')
+
+            disp = pc_listener.VoiceBridgeDispatcher(mode="linked", state_path=st_path)
+            orig_notify = pc_listener.notify_wrist
+            orig_create = pc_listener.create_linked_conversation
+            try:
+                pc_listener.notify_wrist = lambda *a, **kw: None
+                dispatched = []
+                pc_listener.create_linked_conversation = lambda txt, sess, fresh=False: (dispatched.append((txt, fresh)) or True, "linked-thread")
+
+                status, _ = disp.dispatch_or_queue("build apk")
+                self.assertEqual(status, "queued")
+                self.assertEqual(len(disp.queue), 1)
+                self.assertEqual(dispatched, [])
+
+                with open(st_path, "w", encoding="utf-8") as f:
+                    f.write('{"state": "RUN_STATE_IDLE"}')
+                flushed = disp.flush_queue_if_idle()
+                self.assertEqual(len(flushed), 1)
+                self.assertEqual(flushed[0][0], "dispatched")
+                self.assertEqual(dispatched, [("build apk", False)])
+
+                self.assertEqual(pc_listener.parse_voice_intent("New chat, check weather"), (True, "check weather"))
+                self.assertEqual(pc_listener.parse_voice_intent("start a fresh conversation: fix tests"), (True, "fix tests"))
+                self.assertEqual(pc_listener.parse_voice_intent("run unit tests"), (False, "run unit tests"))
+            finally:
+                pc_listener.notify_wrist = orig_notify
+                pc_listener.create_linked_conversation = orig_create
+
+
+class TestWristMacroController(unittest.TestCase):
+    def test_parse_vk_and_profile_matching(self):
+        self.assertEqual(wrist_macro_controller.parse_vk("RIGHT"), 0x27)
+        self.assertEqual(wrist_macro_controller.parse_vk("m"), 0x4D)
+        self.assertEqual(wrist_macro_controller.parse_vk("F9"), 0x78)
+        self.assertEqual(wrist_macro_controller.parse_vk("0x7C"), 0x7C)
+
+        ppt = wrist_macro_controller.match_profile({"exe": "powerpnt.exe", "title": "Deck.pptx - PowerPoint"})
+        self.assertIsNotNone(ppt)
+        self.assertEqual(ppt["name"], "PowerPoint / Impress")
+
+        slides = wrist_macro_controller.match_profile({"exe": "chrome.exe", "title": "Q4 Roadmap - Google Slides - Google Chrome"})
+        self.assertIsNotNone(slides)
+        self.assertEqual(slides["name"], "Browser Slides & PDFs")
+
+        obs = wrist_macro_controller.match_profile({"exe": "obs64.exe", "title": "OBS 30.1 - Profile: Default"})
+        self.assertIsNotNone(obs)
+        self.assertEqual(obs["name"], "OBS Studio")
+
+        code = wrist_macro_controller.match_profile({"exe": "code.exe", "title": "test_watch4s.py - Visual Studio Code"})
+        self.assertIsNotNone(code)
+        self.assertEqual(code["name"], "Coding / Terminal / Antigravity")
+
+        self.assertIsNone(wrist_macro_controller.match_profile({"exe": "notepad.exe", "title": "Untitled - Notepad"}))
+
+    def test_resolve_action_per_window(self):
+        prof_name, action = wrist_macro_controller.resolve_action({"exe": "powerpnt.exe", "title": "Deck.pptx"}, "next")
+        self.assertEqual(prof_name, "PowerPoint / Impress")
+        self.assertEqual(action, {"keys": ["right"]})
+
+        prof_obs, action_obs = wrist_macro_controller.resolve_action({"exe": "obs64.exe", "title": "OBS"}, "play_pause")
+        self.assertEqual(prof_obs, "OBS Studio")
+        self.assertEqual(action_obs, {"keys": ["f15"]})
+
+        prof_pass, action_pass = wrist_macro_controller.resolve_action({"exe": "spotify.exe", "title": "Spotify"}, "next")
+        self.assertIsNone(prof_pass)
+        self.assertEqual(action_pass, "pass_through")
+
+
+class TestJieliFirmwareToneTable(unittest.TestCase):
+    def test_parse_and_swap_app_tone_table_and_ufw_roundtrip(self):
+        base_va = jieli_fw_unpacker.APP_ENTRY_VA
+        str_alarm = b"mnt/sdfile/res/tone/alarm.*\x00"
+        str_beep = b"mnt/sdfile/res/tone/Beep_Alarm.*\x00"
+        header = bytearray(0x80)
+        off_alarm = len(header)
+        off_beep = off_alarm + len(str_alarm)
+        header += str_alarm + str_beep
+        # Align to 4 bytes and append two dual-table pointer slots referencing alarm.*
+        while len(header) % 4:
+            header.append(0)
+        va_alarm = base_va + off_alarm
+        va_beep = base_va + off_beep
+        slot1 = len(header)
+        header += struct.pack("<I", va_alarm)
+        slot2 = len(header)
+        header += struct.pack("<I", va_alarm)
+        app_bytes = bytes(header)
+
+        table = jieli_fw_repacker.parse_app_tone_table(app_bytes, base_va=base_va)
+        self.assertIn("alarm", table)
+        self.assertIn("Beep_Alarm", table)
+        self.assertEqual(table["alarm"]["slots"], [slot1, slot2])
+
+        patched, count = jieli_fw_repacker.swap_app_tone(app_bytes, "alarm", "Beep_Alarm", base_va=base_va)
+        self.assertEqual(count, 2)
+        self.assertEqual(len(patched), len(app_bytes))
+        self.assertEqual(struct.unpack_from("<I", patched, slot1)[0], va_beep)
+        self.assertEqual(struct.unpack_from("<I", patched, slot2)[0], va_beep)
 
 
 if __name__ == "__main__":

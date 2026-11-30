@@ -113,7 +113,7 @@ def parse_ufw_container(raw: bytes) -> dict:
         if e_off + 0x50 > len(raw):
             break
         ent = jl_enc_stream(raw[e_off : e_off + 0x50], 0xFFFF)
-        ftype, fidx, dcrc, res0, off, flen = struct.unpack_from("<HHHHII", ent, 0)
+        ftype, fidx, dcrc, res0, off, flen, _alen, _res1, enc_len = struct.unpack_from("<HHHHIIIII", ent, 0)
         name = ent[0x40:0x50].split(b"\x00")[0].decode("ascii", errors="replace")
         parts.append({
             "index": fidx,
@@ -121,6 +121,7 @@ def parse_ufw_container(raw: bytes) -> dict:
             "data_crc": dcrc,
             "offset": off,
             "length": flen,
+            "encrypt_len": enc_len,
             "name": name or f"part_{idx}_type{ftype:02x}.bin",
         })
 
