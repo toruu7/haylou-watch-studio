@@ -304,6 +304,48 @@ class TestWatchfaceCompiler(unittest.TestCase):
             self.assertLess(len(raw), 450 * 1024, f"Prospex PADI exceeded 450KB: {len(raw)} B")
             self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
 
+    def test_builtin_pipboy_3000_static_template_compiles_under_budget(self):
+        bg_fp = os.path.join(REPO_ROOT, "studio", "assets", "pipboy_3000", "bg_pipboy_green.png")
+        self.assertTrue(os.path.isfile(bg_fp), f"Missing {bg_fp}")
+        cfg = {
+            "layer_order": ["background", "gauge:g_kcal", "gauge:g_hr", "gauge:g_dist", "gauge:g_step", "weather", "weekday", "date", "clock", "telemetry"],
+            "background": {"mode": "image", "image_path": bg_fp, "brightness": 100, "vignette": 0},
+            "tap_switch": {"enabled": False},
+            "weekday": {"enabled": True, "x": 233, "y": 45, "font_size": 28, "color": "#08f17a", "uppercase": True},
+            "date": {"enabled": True, "format": "DD/MM", "month_uppercase": True, "show_year": False, "x": 125, "y": 90, "font_size": 18, "color": "#08f17a", "stroke_width": 0},
+            "weather": {"enabled": True, "show_icon": False, "show_temp": True, "temp_x": 357, "temp_y": 87, "font_size": 18, "color": "#08f17a", "align": 2, "unit_preview": "C"},
+            "digital_clock": {"enabled": True, "layout": "stacked", "x": 374, "y": 232, "font_size": 82, "color": "#08f17a", "color2": "#08f17a", "stroke_width": 0, "glow_radius": 1, "spacing": 12, "show_colon": False, "show_seconds": False, "show_ampm": True, "ampm_x": 373, "ampm_y": 349, "ampm_size": 20, "ampm_color": "#08f17a"},
+            "gauges": [
+                {"id": "g_kcal", "enabled": True, "kind": "progress", "metric": "calories", "style": "bar", "x": 134, "y": 164, "width": 86, "height": 10, "color": "#08f17a", "track_color": "#182420"},
+                {"id": "g_hr",   "enabled": True, "kind": "progress", "metric": "active",   "style": "bar", "x": 117, "y": 227, "width": 84, "height": 10, "color": "#08f17a", "track_color": "#182420"},
+                {"id": "g_dist", "enabled": True, "kind": "progress", "metric": "distance", "style": "bar", "x": 134, "y": 287, "width": 86, "height": 10, "color": "#08f17a", "track_color": "#182420"},
+                {"id": "g_step", "enabled": True, "kind": "progress", "metric": "steps",    "style": "bar", "x": 235, "y": 349, "width": 88, "height": 10, "color": "#08f17a", "track_color": "#182420", "thickness": 7},
+            ],
+            "telemetry": {
+                "enabled": True, "show_icons": False, "font_size": 22, "color": "#08f17a", "align": 2, "show_distance_unit": False,
+                "calories":    {"enabled": True, "x": 56,  "y": 152, "align": 2},
+                "heart_rate":  {"enabled": True, "x": 44,  "y": 215, "align": 2},
+                "distance":    {"enabled": True, "x": 56,  "y": 276, "align": 2},
+                "battery_pct": {"enabled": True, "x": 94,  "y": 367, "align": 2},
+                "steps":       {"enabled": True, "x": 233, "y": 366, "align": 2},
+            },
+            "analog_hands": {"enabled": False}, "bezel": {"enabled": False}, "bluetooth": {"enabled": False},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "pipboy_3000_static.bin")
+            watchface_compiler.compile_config_to_bin(cfg, out)
+            with open(out, "rb") as f:
+                raw = f.read()
+            info = watchface_compiler.inspect_watchface_bin(raw)
+            self.assertTrue(info["valid"], info.get("errors"))
+            self.assertTrue(info["within_flash_budget"])
+            self.assertFalse(info["has_anim_header"])
+            for op in ("01 00", "01 02", "01 04", "01 06", "01 07", "01 08", "01 09", "01 0d", "01 0f", "01 11", "01 12", "01 15", "01 1c"):
+                self.assertIn(op, info["opcodes"])
+            self.assertEqual(info["opcodes"].count("01 12"), 4)
+            self.assertLess(len(raw), 256 * 1024, f"Pip-Boy Static exceeded 4x64KB sectors: {len(raw)} B")
+            self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
+
     def test_amazfit_huami_bitmap_unpacker(self):
         # Build a synthetic Huami BM\xff\xff 64x64 32-bit BGRA bitmap inside a payload
         w, h = 64, 64

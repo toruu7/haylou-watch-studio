@@ -747,6 +747,7 @@
             <button class="tpl-btn" onclick="applyTemplate('xray_caseback')">X-Ray Caseback Peeler <span class="tpl-swatch" style="background:linear-gradient(135deg,#2c3544 33%,#38bdf8 33%,#38bdf8 66%,#f97316 66%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('alien_force_holograms')">Alien Force · 5 Holograms <span class="tpl-swatch" style="background:linear-gradient(135deg,#39ff14 55%,#ff1818 55%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('pipboy_3000')">Pip-Boy 3000 · 4 Themes <span class="tpl-swatch" style="background:linear-gradient(135deg,#08f57c 33%,#ffb010 33%,#ffb010 66%,#0ae4ff 66%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('pipboy_3000_static')">Pip-Boy 3000 · Static Green <span class="tpl-swatch" style="background:#08f17a"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('tactical_hud')">Tactical Weather HUD <span class="tpl-swatch" style="background:#00e5ff"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('omni_tap')">Omnitrix · Tap-Switch <span class="tpl-swatch" style="background:#39ff14"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('diver_chrono')">Diver Chronograph <span class="tpl-swatch" style="background:#f59e0b"></span></button>
@@ -3039,6 +3040,20 @@
 
     // ==================== TEMPLATES ====================
 
+    function pickFontByHint(hints) {
+      const sel = document.getElementById("clkFont");
+      if (!sel || !sel.options.length) return "";
+      for (const h of hints) {
+        const needle = h.toLowerCase();
+        for (const opt of sel.options) {
+          if (opt.value.toLowerCase().includes(needle) || opt.textContent.toLowerCase().includes(needle)) {
+            return opt.value;
+          }
+        }
+      }
+      return sel.options[0].value;
+    }
+
     function applyTemplate(t) {
       clearEditMode();
       if (t === "tactical_hud") {
@@ -3319,6 +3334,47 @@
             distance:    { enabled: true, x: 56,  y: 286, align: 2 },
             battery_pct: { enabled: true, x: 94,  y: 374, align: 2 },
             steps:       { enabled: true, x: 233, y: 372, align: 2 }
+          },
+          analog_hands: { enabled: false }, bezel: { enabled: false }, bluetooth: { enabled: false }
+        });
+      } else if (t === "pipboy_3000_static") {
+        const monoFont = pickFontByHint(["courbd", "courier", "consolab", "mono"]);
+        document.getElementById("presetName").value = "Pip-Boy 3000 Static";
+        loadConfigIntoUI({
+          layer_order: ["background", "gauge:g_kcal", "gauge:g_hr", "gauge:g_dist", "gauge:g_step", "weather", "weekday", "date", "clock", "telemetry"],
+          background: {
+            mode: "image",
+            image_path: "builtin://pipboy_3000/bg_pipboy_green.png",
+            color: "#000000", color2: "#000000", brightness: 100, vignette: 0
+          },
+          tap_switch: { enabled: false },
+          weekday: { enabled: true, font_path: monoFont, x: 233, y: 45, font_size: 28, color: "#08f17a", uppercase: true },
+          date: { enabled: true, format: "DD/MM", month_uppercase: true, font_path: monoFont, show_year: false, x: 125, y: 90, font_size: 18, color: "#08f17a", stroke_width: 0 },
+          weather: {
+            enabled: true, show_icon: false, icon_style: "color", icon_color: "#f0fff6", icon_size: 30,
+            icon_x: 332, icon_y: 92, preview_state: 5,
+            show_temp: true, font_path: monoFont, temp_x: 357, temp_y: 87, font_size: 18, color: "#08f17a", align: 2, unit_preview: "C"
+          },
+          digital_clock: {
+            enabled: true, layout: "stacked", font_path: monoFont, x: 374, y: 232,
+            font_size: 82, color: "#08f17a", color2: "#08f17a",
+            stroke_width: 0, stroke_color: "#08f17a", glow_radius: 1, glow_color: "#08f17a",
+            spacing: 12, show_colon: false, show_seconds: false, seconds_color: "#08f17a", seconds_size: 22,
+            show_ampm: true, ampm_x: 373, ampm_y: 349, ampm_size: 20, ampm_color: "#08f17a"
+          },
+          gauges: [
+            { id: "g_kcal", enabled: true, kind: "progress", metric: "calories", style: "bar", x: 134, y: 164, width: 86, height: 10, color: "#08f17a", track_color: "#182420" },
+            { id: "g_hr",   enabled: true, kind: "progress", metric: "active",   style: "bar", x: 117, y: 227, width: 84, height: 10, color: "#08f17a", track_color: "#182420" },
+            { id: "g_dist", enabled: true, kind: "progress", metric: "distance", style: "bar", x: 134, y: 287, width: 86, height: 10, color: "#08f17a", track_color: "#182420" },
+            { id: "g_step", enabled: true, kind: "progress", metric: "steps",    style: "bar", x: 235, y: 349, width: 88, height: 10, color: "#08f17a", track_color: "#182420", thickness: 7 }
+          ],
+          telemetry: {
+            enabled: true, font_path: monoFont, show_icons: false, font_size: 22, color: "#08f17a", align: 2, show_distance_unit: false,
+            calories:    { enabled: true, x: 56,  y: 152, align: 2 },
+            heart_rate:  { enabled: true, x: 44,  y: 215, align: 2 },
+            distance:    { enabled: true, x: 56,  y: 276, align: 2 },
+            battery_pct: { enabled: true, x: 94,  y: 367, align: 2 },
+            steps:       { enabled: true, x: 233, y: 366, align: 2 }
           },
           analog_hands: { enabled: false }, bezel: { enabled: false }, bluetooth: { enabled: false }
         });
