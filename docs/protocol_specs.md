@@ -130,7 +130,7 @@ All sprite coordinates are top-left `(x, y)` on the `466×466` display unless no
 
 Reverse-engineered and bit-verified against **151 official Haylou RS5 (`LS19001`)** cloud watchface headers and **32 / 32 full binary RLE + CRC32 decodes** (`scripts/rs5_compiler.py`).
 
-> **Hardware test status:** Format, CRC32, RLE codec, glyph order, and analog pivot metadata are verified byte-for-byte against official `LS19001` cloud `.bin` binaries, but have **not yet been flashed onto physical Haylou RS5 hardware**.
+> **Important note for RS5 users:** While the generated `.bin` structure, CRC32, big-endian RGB565 RLE, glyph order (`"-./0123456789:"`), and analog hand headers match official `LS19001` binaries byte-for-byte, it has **not been tested on physical Haylou RS5 hardware**, and Watch 4S's ADB `ls25plate.bin` hook (`CrpWatchControlHelper`) does **not** apply to RS5 (`HaylouWatchControlHelper`). RS5 users should use **Download `.bin`** and flash with a compatible RS5 uploader (or a future `HaylouWatchControlHelper` sideload hook).
 
 ### 6.1 24-Byte Main Header (`0x00..0x17`, `<IIIHHBBBBB3B`)
 | Offset | Size | Type | Field | Verified Values |

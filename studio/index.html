@@ -870,7 +870,7 @@
           </div>
         </div>
         <div class="rs5-stage-note" id="rs5StageNote">
-          Haylou RS5 (LS19 · 410×502) binary format is bit-verified against 151 official cloud dials (BE RGB565 RLE + CRC32), but untested on physical RS5 hardware. Export <code>.bin</code> to install with a compatible RS5 dial uploader.
+          Haylou RS5 (<code>LS19</code> · 410×502) binary structure, CRC32, BE RGB565 RLE, glyph order, and hand headers match official <code>LS19001</code> dials byte-for-byte, but have <b>not been tested on physical RS5 hardware</b>. Watch 4S's ADB <code>ls25plate.bin</code> hook (<code>CrpWatchControlHelper</code>) does not apply to RS5 (<code>HaylouWatchControlHelper</code>) — use <b>Download .bin</b> and flash with a compatible RS5 uploader.
         </div>
       </section>
 

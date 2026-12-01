@@ -8,10 +8,11 @@
 An all-in-one, **point-and-click Watchface Studio** for both the **Haylou Watch 4S** (`LS26` · `466×466` Round AMOLED) and **Haylou RS5** (`LS19` · `410×502` Square AMOLED), plus a **Haylou Fun companion app patcher** for Watch 4S.
 
 - **Multi-Device Watchface Studio in your browser** — switch cleanly between **Haylou Watch 4S (`466×466` Round)** and **Haylou RS5 (`410×502` Square)** with device-accurate watch bezels, drag-and-drop placement, built-in templates for both watches, custom fonts, analog hands, live weather/steps/HR/battery gauges, animated sprites, tap-to-switch multi-scene Watch 4S dials (Ben 10 Omnitrix, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler, Seiko Presage/Prospex, Montrex Avanti), and direct `.bin` import/export.
-  - *Haylou RS5 (`LS19`) support note:* The RS5 `410×502` binary compiler (`scripts/rs5_compiler.py`) is bit-verified against **151 official `LS19001` cloud dial headers** and **32 full official `.bin` RLE + CRC32 decodes**, with 4 native square RS5 templates (**RS5 Tactical Square HUD**, **RS5 Bold Stacked · Lookout**, **RS5 Classic Chrono Analog**, **RS5 Minimal Digital**). Because we do not own physical RS5 hardware, RS5 `.bin` files are exported via **Download `.bin`** and remain community-untested on physical RS5 hardware.
 - **Unlock & fix the Haylou Fun Android app** — enables hidden Watch 4S health cards, fixes cycling phantom steps & missing speed/HR charts, fixes Health Connect sleep sync crashes, adds night-only wrist-wake off, and rings your watch for WhatsApp/Messenger/Telegram/Discord/Instagram/Viber calls with working wrist reject.
 - **100% safe & reversible** — never flashes watch firmware or bootloaders. Everything installs through the watch's official cloud watchface slot, and switching faces on the watch restores stock dials instantly.
 - **No Java or Android Studio required** — runs purely on Python.
+
+> **Important note for Haylou RS5 (`LS19`) users:** While the generated `.bin` structure, CRC32, big-endian RGB565 RLE, glyph order (`"-./0123456789:"`), and analog hand headers match official `LS19001` binaries byte-for-byte (verified against **151** official cloud headers and **32** full binary decodes), it has **not been tested on physical Haylou RS5 hardware**, and Watch 4S's ADB `ls25plate.bin` sideload hook (`CrpWatchControlHelper`) does **not** apply to Haylou RS5 (`HaylouWatchControlHelper`). RS5 users should use **Download `.bin`** in Studio (or Gallery) and flash with a compatible RS5 uploader (or a future `HaylouWatchControlHelper` sideload hook).
 
 ![Watch 4S Studio Designer](docs/screenshots/studio_designer.png)
 
@@ -112,6 +113,8 @@ You only need to do this once so Haylou Fun accepts your custom watchfaces and i
    - Go to **Device → Dial Center / Watch Face Market**.
    - Tap **any free cloud watchface** and tap **Sync / Install**.
    - Instead of that stock dial, the patched app streams **your custom watchface** straight to the Watch 4S!
+
+> **Using Haylou RS5 (`LS19` · `410×502` Square)?** Switch the target device pill at the top of the Designer to **`Haylou RS5 · 410×502 Square`** (or select one of the 4 built-in RS5 templates: **RS5 Tactical Square HUD**, **RS5 Bold Stacked · Lookout**, **RS5 Classic Chrono Analog**, or **RS5 Minimal Digital**), then click **`Download .bin`**. Watch 4S's ADB `ls25plate.bin` sideload hook (`CrpWatchControlHelper`) does not apply to RS5 (`HaylouWatchControlHelper`), and RS5 output is untested on physical RS5 hardware — flash the exported `.bin` with a compatible RS5 uploader or a future `HaylouWatchControlHelper` sideload hook.
 
 ---
 
