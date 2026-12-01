@@ -33,6 +33,7 @@ BUILTIN_ASSETS_DIR = os.path.join(STUDIO_DIR, "assets")
 BUILTIN_FONTS_DIR = os.path.join(BUILTIN_ASSETS_DIR, "fonts")
 PROJECT_DIR = os.path.abspath(os.path.join(STUDIO_DIR, ".."))
 SCRIPTS_DIR = os.path.join(PROJECT_DIR, "scripts")
+TOOLS_DIR = os.path.join(PROJECT_DIR, "tools")
 PRESETS_DIR = os.path.join(PROJECT_DIR, "presets")
 FONTS_DIR = os.path.join(PROJECT_DIR, "fonts")
 MODDED_APK_CANDIDATES = (
@@ -61,8 +62,14 @@ BUNDLE_FILES = (
 SAFE_ASSET_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 
 sys.path.insert(0, SCRIPTS_DIR)
+if TOOLS_DIR not in sys.path:
+    sys.path.insert(0, TOOLS_DIR)
 from amazfit_unpacker import unpack_amazfit_bin
 from watchface_bin_maker import find_adb, push_bin_to_phone
+try:
+    from watch_battery_stats import collect_from_adb as collect_watch_diagnostics
+except Exception:
+    collect_watch_diagnostics = None
 from watchface_compiler import (
     MAX_WATCH_BIN_BYTES,
     compile_config_to_bin,
@@ -1015,6 +1022,12 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.send_json(check_adb())
         elif path == "/api/apk-status":
             self.send_json(get_apk_status())
+        elif path == "/api/watch-diagnostics":
+            if collect_watch_diagnostics is None:
+                self.send_json({"ok": False, "error": "watch_battery_stats module unavailable."}, 500)
+                return
+            adb_exe = find_adb() or "adb"
+            self.send_json(collect_watch_diagnostics(adb_bin=adb_exe))
         elif path == "/api/fonts":
             self.send_json({"fonts": get_all_fonts()})
         elif path == "/api/presets":

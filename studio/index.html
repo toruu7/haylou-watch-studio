@@ -691,8 +691,94 @@
     .wireless-url-row a { color: #60a5fa; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wireless-url-row a:hover { text-decoration: underline; }
 
+    /* Watch Diagnostics & Battery view */
+    #view-diagnostics { overflow-y: auto; padding: 24px 28px 60px; }
+    .diag-inner { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .diag-hero {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.08) 0%, rgba(255, 255, 255, 0.025) 55%, rgba(48, 209, 88, 0.05) 100%);
+      border: 1px solid var(--hairline-strong); border-radius: 16px;
+      padding: 20px 24px; display: flex; align-items: center; justify-content: space-between;
+      gap: 20px; flex-wrap: wrap;
+    }
+    .diag-hero-left { display: flex; align-items: center; gap: 18px; min-width: 0; }
+    .diag-ring-wrap { position: relative; width: 76px; height: 76px; flex-shrink: 0; }
+    .diag-ring-val {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; font-variant-numeric: tabular-nums;
+    }
+    .diag-ring-val strong { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+    .diag-ring-val span { font-size: 11px; color: var(--label-secondary); margin-top: 2px; }
+    .diag-hero-title h2 { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
+    .diag-hero-meta { font-size: 12.5px; color: var(--label-secondary); margin-top: 4px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .diag-hero-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .diag-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .diag-kpi {
+      background: var(--surface); border: 1px solid var(--hairline-strong);
+      border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 5px;
+      position: relative; overflow: hidden;
+    }
+    .diag-kpi::before {
+      content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: var(--kpi-accent, rgba(255,255,255,0.12)); opacity: 0.85;
+    }
+    .diag-kpi-label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--label-secondary); }
+    .diag-kpi-val { font-size: 24px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .diag-kpi-sub { font-size: 12px; color: var(--label-secondary); line-height: 1.4; }
+    .diag-charts-grid { display: grid; grid-template-columns: 1.42fr 1fr; gap: 16px; }
+    .diag-card {
+      background: var(--surface); border: 1px solid var(--hairline-strong);
+      border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;
+      position: relative;
+    }
+    .diag-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .diag-card-head h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; }
+    .diag-legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--label-secondary); }
+    .diag-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+    .diag-svg-wrap { position: relative; width: 100%; height: 264px; user-select: none; }
+    .diag-svg-wrap svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    .diag-tooltip {
+      position: absolute; pointer-events: none; z-index: 6; display: none;
+      background: rgba(13, 16, 22, 0.96); border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 10px; padding: 8px 12px; font-size: 12px; color: var(--label);
+      box-shadow: 0 10px 28px rgba(0,0,0,0.55); white-space: nowrap; line-height: 1.45;
+      backdrop-filter: blur(8px);
+    }
+    .diag-settings-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .diag-pill {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hairline);
+      background: rgba(255,255,255,0.025); font-size: 12.5px;
+    }
+    .diag-pill-name { display: flex; align-items: center; gap: 7px; color: var(--label); }
+    .diag-pill-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .diag-badge {
+      padding: 3px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .diag-badge.on { background: rgba(48, 209, 88, 0.16); color: #4ade80; }
+    .diag-badge.off { background: rgba(255, 255, 255, 0.08); color: var(--label-secondary); }
+    .diag-badge.warn { background: rgba(251, 191, 36, 0.16); color: #fbbf24; }
+    .diag-badge.info { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+    .diag-note {
+      font-size: 12px; color: var(--label-secondary); line-height: 1.5;
+      padding: 10px 13px; border-radius: 10px; background: rgba(56, 189, 248, 0.06);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+    }
+    .diag-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .diag-table th, .diag-table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--hairline); }
+    .diag-table th { color: var(--label-secondary); font-weight: 600; font-size: 12px; }
+    .diag-table tbody tr:hover { background: rgba(255,255,255,0.03); }
+    .diag-bar-cell { display: flex; align-items: center; gap: 8px; }
+    .diag-mini-track { width: 64px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .diag-mini-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #f59e0b, #ef4444); }
+    .diag-empty {
+      padding: 32px 20px; text-align: center; color: var(--label-secondary); font-size: 13px;
+      border: 1px dashed var(--hairline-strong); border-radius: 14px; background: rgba(255,255,255,0.02);
+    }
+
     @media (max-width: 1024px) {
-      .patcher-grid, .patch-flag-list { grid-template-columns: 1fr; }
+      .patcher-grid, .patch-flag-list, .diag-charts-grid { grid-template-columns: 1fr; }
+      .diag-kpis, .diag-settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       html, body { height: auto; overflow: auto; }
       #view-designer.active { display: flex; flex-direction: column; height: auto; }
       .left-rail, .inspector { border: none; border-bottom: 1px solid var(--hairline); }
@@ -719,6 +805,7 @@
       <button class="seg-btn active" role="tab" data-tab="presets" onclick="switchTab('presets')">Gallery</button>
       <button class="seg-btn" role="tab" data-tab="designer" onclick="switchTab('designer')">Studio</button>
       <button class="seg-btn" role="tab" data-tab="patcher" onclick="switchTab('patcher')">APK Patcher</button>
+      <button class="seg-btn" role="tab" data-tab="diagnostics" onclick="switchTab('diagnostics')">Diagnostics</button>
     </div>
 
     <div class="title-right">
@@ -1675,6 +1762,128 @@
         </div>
       </div>
     </section>
+
+    <!-- WATCH DIAGNOSTICS & BATTERY VIEW -->
+    <section id="view-diagnostics" class="view">
+      <div class="diag-inner">
+        <div class="diag-hero">
+          <div class="diag-hero-left">
+            <div class="diag-ring-wrap" aria-label="Watch battery level">
+              <svg width="76" height="76" viewBox="0 0 76 76">
+                <circle cx="38" cy="38" r="31" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="6.5"/>
+                <circle id="diagRingArc" cx="38" cy="38" r="31" fill="none" stroke="#30d158" stroke-width="6.5"
+                  stroke-linecap="round" stroke-dasharray="194.78" stroke-dashoffset="194.78"
+                  transform="rotate(-90 38 38)" style="transition: stroke-dashoffset 0.55s ease, stroke 0.3s ease;"/>
+              </svg>
+              <div class="diag-ring-val">
+                <strong id="diagBattNow">--%</strong>
+                <span id="diagRingTag">Live</span>
+              </div>
+            </div>
+            <div class="diag-hero-title">
+              <h2 id="diagDevTitle">Watch 4S Battery &amp; Performance</h2>
+              <div class="diag-hero-meta" id="diagMeta">Connect your phone over USB (ADB) and click Refresh to pull live BLE battery + Haylou Fun log history.</div>
+            </div>
+          </div>
+          <div class="diag-hero-actions">
+            <span id="diagLinkBadge" class="diag-badge off">Not loaded</span>
+            <button class="btn btn-primary" id="diagRefreshBtn" type="button" onclick="refreshWatchDiagnostics()">Refresh from Phone (ADB)</button>
+          </div>
+        </div>
+
+        <div id="diagError" class="diag-empty" style="display:none;"></div>
+
+        <div id="diagBody" style="display:none; flex-direction:column; gap:18px;">
+          <div class="diag-kpis">
+            <div class="diag-kpi" style="--kpi-accent:#30d158;">
+              <div class="diag-kpi-label">Last Charged</div>
+              <div class="diag-kpi-val" id="diagLastCharge">--</div>
+              <div class="diag-kpi-sub" id="diagLastChargeSub">From Haylou Fun logs</div>
+            </div>
+            <div class="diag-kpi" style="--kpi-accent:#f59e0b;">
+              <div class="diag-kpi-label">Avg Drain Rate</div>
+              <div class="diag-kpi-val" id="diagDrainRate">--%/day</div>
+              <div class="diag-kpi-sub" id="diagDrainSub">--%/hr · ~--d full cycle</div>
+            </div>
+            <div class="diag-kpi" style="--kpi-accent:#38bdf8;">
+              <div class="diag-kpi-label">Est. Time Left</div>
+              <div class="diag-kpi-val" id="diagEstLeft">--h</div>
+              <div class="diag-kpi-sub" id="diagEstLeftSub">At current drain rate</div>
+            </div>
+            <div class="diag-kpi" style="--kpi-accent:#818cf8;">
+              <div class="diag-kpi-label">Logged Activity</div>
+              <div class="diag-kpi-val" id="diagDialsTotal">--</div>
+              <div class="diag-kpi-sub" id="diagBattSub">Watchface uploads &amp; sync</div>
+            </div>
+          </div>
+
+          <div class="diag-charts-grid">
+            <div class="diag-card">
+              <div class="diag-card-head">
+                <h3>Battery Timeline</h3>
+                <div class="diag-legend">
+                  <span><i class="diag-dot" style="background:#38bdf8;"></i>Discharge</span>
+                  <span><i class="diag-dot" style="background:#30d158;"></i>Charge Jump</span>
+                  <span><i class="diag-dot" style="background:#ff453a;"></i>10% Low</span>
+                </div>
+              </div>
+              <div class="diag-svg-wrap" id="diagTimelineWrap">
+                <svg id="diagTimelineSvg"></svg>
+                <div class="diag-tooltip" id="diagTimelineTip"></div>
+              </div>
+            </div>
+
+            <div class="diag-card">
+              <div class="diag-card-head">
+                <h3>Daily Drain vs Dial Pushes</h3>
+                <div class="diag-legend">
+                  <span><i class="diag-dot" style="background:#f59e0b;"></i>Drop % (left)</span>
+                  <span><i class="diag-dot" style="background:#818cf8;"></i>Dials (right)</span>
+                </div>
+              </div>
+              <div class="diag-svg-wrap" id="diagDailyWrap">
+                <svg id="diagDailySvg"></svg>
+                <div class="diag-tooltip" id="diagDailyTip"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="diag-card">
+            <div class="diag-card-head">
+              <h3>Active Watch Settings &amp; Battery Drivers</h3>
+              <span id="diagSettingsTs" style="font-size:12px; color:var(--label-secondary);"></span>
+            </div>
+            <div class="diag-settings-grid" id="diagSettingsGrid"></div>
+            <div class="diag-note">
+              <b>Sleep REM on Watch 4S:</b> Firmware runs GoMore sleep staging automatically when <b>All-day Heart Rate</b> is ON — there is no separate Sleep REM switch (<code>isSupportSleepRemSetting=false</code>).
+            </div>
+          </div>
+
+          <div class="diag-card">
+            <div class="diag-card-head">
+              <h3>Daily Telemetry Breakdown</h3>
+              <span id="diagSpanMeta" style="font-size:12px; color:var(--label-secondary);"></span>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="diag-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Battery Range</th>
+                    <th>Daily Drop</th>
+                    <th>Rate</th>
+                    <th>Dial Pushes</th>
+                    <th>BLE Connects</th>
+                    <th>Log Errors</th>
+                  </tr>
+                </thead>
+                <tbody id="diagDailyRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
@@ -2046,6 +2255,7 @@
       if (name === "presets") loadPresets();
       if (name === "designer") { renderLayerList(); schedulePreview(0); }
       if (name === "patcher") refreshApkStatus();
+      if (name === "diagnostics" && !diagLoaded) refreshWatchDiagnostics();
     }
 
     window.addEventListener("resize", updateSegPill);
@@ -4548,6 +4758,346 @@
       }
     }
 
+    // ==================== WATCH DIAGNOSTICS & GRAPHS ====================
+    let diagLoaded = false;
+    let lastDiagData = null;
+
+    async function refreshWatchDiagnostics() {
+      const btn = document.getElementById("diagRefreshBtn");
+      const errBox = document.getElementById("diagError");
+      const body = document.getElementById("diagBody");
+      const badge = document.getElementById("diagLinkBadge");
+      if (btn) { btn.disabled = true; btn.textContent = "Pulling from ADB…"; }
+      errBox.style.display = "none";
+      try {
+        const res = await fetch("/api/watch-diagnostics");
+        const data = await res.json();
+        if (!data.ok) {
+          body.style.display = "none";
+          errBox.textContent = data.error || "Unable to read Watch 4S diagnostics from phone.";
+          errBox.style.display = "block";
+          badge.className = "diag-badge warn";
+          badge.textContent = "ADB needed";
+          return;
+        }
+        diagLoaded = true;
+        lastDiagData = data;
+        body.style.display = "flex";
+        renderWatchDiagnostics(data);
+        toast("Watch 4S diagnostics updated.");
+      } catch (err) {
+        body.style.display = "none";
+        errBox.textContent = "Diagnostics fetch failed: " + err.message;
+        errBox.style.display = "block";
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Refresh from Phone (ADB)"; }
+      }
+    }
+
+    function renderWatchDiagnostics(data) {
+      const dev = data.device || {};
+      const sum = data.summary || {};
+      const st = data.settings || {};
+
+      document.getElementById("diagDevTitle").textContent = `${dev.name || "Haylou Watch 4S"} — Diagnostics`;
+      document.getElementById("diagMeta").innerHTML =
+        `<span>SN <b>${dev.serial || "--"}</b></span><span>·</span>` +
+        `<span>FW <b>${dev.fw_version || "--"}</b></span><span>·</span>` +
+        `<span>MAC <code>${dev.mac || "--"}</code></span>`;
+
+      const badge = document.getElementById("diagLinkBadge");
+      if (dev.connected_le) {
+        badge.className = "diag-badge on";
+        badge.textContent = dev.connected_bredr ? "BLE + BT Audio Connected" : "BLE Connected";
+      } else {
+        badge.className = "diag-badge off";
+        badge.textContent = "BLE Disconnected";
+      }
+
+      const pct = sum.current_pct;
+      const pctClamped = Math.max(0, Math.min(100, pct || 0));
+      document.getElementById("diagBattNow").textContent = pct != null ? `${pct}%` : "--%";
+      document.getElementById("diagRingTag").textContent = dev.live_battery_time ? "Live" : "Log";
+      const arc = document.getElementById("diagRingArc");
+      const circ = 2 * Math.PI * 31;
+      arc.setAttribute("stroke-dasharray", circ.toFixed(2));
+      arc.setAttribute("stroke-dashoffset", (circ * (1 - pctClamped / 100)).toFixed(2));
+      arc.setAttribute("stroke", pctClamped <= 20 ? "#ff453a" : (pctClamped <= 45 ? "#fbbf24" : "#30d158"));
+
+      if (sum.last_charge) {
+        const lc = sum.last_charge;
+        const hrs = sum.hours_since_last_charge;
+        const ago = hrs != null ? (hrs >= 24 ? `${Math.floor(hrs / 24)}d ${Math.round(hrs % 24)}h ago` : `${hrs}h ago`) : "";
+        document.getElementById("diagLastCharge").textContent = ago || lc.end_label.slice(5);
+        document.getElementById("diagLastChargeSub").textContent = `${lc.end_label.slice(5)} · ${lc.from_pct}% → ${lc.to_pct}% (+${lc.delta_pct}%)`;
+      } else {
+        document.getElementById("diagLastCharge").textContent = "None logged";
+        document.getElementById("diagLastChargeSub").textContent = "Since " + (sum.span_start || "--");
+      }
+
+      document.getElementById("diagDrainRate").textContent =
+        sum.drain_per_day != null ? `${sum.drain_per_day}%/day` : "--%/day";
+      document.getElementById("diagDrainSub").textContent =
+        sum.drain_per_hr != null ? `${sum.drain_per_hr}%/hr · ~${sum.est_full_days || "--"}d full charge` : "Not enough discharge span";
+
+      document.getElementById("diagEstLeft").textContent =
+        sum.est_hours_to_0 != null ? `~${Math.round(sum.est_hours_to_0)}h` : "--h";
+      document.getElementById("diagEstLeftSub").textContent =
+        sum.est_hours_to_10 != null ? `~${Math.round(sum.est_hours_to_10)}h until 10% low-battery alert` : "Estimate needs discharge data";
+
+      document.getElementById("diagDialsTotal").textContent = `${sum.total_dial_pushes || 0} dials`;
+      document.getElementById("diagBattSub").textContent = dev.live_battery_time
+        ? `Live reading ${dev.live_battery_time.slice(11, 16)} · ${(sum.log_entries_count || 0).toLocaleString()} log events`
+        : `${(sum.log_entries_count || 0).toLocaleString()} log events parsed`;
+
+      document.getElementById("diagSpanMeta").textContent =
+        `${(sum.log_entries_count || 0).toLocaleString()} entries · ${sum.span_start || "--"} → ${sum.span_end || "--"}`;
+
+      requestAnimationFrame(() => {
+        renderBatteryTimelineSvg(data.timeline || [], data.charge_events || []);
+        renderDailyBarsSvg(data.daily || []);
+      });
+      renderDiagSettings(st);
+      renderDiagTable(data.daily || []);
+    }
+
+    window.addEventListener("resize", () => {
+      if (lastDiagData && document.getElementById("view-diagnostics").classList.contains("active")) {
+        renderBatteryTimelineSvg(lastDiagData.timeline || [], lastDiagData.charge_events || []);
+        renderDailyBarsSvg(lastDiagData.daily || []);
+      }
+    });
+
+    function renderBatteryTimelineSvg(pts, charges) {
+      const wrap = document.getElementById("diagTimelineWrap");
+      const svg = document.getElementById("diagTimelineSvg");
+      const tip = document.getElementById("diagTimelineTip");
+      const W = Math.max(360, Math.floor(wrap.clientWidth || 640));
+      const H = 264, padL = 42, padR = 18, padT = 22, padB = 34;
+      const cw = W - padL - padR, ch = H - padT - padB;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+      if (pts.length < 2) {
+        svg.innerHTML = `<text x="${W/2}" y="${H/2}" fill="#8e8e93" font-size="13" text-anchor="middle">Not enough battery points yet</text>`;
+        return;
+      }
+      const minT = pts[0].ts_ms, maxT = Math.max(pts[pts.length - 1].ts_ms, minT + 1);
+      const sx = ts => padL + ((ts - minT) / (maxT - minT)) * cw;
+      const sy = p => padT + (1 - Math.max(0, Math.min(100, p)) / 100) * ch;
+      const coords = pts.map(p => [sx(p.ts_ms), sy(p.pct)]);
+      const chargeEndSet = new Set(charges.map(c => c.end_ts_ms));
+
+      let out = `<defs>
+        <linearGradient id="battAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
+          <stop offset="75%" stop-color="#38bdf8" stop-opacity="0.04"/>
+          <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+        </linearGradient>
+      </defs>`;
+
+      for (const yv of [0, 25, 50, 75, 100]) {
+        const y = sy(yv).toFixed(1);
+        out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>`;
+        out += `<text x="${padL - 8}" y="${(+y + 4).toFixed(1)}" fill="#8e8e93" font-size="11.5" text-anchor="end">${yv}%</text>`;
+      }
+
+      // Subtle 10% low-battery threshold guide
+      const y10 = sy(10).toFixed(1);
+      out += `<line x1="${padL}" y1="${y10}" x2="${W - padR}" y2="${y10}" stroke="rgba(255,69,58,0.35)" stroke-width="1" stroke-dasharray="4 4"/>`;
+
+      // Area under curve
+      const areaD = `M ${coords[0][0].toFixed(1)} ${(padT + ch).toFixed(1)} ` +
+        coords.map(c => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") +
+        ` L ${coords[coords.length - 1][0].toFixed(1)} ${(padT + ch).toFixed(1)} Z`;
+      out += `<path d="${areaD}" fill="url(#battAreaGrad)"/>`;
+
+      // Line segments (solid sky-blue discharge, dashed emerald charge jump + callout pill)
+      for (let i = 1; i < pts.length; i++) {
+        const delta = pts[i].pct - pts[i - 1].pct;
+        const isCharge = delta >= 2;
+        const [x0, y0] = coords[i - 1], [x1, y1] = coords[i];
+        out += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" ` +
+          `stroke="${isCharge ? "#30d158" : "#38bdf8"}" stroke-width="${isCharge ? 2.6 : 2.3}" stroke-linecap="round" ` +
+          `${isCharge ? 'stroke-dasharray="5 4"' : ""}/>`;
+        if (isCharge && delta >= 10) {
+          const lx = Math.min(W - padR - 24, Math.max(padL + 24, (x0 + x1) / 2));
+          const ly = Math.max(padT + 10, Math.min(y0, y1) - 8);
+          out += `<rect x="${(lx - 21).toFixed(1)}" y="${(ly - 11).toFixed(1)}" width="42" height="17" rx="8.5" fill="rgba(48,209,88,0.18)" stroke="rgba(48,209,88,0.45)" stroke-width="1"/>`;
+          out += `<text x="${lx.toFixed(1)}" y="${(ly + 1).toFixed(1)}" fill="#4ade80" font-size="11" font-weight="600" text-anchor="middle">+${delta}%</text>`;
+        }
+      }
+
+      // Evenly spaced X-axis date labels (5 ticks)
+      const xTicks = 5;
+      for (let k = 0; k <= xTicks; k++) {
+        const ts = minT + ((maxT - minT) * k) / xTicks;
+        const x = sx(ts).toFixed(1);
+        const dt = new Date(ts);
+        const lbl = dt.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        const anchor = k === 0 ? "start" : (k === xTicks ? "end" : "middle");
+        out += `<text x="${x}" y="${H - 9}" fill="#8e8e93" font-size="11.5" text-anchor="${anchor}">${lbl}</text>`;
+      }
+
+      // Data points
+      pts.forEach((p, idx) => {
+        const [x, y] = coords[idx];
+        const isCh = chargeEndSet.has(p.ts_ms);
+        const isLast = idx === pts.length - 1;
+        out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isLast ? 4.8 : (isCh ? 4 : 2.6)}" ` +
+          `fill="${isCh ? "#30d158" : "#38bdf8"}" stroke="#12151c" stroke-width="1.6"/>`;
+      });
+
+      // Interactive hover crosshair + focus halo + transparent capture overlay
+      out += `<line id="diagCrossLine" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" stroke="rgba(255,255,255,0.22)" stroke-width="1" stroke-dasharray="3 3" style="display:none;"/>`;
+      out += `<circle id="diagCrossDot" cx="0" cy="0" r="6" fill="none" stroke="#fff" stroke-width="2" style="display:none;"/>`;
+      out += `<rect id="diagHoverRect" x="${padL}" y="${padT}" width="${cw}" height="${ch}" fill="transparent" style="cursor:crosshair;"/>`;
+      svg.innerHTML = out;
+
+      const hoverRect = document.getElementById("diagHoverRect");
+      const crossLine = document.getElementById("diagCrossLine");
+      const crossDot = document.getElementById("diagCrossDot");
+      hoverRect.addEventListener("mousemove", ev => {
+        const rect = svg.getBoundingClientRect();
+        const mx = ev.clientX - rect.left;
+        let best = 0, bestDist = Infinity;
+        for (let i = 0; i < coords.length; i++) {
+          const d = Math.abs(coords[i][0] - mx);
+          if (d < bestDist) { bestDist = d; best = i; }
+        }
+        const p = pts[best];
+        const [cx, cy] = coords[best];
+        const prev = best > 0 ? pts[best - 1] : null;
+        const diffTxt = prev ? (p.pct >= prev.pct ? `+${p.pct - prev.pct}%` : `${p.pct - prev.pct}%`) : "";
+        crossLine.setAttribute("x1", cx.toFixed(1));
+        crossLine.setAttribute("x2", cx.toFixed(1));
+        crossLine.style.display = "block";
+        crossDot.setAttribute("cx", cx.toFixed(1));
+        crossDot.setAttribute("cy", cy.toFixed(1));
+        crossDot.style.display = "block";
+        tip.innerHTML = `<b>${p.pct}%</b> ${diffTxt ? `<span style="color:${p.pct >= (prev ? prev.pct : p.pct) ? "#4ade80" : "#fbbf24"};">(${diffTxt})</span>` : ""}<br>${p.label}<br><span style="color:#9ca3af;">${p.source}</span>`;
+        tip.style.display = "block";
+        tip.style.left = Math.min(W - 180, Math.max(padL, cx + 12)) + "px";
+        tip.style.top = Math.max(6, cy - 54) + "px";
+      });
+      hoverRect.addEventListener("mouseleave", () => {
+        crossLine.style.display = "none";
+        crossDot.style.display = "none";
+        tip.style.display = "none";
+      });
+    }
+
+    function renderDailyBarsSvg(daily) {
+      const wrap = document.getElementById("diagDailyWrap");
+      const svg = document.getElementById("diagDailySvg");
+      const tip = document.getElementById("diagDailyTip");
+      const W = Math.max(300, Math.floor(wrap.clientWidth || 420));
+      const H = 264, padL = 38, padR = 34, padT = 22, padB = 34;
+      const cw = W - padL - padR, ch = H - padT - padB;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+      if (!daily.length) {
+        svg.innerHTML = `<text x="${W/2}" y="${H/2}" fill="#8e8e93" font-size="13" text-anchor="middle">No daily records</text>`;
+        return;
+      }
+      const maxDrop = Math.max(25, Math.ceil(Math.max(...daily.map(d => d.drop_pct || 0)) / 5) * 5);
+      const maxDial = Math.max(10, Math.ceil(Math.max(...daily.map(d => d.dial_pushes || 0)) / 10) * 10);
+      const grpW = cw / daily.length;
+      const bw = Math.max(7, Math.min(18, grpW * 0.34));
+
+      let out = `<defs>
+        <linearGradient id="dropBarGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#d97706"/>
+        </linearGradient>
+        <linearGradient id="dialBarGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#a5b4fc"/><stop offset="100%" stop-color="#6366f1"/>
+        </linearGradient>
+      </defs>`;
+
+      for (let g = 0; g <= 4; g++) {
+        const y = (padT + (g / 4) * ch).toFixed(1);
+        const lVal = Math.round(maxDrop * (1 - g / 4));
+        const rVal = Math.round(maxDial * (1 - g / 4));
+        out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>`;
+        out += `<text x="${padL - 7}" y="${(+y + 4).toFixed(1)}" fill="#f59e0b" font-size="11.5" text-anchor="end">${lVal}%</text>`;
+        out += `<text x="${W - padR + 7}" y="${(+y + 4).toFixed(1)}" fill="#818cf8" font-size="11.5" text-anchor="start">${rVal}</text>`;
+      }
+
+      daily.forEach((d, idx) => {
+        const cx = padL + idx * grpW + grpW / 2;
+        const dh = ((d.drop_pct || 0) / maxDrop) * ch;
+        const ph = ((d.dial_pushes || 0) / maxDial) * ch;
+        const yDrop = padT + ch - dh;
+        const yDial = padT + ch - ph;
+        out += `<g class="diag-day-grp" data-idx="${idx}" style="cursor:pointer; transition:opacity 0.15s;">`;
+        out += `<rect x="${(cx - grpW/2 + 2).toFixed(1)}" y="${padT}" width="${Math.max(4, grpW - 4).toFixed(1)}" height="${ch}" fill="transparent"/>`;
+        if (d.drop_pct != null && d.drop_pct > 0) {
+          out += `<rect x="${(cx - bw - 1.5).toFixed(1)}" y="${yDrop.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(3, dh).toFixed(1)}" rx="3.5" fill="url(#dropBarGrad)"/>`;
+        }
+        if (d.dial_pushes > 0) {
+          out += `<rect x="${(cx + 1.5).toFixed(1)}" y="${yDial.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(3, ph).toFixed(1)}" rx="3.5" fill="url(#dialBarGrad)"/>`;
+        }
+        out += `<text x="${cx.toFixed(1)}" y="${H - 9}" fill="#8e8e93" font-size="11.5" text-anchor="middle">${d.short_date}</text>`;
+        out += `</g>`;
+      });
+
+      svg.innerHTML = out;
+      const groups = svg.querySelectorAll(".diag-day-grp");
+      groups.forEach(g => {
+        g.addEventListener("mouseenter", ev => {
+          const idx = +g.dataset.idx;
+          const d = daily[idx];
+          groups.forEach((other, j) => { other.style.opacity = j === idx ? "1" : "0.35"; });
+          tip.innerHTML = `<b>${d.date}</b><br>` +
+            `<span style="color:#fbbf24;">Drop: ${d.drop_pct != null ? "-" + d.drop_pct + "%" : "--"}</span>` +
+            `${d.drain_per_hr != null ? ` (${d.drain_per_hr}%/hr)` : ""}<br>` +
+            `<span style="color:#a5b4fc;">Dial Pushes: ${d.dial_pushes}</span> · BLE: ${d.ble_connects}`;
+          tip.style.display = "block";
+          const rect = wrap.getBoundingClientRect();
+          tip.style.left = Math.min(W - 185, Math.max(8, ev.clientX - rect.left + 10)) + "px";
+          tip.style.top = Math.max(6, ev.clientY - rect.top - 58) + "px";
+        });
+        g.addEventListener("mouseleave", () => {
+          groups.forEach(other => { other.style.opacity = "1"; });
+          tip.style.display = "none";
+        });
+      });
+    }
+
+    function renderDiagSettings(st) {
+      document.getElementById("diagSettingsTs").textContent = st.snapshot_time ? `Snapshot: ${st.snapshot_time}` : "";
+      const items = [
+        ["All-day Heart Rate", st.hr_auto ? "ON" : "OFF", st.hr_auto ? "on" : "off"],
+        ["All-day Stress", st.stress_all_day ? "ON" : "OFF", st.stress_all_day ? "on" : "off"],
+        ["Raise-to-Wake", st.raise_to_wake ? `ON (${st.screen_timeout_s || 5}s)` : "OFF", st.raise_to_wake ? "on" : "off"],
+        ["All-day SpO2", st.spo2_all_day ? "ON" : "OFF", st.spo2_all_day ? "on" : "off"],
+        ["Night SpO2", st.night_spo2 ? "ON" : "OFF", st.night_spo2 ? "on" : "off"],
+        ["Sleep REM", st.sleep_rem_supported ? (st.sleep_rem ? "ON" : "OFF") : "Auto (GoMore)", st.sleep_rem_supported && st.sleep_rem ? "on" : "info"],
+        ["DND Schedule", st.dnd_enabled ? (st.dnd_window || "ON") : "OFF", st.dnd_enabled ? "on" : "off"],
+        ["Flash Alerts", st.flash_notifications ? "ON" : "OFF", st.flash_notifications ? "on" : "off"],
+      ];
+      document.getElementById("diagSettingsGrid").innerHTML = items.map(([label, val, cls]) => {
+        const dotColor = cls === "on" ? "#4ade80" : (cls === "info" ? "#38bdf8" : "#6b7280");
+        return `<div class="diag-pill"><span class="diag-pill-name"><i class="diag-pill-dot" style="background:${dotColor};"></i>${label}</span><span class="diag-badge ${cls}">${val}</span></div>`;
+      }).join("");
+    }
+
+    function renderDiagTable(daily) {
+      const maxDrop = Math.max(25, ...daily.map(d => d.drop_pct || 0));
+      document.getElementById("diagDailyRows").innerHTML = daily.slice().reverse().map(d => {
+        const dropW = d.drop_pct != null ? Math.min(100, Math.round((d.drop_pct / maxDrop) * 100)) : 0;
+        const dropHtml = d.drop_pct != null
+          ? `<div class="diag-bar-cell"><span>-${d.drop_pct}%</span><div class="diag-mini-track"><div class="diag-mini-fill" style="width:${dropW}%;"></div></div></div>`
+          : "--";
+        const dialHtml = d.dial_pushes > 0
+          ? `<span class="diag-badge info">${d.dial_pushes}</span>`
+          : `<span style="color:var(--label-secondary);">0</span>`;
+        return `<tr><td><b>${d.date}</b></td><td>${d.first_pct != null ? d.first_pct + "% → " + d.last_pct + "%" : "--"}</td>` +
+          `<td>${dropHtml}</td>` +
+          `<td>${d.drain_per_hr != null ? d.drain_per_hr + "%/hr" : "--"}</td>` +
+          `<td>${dialHtml}</td><td>${d.ble_connects}</td><td>${d.errors}</td></tr>`;
+      }).join("");
+    }
+
     // Background image drag/drop
     function handleBgFile(file) {
       if (!file) return;
@@ -4578,7 +5128,8 @@
       applyTemplate("tactical_hud");
       loadPresets();
       const params = new URLSearchParams(window.location.search);
-      if (params.get("tab") === "designer") switchTab("designer");
+      const tabParam = params.get("tab");
+      if (tabParam === "designer" || tabParam === "patcher" || tabParam === "diagnostics") switchTab(tabParam);
       else updateSegPill();
     });
   </script>

@@ -34,6 +34,7 @@ import server as studio_server
 import watch4s_ble_tool
 import watchface_bin_maker
 import watchface_compiler
+import watch_battery_stats
 import wrist_macro_controller
 
 
@@ -1396,6 +1397,42 @@ class TestHaylouRS5Support(unittest.TestCase):
                 for op in rs5_ops:
                     self.assertIn(op, irs5["opcodes"], f"{name} RS5 missing {op}")
                 self.assertEqual(wc.decode_bin_preview(brs5).size, (410, 502))
+
+
+class TestWatchBatteryStats(unittest.TestCase):
+    def test_decrypt_logan_and_parse_charge_drain_and_settings(self):
+        import gzip
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        t0 = 1_795_800_000_000  # base timestamp (ms)
+        sample_lines = [
+            json.dumps({"l": t0, "c": 'WatchData_JSON > {"batteryValue":50,"hrAutoMonitor":{"enable":true},"allDayPressureMonitor":{"enable":true},"allDaySpo2Monitor":{"enable":false},"raiseWristScreenEnable":true,"screenBrightDur":5,"watchConfig":{"isSupportSleepRemSetting":false},"watchFwInfo":{"fwVersion":"V24.28.001.1.1.1.1.38","serialNumber":"LS26TEST"}}'}),
+            json.dumps({"l": t0 + 2 * 3_600_000, "c": 'WatchData_JSON > {"batteryValue":95,"hrAutoMonitor":{"enable":true},"allDayPressureMonitor":{"enable":true},"allDaySpo2Monitor":{"enable":false},"raiseWristScreenEnable":true,"screenBrightDur":5,"watchConfig":{"isSupportSleepRemSetting":false},"watchFwInfo":{"fwVersion":"V24.28.001.1.1.1.1.38","serialNumber":"LS26TEST"}}'}),
+            json.dumps({"l": t0 + 14 * 3_600_000, "c": "[CRPSDK]sendPlate..plateId 0x0042..ls25plate.bin"}),
+            json.dumps({"l": t0 + 26 * 3_600_000, "c": 'WatchData_JSON > {"batteryValue":71,"hrAutoMonitor":{"enable":true},"allDayPressureMonitor":{"enable":true},"allDaySpo2Monitor":{"enable":false},"raiseWristScreenEnable":true,"screenBrightDur":5,"watchConfig":{"isSupportSleepRemSetting":false},"watchFwInfo":{"fwVersion":"V24.28.001.1.1.1.1.38","serialNumber":"LS26TEST"}}'}),
+        ]
+        gz = gzip.compress("\n".join(sample_lines).encode("utf-8"))
+        pad = 16 - (len(gz) % 16)
+        padded = gz + bytes([pad]) * pad
+        enc = Cipher(algorithms.AES(watch_battery_stats.LOGAN_KEY), modes.CBC(watch_battery_stats.LOGAN_IV)).encryptor()
+        ct = enc.update(padded) + enc.finalize()
+        frame = b"\x01" + struct.pack(">I", len(ct)) + ct + b"\x00"
+
+        dec_lines = watch_battery_stats.decrypt_logan_bytes(frame)
+        self.assertEqual(len(dec_lines), 4)
+
+        rep = watch_battery_stats.parse_logan_lines(dec_lines)
+        self.assertTrue(rep["ok"])
+        self.assertEqual(rep["device"]["serial"], "LS26TEST")
+        self.assertEqual(rep["summary"]["current_pct"], 71)
+        self.assertEqual(len(rep["charge_events"]), 1)
+        self.assertEqual(rep["charge_events"][0]["from_pct"], 50)
+        self.assertEqual(rep["charge_events"][0]["to_pct"], 95)
+        self.assertAlmostEqual(rep["summary"]["drain_per_hr"], 1.0, places=2)
+        self.assertAlmostEqual(rep["summary"]["drain_per_day"], 24.0, places=1)
+        self.assertEqual(rep["summary"]["total_dial_pushes"], 1)
+        self.assertTrue(rep["settings"]["hr_auto"])
+        self.assertFalse(rep["settings"]["sleep_rem_supported"])
 
 
 if __name__ == "__main__":
