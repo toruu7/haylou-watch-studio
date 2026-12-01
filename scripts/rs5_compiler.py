@@ -615,18 +615,35 @@ def _build_rs5_solid_gradient_bg(bg_cfg: dict) -> Image.Image:
     return img
 
 
+def _is_circular_dial_image(img: Image.Image) -> bool:
+    """Detect square circular-dial artwork (e.g. 466x466 Watch 4S dials with black/transparent corners)."""
+    rgba = img.convert("RGBA")
+    w, h = rgba.size
+    if w != h or w < 120:
+        return False
+    corners = (
+        rgba.getpixel((0, 0)),
+        rgba.getpixel((w - 1, 0)),
+        rgba.getpixel((0, h - 1)),
+        rgba.getpixel((w - 1, h - 1)),
+    )
+    return all((a < 24) or (r + g + b < 18) for r, g, b, a in corners)
+
+
 def build_rs5_background(bg_cfg: dict) -> Image.Image:
     """Build a 410x502 RS5 base background (image, solid/gradient, or omnitrix)."""
     from watchface_compiler import apply_amoled_dimmer, draw_omnitrix_bg, palette_from_hex, resolve_palette
 
     mode = bg_cfg.get("mode", "solid")
+    y_off = (RS5_H - RS5_W) // 2  # 46 px vertical letterbox for 1:1 circular dials
     if mode == "omnitrix":
         omni_style = bg_cfg.get("omni_style", "alien_force")
         omni_hex = bg_cfg.get("omni_hex")
+        colorway = bg_cfg.get("omni_colorway", bg_cfg.get("omni_theme", "green"))
         pal = (
             palette_from_hex(omni_hex, bg_cfg.get("omni_accent"))
             if omni_hex
-            else resolve_palette(bg_cfg.get("omni_theme", "green"))
+            else resolve_palette(colorway)
         )
         omni_sq = draw_omnitrix_bg(
             omni_style,
@@ -635,10 +652,16 @@ def build_rs5_background(bg_cfg: dict) -> Image.Image:
             show_ticks=bool(bg_cfg.get("omni_ticks", True)),
         ).resize((RS5_W, RS5_W), Image.Resampling.LANCZOS)
         base = Image.new("RGBA", (RS5_W, RS5_H), (0, 0, 0, 255))
-        base.paste(omni_sq, (0, (RS5_H - RS5_W) // 2), omni_sq)
+        base.paste(omni_sq, (0, y_off), omni_sq)
     elif mode == "image" and bg_cfg.get("image_path") and os.path.exists(bg_cfg["image_path"]):
         with Image.open(bg_cfg["image_path"]) as raw_im:
-            base = _cover_crop_rs5(raw_im, RS5_W, RS5_H)
+            fit = bg_cfg.get("fit")
+            if fit == "contain" or (fit != "cover" and _is_circular_dial_image(raw_im)):
+                sq = raw_im.convert("RGBA").resize((RS5_W, RS5_W), Image.Resampling.LANCZOS)
+                base = Image.new("RGBA", (RS5_W, RS5_H), (0, 0, 0, 255))
+                base.paste(sq, (0, y_off), sq)
+            else:
+                base = _cover_crop_rs5(raw_im, RS5_W, RS5_H)
     else:
         base = _build_rs5_solid_gradient_bg(bg_cfg)
 
@@ -652,7 +675,7 @@ def build_rs5_background(bg_cfg: dict) -> Image.Image:
 
 def build_rs5_bezel_layer(bezel_cfg: dict) -> Image.Image | None:
     """Build a 410x502 bezel / tick-mark overlay tailored to the RS5 rounded-rectangle frame."""
-    from watchface_compiler import _safe_hex_rgb, load_font
+    from watchface_compiler import _safe_hex_rgb, build_bezel_layer
 
     if not bezel_cfg or not bezel_cfg.get("enabled"):
         return None
@@ -665,7 +688,7 @@ def build_rs5_bezel_layer(bezel_cfg: dict) -> Image.Image | None:
     d = ImageDraw.Draw(layer)
 
     if style == "radar_hud":
-        # Square-friendly tactical HUD frame + corner brackets + crosshairs
+        # Square-friendly tactical HUD frame + perimeter graduation ticks
         r_box = max(36, RS5_CORNER_RADIUS - inset)
         d.rounded_rectangle(
             [inset, inset, RS5_W - 1 - inset, RS5_H - 1 - inset],
@@ -679,7 +702,6 @@ def build_rs5_bezel_layer(bezel_cfg: dict) -> Image.Image | None:
             outline=(*acc, 55),
             width=1,
         )
-        # Perimeter graduation ticks along top/bottom & left/right straight edges
         for x in range(110, RS5_W - 109, 18):
             h_len = 8 if (x - 110) % 54 == 0 else 4
             d.line([(x, inset + 2), (x, inset + 2 + h_len)], fill=(*acc, 180), width=2)
@@ -690,47 +712,23 @@ def build_rs5_bezel_layer(bezel_cfg: dict) -> Image.Image | None:
             d.line([(RS5_W - 3 - inset - w_len, y), (RS5_W - 3 - inset, y)], fill=(*col, 150), width=2)
         return layer
 
-    # Classic circular analog dial chapter ring centered at (205, 251) inside the 410x502 screen
-    r_outer = min(RS5_CX, RS5_CY) - inset
-    if style in ("diver", "diver_indices", "tachymeter", "neon_ring", "neon_rings"):
-        is_neon = style in ("neon_ring", "neon_rings")
-        d.ellipse(
-            [RS5_CX - r_outer, RS5_CY - r_outer, RS5_CX + r_outer, RS5_CY + r_outer],
-            outline=(*acc, 170 if is_neon else 110),
-            width=3 if is_neon else 2,
-        )
-    for i in range(60):
-        ang = math.radians(i * 6 - 90)
-        is_hr = (i % 5 == 0)
-        is_card = (i % 15 == 0)
-        if style == "minimal_dots":
-            if is_hr:
-                rr = 5 if is_card else 3
-                px = RS5_CX + (r_outer - 8) * math.cos(ang)
-                py = RS5_CY + (r_outer - 8) * math.sin(ang)
-                d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=(*(acc if is_card else col), 240))
-            continue
-        t_len = (20 if is_card else 14) if is_hr else 6
-        w_line = (5 if is_card else 3) if is_hr else 1
-        c_line = acc if is_card else col
-        x0 = RS5_CX + r_outer * math.cos(ang)
-        y0 = RS5_CY + r_outer * math.sin(ang)
-        x1 = RS5_CX + (r_outer - t_len) * math.cos(ang)
-        y1 = RS5_CY + (r_outer - t_len) * math.sin(ang)
-        d.line([(x0, y0), (x1, y1)], fill=(*c_line, 245 if is_hr else 150), width=w_line)
-
-    if style in ("arabic", "arabic_numerals", "roman", "roman_numerals"):
-        labels = ("12", "3", "6", "9") if style.startswith("arabic") else ("XII", "III", "VI", "IX")
-        fnt = load_font(None, 24)
-        for idx, txt in enumerate(labels):
-            ang = math.radians(idx * 90 - 90)
-            lx = RS5_CX + (r_outer - 34) * math.cos(ang)
-            ly = RS5_CY + (r_outer - 34) * math.sin(ang)
-            bb = d.textbbox((0, 0), txt, font=fnt)
-            tw, th = bb[2] - bb[0], bb[3] - bb[1]
-            d.text((lx - tw // 2 - bb[0], ly - th // 2 - bb[1]), txt, font=fnt, fill=(*col, 245))
-
-    return layer
+    # Reuse Watch 4S's full-fidelity circular bezel generator (Roman/Arabic numerals, Diver, Neon, Baton, Dots)
+    # scaled cleanly onto the centered 410x410 dial area (y = 46..456)
+    bz_cfg_w4s = dict(bezel_cfg)
+    if style == "arabic":
+        bz_cfg_w4s["style"] = "arabic_numerals"
+    elif style == "roman":
+        bz_cfg_w4s["style"] = "roman_numerals"
+    elif style == "diver":
+        bz_cfg_w4s["style"] = "diver_indices"
+    elif style == "neon_ring":
+        bz_cfg_w4s["style"] = "neon_rings"
+    bz_w4s = build_bezel_layer(bz_cfg_w4s)
+    if bz_w4s is not None:
+        scaled = bz_w4s.resize((RS5_W, RS5_W), Image.Resampling.LANCZOS)
+        layer.paste(scaled, (0, (RS5_H - RS5_W) // 2), scaled)
+        return layer
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -970,6 +968,7 @@ def build_rs5_date_assets(date_cfg: dict):
     day_item = None
     sep_item = None
     year_item = None
+    explicit_year_pos = show_year and (date_cfg.get("year_x") is not None or date_cfg.get("year_y") is not None)
 
     if fmt == "DD":
         dx = max(6, min(RS5_W - dw * 2 - 6, cx - dw))
@@ -977,11 +976,12 @@ def build_rs5_date_assets(date_cfg: dict):
         day_item = {"x": dx, "y": dy, "sprites": sprites, "dw": dw, "dh": dh}
     else:
         day_first = fmt.startswith("DD")
-        total_w = (dw * 4 + sep_w) + ((dw * 4 + sep_w) if show_year else 0)
+        inline_year = show_year and not explicit_year_pos
+        total_w = (dw * 4 + sep_w) + ((dw * 4 + sep_w) if inline_year else 0)
         x0 = max(6, min(RS5_W - total_w - 6, cx - total_w // 2))
         y0 = max(6, min(RS5_H - dh - 6, cy - dh // 2))
         cur = x0
-        if show_year:
+        if inline_year:
             year_item = {"x": cur, "y": y0, "sprites": sprites, "dw": dw, "dh": dh}
             cur += dw * 4 + sep_w
         if day_first:
@@ -996,6 +996,23 @@ def build_rs5_date_assets(date_cfg: dict):
             sep_item = {"x": cur, "y": y0, "sprite": sep_sp, "char": sep_char}
             cur += sep_w
             day_item = {"x": cur, "y": y0, "sprites": sprites, "dw": dw, "dh": dh}
+
+    if explicit_year_pos:
+        ysize = max(12, min(48, int(date_cfg.get("year_size") or size)))
+        ycol = date_cfg.get("year_color") or color
+        if ysize == size and ycol.lower() == color.lower():
+            ysprites, ydw, ydh = sprites, dw, dh
+        else:
+            ysprites, (ydw, ydh), _ = build_rs5_digit_set(
+                font_path=fpath, font_size=ysize, color=ycol,
+                stroke_width=sw, stroke_color=sc,
+                min_box=(8, 12), max_box=(44, 60),
+            )
+        ycx = int(date_cfg.get("year_x", RS5_CX))
+        ycy = int(date_cfg.get("year_y", max(18, cy - dh - 6)))
+        yx = max(6, min(RS5_W - ydw * 4 - 6, ycx - ydw * 2))
+        yy = max(6, min(RS5_H - ydh - 6, ycy - ydh // 2))
+        year_item = {"x": yx, "y": yy, "sprites": ysprites, "dw": ydw, "dh": ydh}
 
     return {
         "month": month_item,
@@ -1085,18 +1102,24 @@ def build_rs5_telemetry_assets(telem_cfg: dict):
             continue
         cx = int(m.get("x", def_x))
         cy = int(m.get("y", def_y))
+        align = int(m.get("align", telem_cfg.get("align", 2)))
         # RS5 aligns multi-digit numbers left-to-right starting at (ex, ey).
-        # Convert Studio's center-anchor (cx, cy) cleanly into top-left (ex, ey) based on sample width.
+        # Map Studio's align (0=left, 1=right, 2=center) cleanly into RS5 top-left (ex, ey).
         vis_len = len(sample_val)
-        ex = max(6, min(RS5_W - dw * vis_len - 6, cx - (dw * vis_len) // 2))
-        ey = max(6, min(RS5_H - dh - 6, cy - dh // 2))
+        if align == 0:
+            ex = max(4, min(RS5_W - dw * vis_len - 4, cx))
+        elif align == 1:
+            ex = max(4, min(RS5_W - dw * vis_len - 4, cx - dw * vis_len))
+        else:
+            ex = max(4, min(RS5_W - dw * vis_len - 4, cx - (dw * vis_len) // 2))
+        ey = max(4, min(RS5_H - dh - 4, cy - dh // 2))
         icon_sp = _draw_mini_icon(key, max(14, int(dh * 0.85)), icon_color) if show_icons else None
         items.append({
             "key": key,
             "opcode": opcode,
             "x": ex,
             "y": ey,
-            "cx": cx,
+            "cx": ex + (dw * vis_len) // 2,
             "cy": cy,
             "dw": dw,
             "dh": dh,
@@ -1104,9 +1127,9 @@ def build_rs5_telemetry_assets(telem_cfg: dict):
             "icon": icon_sp,
         })
         if key == "battery_pct":
-            pw = max(12, int(dw * 1.15))
+            pw = max(10, int(dw * 1.1))
             pct_sp = render_styled_text_sprite("%", pw, dh, font, color=color, stroke_width=sw, stroke_color=sc)
-            px_pos = min(RS5_W - pw - 4, ex + dw * 3 + 1)
+            px_pos = min(RS5_W - pw - 4, ex + dw * len(sample_val) + 2)
             pct_item = {"x": px_pos, "y": ey, "sprite": pct_sp}
         elif key == "distance" and (
             telem_cfg.get("show_distance_unit")
@@ -1173,16 +1196,23 @@ def build_rs5_weather_assets(w_cfg: dict):
             stroke_width=sw, stroke_color=sc,
             min_box=(10, 14), max_box=(40, 56),
         )
-        tx = max(6, min(RS5_W - dw * 3 - 26, int(w_cfg.get("temp_x", 226)) - dw))
-        ty = max(6, min(RS5_H - dh - 6, int(w_cfg.get("temp_y", 336)) - dh // 2))
-        temp_item = {"x": tx, "y": ty, "dw": dw, "dh": dh, "sprites": sprites}
-
-        uw = max(18, int(dw * 1.45))
+        uw = max(16, int(dw * 1.4))
         u_frames = [
             render_styled_text_sprite("°C", uw, dh, font, color=col, stroke_width=sw, stroke_color=sc),
             render_styled_text_sprite("°F", uw, dh, font, color=col, stroke_width=sw, stroke_color=sc),
         ]
-        unit_item = {"x": min(RS5_W - uw - 4, tx + dw * 2 + 2), "y": ty, "w": uw, "h": dh, "frames": u_frames}
+        align = int(w_cfg.get("align", 2))
+        tcx = int(w_cfg.get("temp_x", 226))
+        tcy = int(w_cfg.get("temp_y", 336))
+        if align == 0:
+            tx = max(4, min(RS5_W - dw * 2 - uw - 4, tcx))
+        elif align == 1:
+            tx = max(4, min(RS5_W - dw * 2 - uw - 4, tcx - dw * 2 - uw))
+        else:
+            tx = max(4, min(RS5_W - dw * 2 - uw - 4, tcx - (dw * 2 + uw) // 2))
+        ty = max(4, min(RS5_H - dh - 4, tcy - dh // 2))
+        temp_item = {"x": tx, "y": ty, "dw": dw, "dh": dh, "sprites": sprites}
+        unit_item = {"x": min(RS5_W - uw - 4, tx + dw * 2 + 1), "y": ty, "w": uw, "h": dh, "frames": u_frames}
 
     if not icon_item and not temp_item:
         return None
@@ -1206,11 +1236,66 @@ def build_rs5_bluetooth_assets(bt_cfg: dict):
     return {"x": bx, "y": by, "w": sz, "h": sz, "frames": [disc, conn]}
 
 
-def build_rs5_gauges(config: dict) -> list[dict]:
-    """Build RS5 native progress gauges: Battery (0x08, 5 frames), Steps (0x20, 11 frames), Kcal (0x47, 11 frames)."""
-    from watchface_compiler import _safe_hex_rgb, normalize_gauges
+W4S_DIAL_SCALE = RS5_W / 466.0  # ~0.879828
+W4S_DIAL_YOFF = (RS5_H - RS5_W) // 2  # 46 px
 
-    out = []
+_W4S_FULL_DIAL_GAUGE_STYLES = {
+    "ring", "inner_ring", "arc", "left_arc", "right_arc",
+    "omnitrix_low_red", "ring_mask", "power_reserve_needle",
+}
+
+
+def _build_rs5_tap_switch_overlay(config: dict):
+    """Build the active Watch 4S tap-switch scene (preview_index) adapted onto RS5 410x502."""
+    from watchface_compiler import build_tap_switch_assets
+
+    ts_cfg = config.get("tap_switch")
+    if not isinstance(ts_cfg, dict) or not ts_cfg.get("enabled"):
+        return None
+    # Build in native 466x466 coordinate space so custom_images / omnitrix_themes / day_night render cleanly
+    ts_w4s = dict(ts_cfg)
+    ts_w4s["x"] = 233
+    ts_w4s["y"] = 233
+    ts_w4s["size"] = min(466, max(120, int(round(float(ts_cfg.get("size", 466)) / W4S_DIAL_SCALE)))) if int(ts_cfg.get("size", 466)) < 420 else 466
+    tx, ty, frames = build_tap_switch_assets(ts_w4s)
+    if not frames:
+        return None
+    idx = int(ts_cfg.get("preview_index", 0)) % len(frames)
+    fr = frames[idx]
+    nw = max(16, min(RS5_W, int(round(fr.width * W4S_DIAL_SCALE))))
+    nh = max(16, min(RS5_W, int(round(fr.height * W4S_DIAL_SCALE))))
+    scaled = fr.resize((nw, nh), Image.Resampling.LANCZOS)
+    rx = max(0, min(RS5_W - nw, int(round(tx * W4S_DIAL_SCALE))))
+    ry = max(0, min(RS5_H - nh, W4S_DIAL_YOFF + int(round(ty * W4S_DIAL_SCALE))))
+    return {"x": rx, "y": ry, "w": nw, "h": nh, "sprite": scaled, "index": idx}
+
+
+def _sample_frames(frames: list[Image.Image], target_n: int) -> list[Image.Image]:
+    """Sample `target_n` evenly distributed frames from an 11-frame Watch 4S gauge list."""
+    if len(frames) == target_n:
+        return list(frames)
+    if target_n == 5 and len(frames) == 11:
+        return [frames[i] for i in (0, 2, 5, 8, 10)]
+    if target_n == 7 and len(frames) == 11:
+        return [frames[i] for i in (0, 2, 3, 5, 7, 8, 10)]
+    return [frames[min(len(frames) - 1, int(round(i * (len(frames) - 1) / max(1, target_n - 1))))] for i in range(target_n)]
+
+
+def build_rs5_gauges(config: dict, tap_overlay=None) -> tuple[list[dict], list[dict]]:
+    """Build RS5 native progress gauges AND any static-baked fallback gauges (e.g. distance bar).
+
+    Returns (live_gauges, static_bg_gauges):
+      - Battery  -> 0x08 (5 frames: 0/20/50/80/100%, including omnitrix_low_red, power_reserve_needle, ring, arc, pixel_bar, subdial_arc)
+      - Steps    -> 0x20 (11 frames: 0..100%, including left_arc, pixel_bar inverted Boss HP, bar, ring)
+      - Calories -> 0x47 (11 frames: 0..100%, including right_arc, bar, ring)
+      - Active/HR -> 0x12 (7 frames)
+    """
+    from watchface_compiler import _safe_hex_rgb, build_battery_widget, normalize_gauges
+
+    live: list[dict] = []
+    static_bg: list[dict] = []
+    layer_order = config.get("layer_order") if isinstance(config.get("layer_order"), list) else []
+
     for g in normalize_gauges(config):
         if not g.get("enabled", True):
             continue
@@ -1219,28 +1304,89 @@ def build_rs5_gauges(config: dict) -> list[dict]:
         col = _safe_hex_rgb(g.get("color", "#39FF14"), (57, 255, 20))
         track = _safe_hex_rgb(g.get("track_color", "#263244"), (38, 50, 68))
 
+        op_meta = {
+            "battery": (RS5_OP_BATTERY_ICON, 5, 4),
+            "steps": (RS5_OP_STEPS_PROGRESS, 11, 8),
+            "calories": (RS5_OP_KCAL_PROGRESS, 11, 8),
+            "active": (RS5_OP_HR_GAUGE, 7, 5),
+            "heart_rate": (RS5_OP_HR_GAUGE, 7, 5),
+        }
+
+        # Reuse Watch 4S rich gauge builders for all advanced Watch 4S styles!
+        if style in _W4S_FULL_DIAL_GAUGE_STYLES or style in ("pixel_bar", "subdial_arc"):
+            g_w4s = dict(g)
+            if style in ("pixel_bar", "subdial_arc"):
+                g_w4s["x"] = 233
+                g_w4s["y"] = 233
+                bx_raw, by_raw, w4s_frames = build_battery_widget(g_w4s)
+                if not w4s_frames:
+                    continue
+                fw, fh = w4s_frames[0].size
+                gx = max(4, min(RS5_W - fw - 4, int(g.get("x", RS5_CX)) - fw // 2))
+                gy = max(4, min(RS5_H - fh - 4, int(g.get("y", RS5_CY)) - fh // 2))
+                scaled_frames = list(w4s_frames)
+            else:
+                bx_raw, by_raw, w4s_frames = build_battery_widget(g_w4s)
+                if not w4s_frames:
+                    continue
+                nw = max(8, min(RS5_W, int(round(w4s_frames[0].width * W4S_DIAL_SCALE))))
+                nh = max(8, min(RS5_W, int(round(w4s_frames[0].height * W4S_DIAL_SCALE))))
+                scaled_frames = [f.resize((nw, nh), Image.Resampling.LANCZOS) for f in w4s_frames]
+                gx = max(0, min(RS5_W - nw, int(round(bx_raw * W4S_DIAL_SCALE))))
+                gy = max(0, min(RS5_H - nh, W4S_DIAL_YOFF + int(round(by_raw * W4S_DIAL_SCALE))))
+
+            # For alien_force_holograms: if tap_switch sits ABOVE this omnitrix_low_red gauge,
+            # composite the selected alien hologram onto each frame so it floats above the live Green/Red core!
+            if style == "omnitrix_low_red" and tap_overlay is not None:
+                gid_tok = f"gauge:{g.get('id', '')}"
+                if "tap_switch" in layer_order and gid_tok in layer_order and layer_order.index("tap_switch") > layer_order.index(gid_tok):
+                    ov_sp = tap_overlay["sprite"]
+                    ox = tap_overlay["x"] - gx
+                    oy = tap_overlay["y"] - gy
+                    merged_frames = []
+                    for f in scaled_frames:
+                        m = f.copy()
+                        m.alpha_composite(ov_sp, (ox, oy))
+                        merged_frames.append(m)
+                    scaled_frames = merged_frames
+
+            if metric in op_meta:
+                opcode, n_target, prev_idx = op_meta[metric]
+                rs5_frames = _sample_frames(scaled_frames, n_target)
+                if g.get("invert"):
+                    prev_idx = max(0, len(rs5_frames) - 1 - 2)
+                live.append({
+                    "opcode": opcode, "metric": metric, "style": style,
+                    "x": gx, "y": gy, "w": rs5_frames[0].width, "h": rs5_frames[0].height,
+                    "frames": rs5_frames, "preview_idx": min(prev_idx, len(rs5_frames) - 1),
+                })
+            else:
+                static_bg.append({"x": gx, "y": gy, "sprite": scaled_frames[min(7, len(scaled_frames) - 1)]})
+            continue
+
         if metric == "battery":
             opcode = RS5_OP_BATTERY_ICON
             n_frames = 5
-            gw = max(32, min(180, int(g.get("width", 52))))
-            gh = max(14, min(60, int(g.get("height", 24))))
-            gx = max(8, min(RS5_W - gw - 8, int(g.get("x", 84)) - gw // 2))
-            gy = max(8, min(RS5_H - gh - 8, int(g.get("y", 42)) - gh // 2))
+            gw = max(28, min(180, int(g.get("width", 52))))
+            gh = max(10, min(60, int(g.get("height", 24))))
+            gx = max(6, min(RS5_W - gw - 6, int(g.get("x", 84)) - gw // 2))
+            gy = max(6, min(RS5_H - gh - 6, int(g.get("y", 42)) - gh // 2))
             frames = []
             for fi in range(n_frames):
                 im = Image.new("RGBA", (gw, gh), (0, 0, 0, 0))
                 d = ImageDraw.Draw(im)
-                if style == "pill" or style == "bar" or style == "native_bar":
+                if style in ("pill", "bar"):
                     d.rounded_rectangle([0, 0, gw - 1, gh - 1], radius=gh // 2, fill=(*track, 255))
                     frac = fi / (n_frames - 1)
                     if frac > 0:
                         fw = max(gh, int(round(gw * frac)))
                         fill_c = (255, 68, 68) if fi == 1 else col
                         d.rounded_rectangle([0, 0, min(gw - 1, fw), gh - 1], radius=gh // 2, fill=(*fill_c, 255))
-                else:  # classic segmented battery icon
-                    body_w = gw - 6
-                    d.rounded_rectangle([0, 1, body_w - 1, gh - 2], radius=4, outline=(*col, 255), width=2)
-                    d.rectangle([body_w, gh // 3, gw - 1, gh - gh // 3], fill=(*col, 255))
+                else:  # segmented battery icon / native_bar
+                    border_c = _safe_hex_rgb(g.get("border_color", g.get("color", "#39FF14")), col)
+                    body_w = gw - 5
+                    d.rounded_rectangle([0, 1, body_w - 1, gh - 2], radius=4, outline=(*border_c, 255), width=2)
+                    d.rectangle([body_w, gh // 3, gw - 1, gh - gh // 3], fill=(*border_c, 255))
                     inner_w = body_w - 8
                     if fi > 0:
                         segs = 4
@@ -1248,45 +1394,36 @@ def build_rs5_gauges(config: dict) -> list[dict]:
                         fill_c = (255, 68, 68) if fi == 1 else col
                         for si in range(fi):
                             sx = 4 + si * (seg_w + 2)
-                            d.rectangle([sx, 5, min(body_w - 5, sx + seg_w - 1), gh - 6], fill=(*fill_c, 255))
+                            d.rectangle([sx, 4, min(body_w - 5, sx + seg_w - 1), gh - 5], fill=(*fill_c, 255))
                 frames.append(im)
-            out.append({"opcode": opcode, "metric": metric, "x": gx, "y": gy, "w": gw, "h": gh, "frames": frames, "preview_idx": 4})
+            live.append({"opcode": opcode, "metric": metric, "style": style, "x": gx, "y": gy, "w": gw, "h": gh, "frames": frames, "preview_idx": 4})
 
-        elif metric in ("steps", "calories"):
-            opcode = RS5_OP_STEPS_PROGRESS if metric == "steps" else RS5_OP_KCAL_PROGRESS
-            n_frames = 11
-            if style in ("ring", "arc", "gauge"):
-                sz = max(48, min(150, int(g.get("size", 88))))
-                thick = max(4, min(14, int(g.get("thickness", 8))))
-                gx = max(6, min(RS5_W - sz - 6, int(g.get("x", 118 if metric == "steps" else 292)) - sz // 2))
-                gy = max(6, min(RS5_H - sz - 6, int(g.get("y", 376)) - sz // 2))
-                frames = []
-                for fi in range(n_frames):
-                    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-                    d = ImageDraw.Draw(im)
-                    box = [thick // 2 + 1, thick // 2 + 1, sz - thick // 2 - 2, sz - thick // 2 - 2]
-                    d.arc(box, start=135, end=405, fill=(*track, 255), width=thick)
-                    if fi > 0:
-                        span = int(round(270 * (fi / 10.0)))
-                        d.arc(box, start=135, end=135 + span, fill=(*col, 255), width=thick)
-                    frames.append(im)
-                out.append({"opcode": opcode, "metric": metric, "x": gx, "y": gy, "w": sz, "h": sz, "frames": frames, "preview_idx": 8})
-            else:
-                gw = max(60, min(320, int(g.get("width", 160))))
-                gh = max(10, min(36, int(g.get("height", 16))))
-                gx = max(8, min(RS5_W - gw - 8, int(g.get("x", RS5_CX)) - gw // 2))
-                gy = max(8, min(RS5_H - gh - 8, int(g.get("y", 344 if metric == "steps" else 374)) - gh // 2))
+        else:
+            gw = max(44, min(320, int(g.get("width", 160))))
+            gh = max(8, min(36, int(g.get("height", 14))))
+            gx = max(6, min(RS5_W - gw - 6, int(g.get("x", RS5_CX)) - gw // 2))
+            gy = max(6, min(RS5_H - gh - 6, int(g.get("y", 344)) - gh // 2))
+            if metric in op_meta:
+                opcode, n_frames, prev_idx = op_meta[metric]
                 frames = []
                 for fi in range(n_frames):
                     im = Image.new("RGBA", (gw, gh), (0, 0, 0, 0))
                     d = ImageDraw.Draw(im)
-                    d.rounded_rectangle([0, 0, gw - 1, gh - 1], radius=gh // 2, fill=(*track, 255))
+                    d.rounded_rectangle([0, 0, gw - 1, gh - 1], radius=max(2, gh // 2), fill=(*track, 255))
                     if fi > 0:
-                        fw = max(gh, int(round(gw * (fi / 10.0))))
-                        d.rounded_rectangle([0, 0, min(gw - 1, fw), gh - 1], radius=gh // 2, fill=(*col, 255))
+                        fw = max(gh, int(round(gw * (fi / (n_frames - 1)))))
+                        d.rounded_rectangle([0, 0, min(gw - 1, fw), gh - 1], radius=max(2, gh // 2), fill=(*col, 255))
                     frames.append(im)
-                out.append({"opcode": opcode, "metric": metric, "x": gx, "y": gy, "w": gw, "h": gh, "frames": frames, "preview_idx": 8})
-    return out
+                live.append({"opcode": opcode, "metric": metric, "style": style, "x": gx, "y": gy, "w": gw, "h": gh, "frames": frames, "preview_idx": prev_idx})
+            else:
+                # Distance bar has no dedicated RS5 progress opcode -> bake clean 70% bar into 0x11 background
+                im = Image.new("RGBA", (gw, gh), (0, 0, 0, 0))
+                d = ImageDraw.Draw(im)
+                d.rounded_rectangle([0, 0, gw - 1, gh - 1], radius=max(2, gh // 2), fill=(*track, 255))
+                d.rounded_rectangle([0, 0, int(gw * 0.7), gh - 1], radius=max(2, gh // 2), fill=(*col, 255))
+                static_bg.append({"x": gx, "y": gy, "sprite": im})
+
+    return live, static_bg
 
 
 def build_rs5_analog_hands(hand_cfg: dict) -> list[dict]:
@@ -1302,9 +1439,8 @@ def build_rs5_analog_hands(hand_cfg: dict) -> list[dict]:
         return []
 
     raw_hands, cap_img = build_analog_hands(hand_cfg)
-    style = hand_cfg.get("style", "omnitrix")
-    # Scale procedural Watch 4S (466px) hands cleanly to fit RS5's 410px width (radius 205px)
-    scale = 1.0 if style == "custom" else 0.86
+    # Match Watch 4S's 466px dial hands cleanly onto RS5's 410px dial diameter (410 / 466 ~= 0.8798)
+    scale = W4S_DIAL_SCALE
 
     op_map = {0: RS5_OP_HAND_HOUR, 1: RS5_OP_HAND_MIN, 2: RS5_OP_HAND_SEC}
     built: list[dict] = []
@@ -1384,27 +1520,27 @@ def build_rs5_anim_sprite(config: dict, posterize_bits=None):
     if not specs:
         return None
     sp = dict(specs[0])
-    # Clamp coordinates/dimensions inside 410x502
+    target_x = RS5_CX if sp.get("is_bg_anim") else int(sp.get("x", RS5_CX))
+    target_y = RS5_CY if sp.get("is_bg_anim") else int(sp.get("y", RS5_CY))
     if sp.get("is_bg_anim"):
-        sp["w"] = min(RS5_W, int(sp.get("w", 240)))
-        sp["h"] = min(RS5_H, int(sp.get("h", 240)))
-        sp["x"] = RS5_CX
-        sp["y"] = RS5_CY
+        sp["size"] = min(RS5_W, int(sp.get("size", 240)))
         sp["circular"] = False
     else:
-        sp["w"] = max(24, min(RS5_W - 16, int(sp.get("w", 160))))
-        sp["h"] = max(24, min(RS5_H - 16, int(sp.get("h", 160))))
-        sp["x"] = max(sp["w"] // 2, min(RS5_W - sp["w"] // 2, int(sp.get("x", RS5_CX))))
-        sp["y"] = max(sp["h"] // 2, min(RS5_H - sp["h"] // 2, int(sp.get("y", RS5_CY))))
+        sp["size"] = max(24, min(RS5_W - 16, int(sp.get("size", 120))))
+    sp["x"] = 233
+    sp["y"] = 233
     sp["frames"] = max(2, min(11, int(sp.get("frames", 6))))
     frs, rect, iv, _ = extract_animated_frames(sp, posterize_bits=posterize_bits)
     if len(frs) < 2:
         return None
+    rw, rh = frs[0].size
+    rx = max(0, min(RS5_W - rw, target_x - rw // 2))
+    ry = max(0, min(RS5_H - rh, target_y - rh // 2))
     return {
-        "x": max(0, min(RS5_W - rect[2], rect[0])),
-        "y": max(0, min(RS5_H - rect[3], rect[1])),
-        "w": rect[2],
-        "h": rect[3],
+        "x": rx,
+        "y": ry,
+        "w": rw,
+        "h": rh,
         "interval_ms": max(50, min(1000, int(iv))),
         "frames": frs,
     }
@@ -1414,15 +1550,26 @@ def build_rs5_anim_sprite(config: dict, posterize_bits=None):
 # Full RS5 Scene Renderer & Compiler
 # --------------------------------------------------------------------------- #
 
-def _build_rs5_static_background_layer(config: dict, telem_assets=None) -> Image.Image:
-    """Compose the clean 410x502 `0x11` background layer (BG + Bezel + Stickers + Text Labels + Telemetry Icons)."""
+def _build_rs5_static_background_layer(config: dict, telem_assets=None, tap_overlay=None, static_gauges=None) -> Image.Image:
+    """Compose the clean 410x502 `0x11` background layer (BG + Tap-Switch Scene + Bezel + Stickers + Labels)."""
     from watchface_compiler import build_overlay_sprite, build_text_label_sprite
 
     canvas = build_rs5_background(config.get("background", {}))
 
+    # Bake selected tap_switch scene into 0x11 unless it is overlaid on an omnitrix_low_red live gauge
+    has_omni_low_above_bg = any(
+        isinstance(g, dict) and g.get("enabled", True) and g.get("style") == "omnitrix_low_red"
+        for g in (config.get("gauges") or [])
+    )
+    if tap_overlay is not None and not has_omni_low_above_bg:
+        canvas.alpha_composite(tap_overlay["sprite"], (tap_overlay["x"], tap_overlay["y"]))
+
     bz = build_rs5_bezel_layer(config.get("bezel", {}))
     if bz is not None:
         canvas = Image.alpha_composite(canvas, bz)
+
+    for sg in (static_gauges or []):
+        canvas.alpha_composite(sg["sprite"], (sg["x"], sg["y"]))
 
     for ov in (config.get("overlays") or []):
         if not isinstance(ov, dict) or not ov.get("enabled", True):
@@ -1465,14 +1612,16 @@ def _build_rs5_static_background_layer(config: dict, telem_assets=None) -> Image
 def _render_rs5_scene(config: dict, anim_frame_idx: int = 0, sec_val: int = 30, prebuilt_anim=None) -> Image.Image:
     """Render a full 410x502 live preview of a Haylou RS5 watchface config."""
     telem = build_rs5_telemetry_assets(config.get("telemetry", {}))
-    canvas = _build_rs5_static_background_layer(config, telem_assets=telem)
+    tap_ov = _build_rs5_tap_switch_overlay(config)
+    live_gauges, static_gauges = build_rs5_gauges(config, tap_overlay=tap_ov)
+    canvas = _build_rs5_static_background_layer(config, telem_assets=telem, tap_overlay=tap_ov, static_gauges=static_gauges)
 
     anim = prebuilt_anim if prebuilt_anim is not None else build_rs5_anim_sprite(config)
     if anim:
         fr = anim["frames"][anim_frame_idx % len(anim["frames"])]
         canvas.alpha_composite(fr, (anim["x"], anim["y"]))
 
-    for g in build_rs5_gauges(config):
+    for g in live_gauges:
         canvas.alpha_composite(g["frames"][g["preview_idx"]], (g["x"], g["y"]))
 
     bt = build_rs5_bluetooth_assets(config.get("bluetooth", {}))
@@ -1645,7 +1794,9 @@ def compile_rs5_config_to_bin(config: dict, out_bin_path: str, save_preview_path
         preview_full.save(save_preview_path)
 
     telem = build_rs5_telemetry_assets(config.get("telemetry", {}))
-    bg_clean = _build_rs5_static_background_layer(config, telem_assets=telem)
+    tap_ov = _build_rs5_tap_switch_overlay(config)
+    gauges, static_gauges = build_rs5_gauges(config, tap_overlay=tap_ov)
+    bg_clean = _build_rs5_static_background_layer(config, telem_assets=telem, tap_overlay=tap_ov, static_gauges=static_gauges)
     prev_thumb = _build_rs5_preview_thumbnail(preview_full)
 
     clk = build_rs5_clock_assets(config.get("digital_clock", {}))
@@ -1653,7 +1804,6 @@ def compile_rs5_config_to_bin(config: dict, out_bin_path: str, save_preview_path
     wk = build_rs5_weekday_assets(config.get("weekday", {}))
     wa = build_rs5_weather_assets(config.get("weather", {}))
     bt = build_rs5_bluetooth_assets(config.get("bluetooth", {}))
-    gauges = build_rs5_gauges(config)
     hands = build_rs5_analog_hands(config.get("analog_hands", {}))
     dial_id = _derive_rs5_dial_id(config)
 
@@ -1772,11 +1922,13 @@ def compile_rs5_config_to_bin(config: dict, out_bin_path: str, save_preview_path
                     "payload": encode_rs5_rle_rgb565(sp, transparent_black=True),
                 })
             if da["year"]:
+                yr = da["year"]
+                yr_payload = date_payload if (yr["sprites"] is da["sprites"]) else encode_frames_rle(yr["sprites"])
                 elements.append({
                     "etype": RS5_OP_YEAR,
-                    "w": da["dw"], "h": da["dh"],
-                    "x": da["year"]["x"], "y": da["year"]["y"],
-                    "align": 0, "frames": 14, "ext": 0, "payload": date_payload,
+                    "w": yr["dw"], "h": yr["dh"],
+                    "x": yr["x"], "y": yr["y"],
+                    "align": 0, "frames": 14, "ext": 0, "payload": yr_payload,
                 })
 
         # Weekday
@@ -1818,18 +1970,21 @@ def compile_rs5_config_to_bin(config: dict, out_bin_path: str, save_preview_path
                     "payload": encode_frames_rle(du["frames"]),
                 })
 
-        # Progress gauges (0x08 Battery, 0x20 Steps, 0x47 Kcal)
+        # Progress gauges (0x08 Battery, 0x20 Steps, 0x47 Kcal, 0x12 HR/Active)
         seen_gauge_ops: set[int] = set()
         for g in gauges:
             if g["opcode"] in seen_gauge_ops:
                 continue
             seen_gauge_ops.add(g["opcode"])
+            g_frames = g["frames"]
+            if posterize_bits and (g["w"] >= 180 or g["h"] >= 180):
+                g_frames = [_posterize_for_rle(f, bits=posterize_bits) for f in g_frames]
             elements.append({
                 "etype": g["opcode"],
                 "w": g["w"], "h": g["h"],
                 "x": g["x"], "y": g["y"],
-                "align": 0, "frames": len(g["frames"]), "ext": 0,
-                "payload": encode_frames_rle(g["frames"]),
+                "align": 0, "frames": len(g_frames), "ext": 0,
+                "payload": encode_frames_rle(g_frames),
             })
 
         # Weather
@@ -1883,6 +2038,20 @@ def compile_rs5_config_to_bin(config: dict, out_bin_path: str, save_preview_path
                 "payload": encode_frames_rle(anim["frames"]),
             })
 
+        # Pure-photo / zero-widget safety guard: ensure at least a clock element exists
+        # (matches official LS19 cloud dials, which always have >= 4 elements including time)
+        if len(elements) == 2:
+            blank = Image.new("RGBA", (4, 4), (0, 0, 0, 0))
+            blank_14 = encode_frames_rle([blank] * 14, transparent_black=True)
+            elements.append({
+                "etype": RS5_OP_HOUR, "w": 4, "h": 4, "x": 0, "y": 0,
+                "align": 0, "frames": 14, "ext": 0, "payload": blank_14,
+            })
+            elements.append({
+                "etype": RS5_OP_MIN, "w": 4, "h": 4, "x": 4, "y": 0,
+                "align": 0, "frames": 14, "ext": 0, "payload": blank_14,
+            })
+
         return _pack_rs5_binary(elements, dial_id=dial_id)
 
     raw_bin = assemble(posterize_bits=None)
@@ -1900,11 +2069,157 @@ def compile_rs5_config_to_bin(config: dict, out_bin_path: str, save_preview_path
     return out_bin_path
 
 
+def adapt_watch4s_config_to_rs5(cfg: dict) -> dict:
+    """Adapt any Watch 4S (466x466) watchface config cleanly to Haylou RS5 (410x502).
+
+    Maps the 466x466 dial coordinate space uniformly onto the centered 410x410 dial box
+    (x -> round(x * 410/466), y -> 46 + round(y * 410/466)) so circular artwork, date
+    windows, subdial arcs, animated tourbillons/knights, and Pip-Boy boxes align pixel-exact
+    without aspect distortion or corner clipping.
+    """
+    import copy
+
+    out = copy.deepcopy(cfg or {})
+    if str(out.get("device", "")).strip().lower() in ("rs5", "ls19", "haylou_rs5"):
+        out["device"] = "rs5"
+        return out
+
+    s = W4S_DIAL_SCALE
+    yoff = W4S_DIAL_YOFF
+
+    def mx(v):
+        return max(4, min(RS5_W - 4, int(round(float(v) * s))))
+
+    def my(v):
+        return max(4, min(RS5_H - 4, yoff + int(round(float(v) * s))))
+
+    def ms(v, lo=8, hi=240):
+        return max(lo, min(hi, int(round(float(v) * s))))
+
+    out["device"] = "rs5"
+
+    clk = out.get("digital_clock")
+    if isinstance(clk, dict):
+        if "x" in clk: clk["x"] = mx(clk["x"])
+        if "y" in clk: clk["y"] = my(clk["y"])
+        if "font_size" in clk: clk["font_size"] = ms(clk["font_size"], 14, 136)
+        if "seconds_size" in clk: clk["seconds_size"] = ms(clk["seconds_size"], 12, 64)
+        if clk.get("seconds_x") is not None: clk["seconds_x"] = mx(clk["seconds_x"])
+        if clk.get("seconds_y") is not None: clk["seconds_y"] = my(clk["seconds_y"])
+        if "ampm_size" in clk: clk["ampm_size"] = ms(clk["ampm_size"], 12, 36)
+        if clk.get("ampm_x") is not None: clk["ampm_x"] = mx(clk["ampm_x"])
+        if clk.get("ampm_y") is not None: clk["ampm_y"] = my(clk["ampm_y"])
+
+    dt = out.get("date")
+    if isinstance(dt, dict):
+        if "x" in dt: dt["x"] = mx(dt["x"])
+        if "y" in dt: dt["y"] = my(dt["y"])
+        if "font_size" in dt: dt["font_size"] = ms(dt["font_size"], 12, 64)
+        if dt.get("year_x") is not None: dt["year_x"] = mx(dt["year_x"])
+        if dt.get("year_y") is not None: dt["year_y"] = my(dt["year_y"])
+        if dt.get("year_size") is not None: dt["year_size"] = ms(dt["year_size"], 12, 48)
+
+    wk = out.get("weekday")
+    if isinstance(wk, dict):
+        if "x" in wk: wk["x"] = mx(wk["x"])
+        if "y" in wk: wk["y"] = my(wk["y"])
+        if "font_size" in wk: wk["font_size"] = ms(wk["font_size"], 12, 48)
+
+    wa = out.get("weather")
+    if isinstance(wa, dict):
+        if "icon_x" in wa: wa["icon_x"] = mx(wa["icon_x"])
+        if "icon_y" in wa: wa["icon_y"] = my(wa["icon_y"])
+        if "icon_size" in wa: wa["icon_size"] = ms(wa["icon_size"], 18, 96)
+        if "temp_x" in wa: wa["temp_x"] = mx(wa["temp_x"])
+        if "temp_y" in wa: wa["temp_y"] = my(wa["temp_y"])
+        if "font_size" in wa: wa["font_size"] = ms(wa["font_size"], 12, 48)
+
+    bt = out.get("bluetooth")
+    if isinstance(bt, dict):
+        if "x" in bt: bt["x"] = mx(bt["x"])
+        if "y" in bt: bt["y"] = my(bt["y"])
+        if "size" in bt: bt["size"] = ms(bt["size"], 14, 48)
+
+    telem = out.get("telemetry")
+    if isinstance(telem, dict):
+        if "font_size" in telem: telem["font_size"] = ms(telem["font_size"], 12, 42)
+        t_y_nudge = int(round(float(telem.get("font_size", 18)) * 0.55))
+        for mk in ("steps", "heart_rate", "calories", "distance", "battery_pct", "distance_unit"):
+            m = telem.get(mk)
+            if isinstance(m, dict):
+                if "x" in m: m["x"] = mx(m["x"])
+                if "y" in m: m["y"] = min(RS5_H - 6, my(m["y"]) + (0 if mk == "distance_unit" else t_y_nudge))
+                if "font_size" in m: m["font_size"] = ms(m["font_size"], 10, 36)
+
+    for g in (out.get("gauges") or []):
+        if not isinstance(g, dict):
+            continue
+        if g.get("style") not in _W4S_FULL_DIAL_GAUGE_STYLES:
+            if "x" in g: g["x"] = mx(g["x"])
+            if "y" in g: g["y"] = my(g["y"])
+            if "width" in g: g["width"] = ms(g["width"], 24, 320)
+            if "height" in g: g["height"] = ms(g["height"], 8, 60)
+            if "size" in g: g["size"] = ms(g["size"], 24, 240)
+
+    for ov in (out.get("overlays") or []):
+        if isinstance(ov, dict):
+            if "x" in ov: ov["x"] = mx(ov["x"])
+            if "y" in ov: ov["y"] = my(ov["y"])
+            if "size" in ov: ov["size"] = ms(ov["size"], 16, RS5_W)
+
+    for lb in (out.get("text_labels") or []):
+        if isinstance(lb, dict):
+            if "x" in lb: lb["x"] = mx(lb["x"])
+            if "y" in lb: lb["y"] = my(lb["y"])
+            if "font_size" in lb: lb["font_size"] = ms(lb["font_size"], 11, 64)
+            if str(lb.get("text", "")).upper() == "WATCH 4S PRO":
+                lb["text"] = "HAYLOU RS5"
+
+    for sp in (out.get("anim_sprites") or []):
+        if isinstance(sp, dict):
+            if "x" in sp: sp["x"] = mx(sp["x"])
+            if "y" in sp: sp["y"] = my(sp["y"])
+            if "size" in sp: sp["size"] = ms(sp["size"], 24, RS5_W - 16)
+
+    return out
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Haylou RS5 (LS19, 410x502) Watchface Binary Inspector")
-    parser.add_argument("bin_file", help="Path to a Haylou RS5 .bin file to inspect")
-    parser.add_argument("--save-preview", default=None, help="Optional PNG path to dump decoded 0x0A preview")
+    import json
+
+    parser = argparse.ArgumentParser(
+        description="Haylou RS5 (LS19, 410x502) Watchface Compiler & Binary Inspector"
+    )
+    parser.add_argument("bin_file", nargs="?", help="Path to a Haylou RS5 .bin file to inspect")
+    parser.add_argument("--compile", dest="compile_cfg", default=None,
+                        help="Compile a Studio config.json (auto-adapting Watch 4S configs to RS5 410x502)")
+    parser.add_argument("-o", "--out", default=None, help="Output .bin path when using --compile")
+    parser.add_argument("--save-preview", default=None, help="Optional PNG path to dump rendered/decoded 410x502 preview")
     args = parser.parse_args()
+
+    if args.compile_cfg:
+        with open(args.compile_cfg, "r", encoding="utf-8") as cf:
+            cfg = json.load(cf)
+        if isinstance(cfg.get("config"), dict):
+            inner = cfg.pop("config")
+            for k, v in inner.items():
+                cfg.setdefault(k, v)
+        cfg = adapt_watch4s_config_to_rs5(cfg)
+        out_path = args.out or (os.path.splitext(args.compile_cfg)[0] + "_rs5.bin")
+        compile_rs5_config_to_bin(cfg, out_path, save_preview_path=args.save_preview)
+        info = inspect_rs5_bin(out_path)
+        print(f"Compiled RS5 .bin -> {out_path}")
+        print(f"Valid: {info['valid']} | {info.get('width')}x{info.get('height')} | Size: {info['size_bytes']:,} B ({info['size_bytes']/1024:.1f} KB) | CRC32 OK: {info.get('crc32_ok')} | Elements: {info.get('element_count')}")
+        if info["errors"]:
+            for e in info["errors"]:
+                print("  ERROR:", e)
+            sys.exit(1)
+        if args.save_preview:
+            print(f"Saved preview -> {args.save_preview}")
+        sys.exit(0)
+
+    if not args.bin_file:
+        parser.error("Provide a .bin file to inspect, or --compile <config.json>.")
 
     info = inspect_rs5_bin(args.bin_file)
     print(f"Valid: {info['valid']} | Device: {info['device']} | {info.get('width')}x{info.get('height')} | Size: {info['size_bytes']:,} B ({info['size_bytes']/1024:.1f} KB)")

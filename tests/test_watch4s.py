@@ -1137,6 +1137,157 @@ class TestHaylouRS5Support(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_rs5_adapt_watch4s_preexisting_templates(self):
+        import rs5_compiler as rs5
+        import watchface_compiler as wc
+
+        cases = [
+            (
+                "seiko_presage",
+                {
+                    "background": {"mode": "image", "image_path": "builtin://seiko_presage/dial.png", "brightness": 100},
+                    "analog_hands": {
+                        "enabled": True, "style": "custom", "exact_pivot": True,
+                        "hour_image_path": "builtin://seiko_presage/hand_hour.png", "hour_tail_pct": 16,
+                        "min_image_path": "builtin://seiko_presage/hand_min.png", "min_tail_pct": 15,
+                        "sec_image_path": "builtin://seiko_presage/hand_sec.png", "sec_tail_pct": 28,
+                        "show_seconds": True, "center_cap": False,
+                    },
+                    "gauges": [{
+                        "id": "g_pr", "enabled": True, "kind": "progress", "metric": "battery",
+                        "style": "power_reserve_needle", "color": "#dfc173",
+                        "start_angle": -79, "end_angle": 34, "length": 141, "tail": 0, "x": 233, "y": 233,
+                    }],
+                    "date": {"enabled": True, "format": "DD", "x": 233, "y": 314, "font_size": 18, "color": "#fff8e8"},
+                },
+                {"0x01", "0x02", "0x03", "0x08", "0x0d"},
+            ),
+            (
+                "rpg_boss_battle",
+                {
+                    "background": {"mode": "solid", "color": "#090b12", "color2": "#090b12"},
+                    "tap_switch": {
+                        "enabled": True, "mode": "custom_images", "size": 466, "circular": True,
+                        "x": 233, "y": 233, "preview_index": 0,
+                        "frames": [
+                            {"image_path": "builtin://rpg_boss_battle/bg_01_slime.png"},
+                            {"image_path": "builtin://rpg_boss_battle/bg_02_dragon.png"},
+                        ],
+                    },
+                    "anim_sprites": [{
+                        "id": "an_hero", "enabled": True, "image_path": "builtin://rpg_boss_battle/hero_knight_idle.webp",
+                        "frames": 6, "fps": 6, "size": 68, "circular": False, "x": 92, "y": 315,
+                    }],
+                    "gauges": [
+                        {"id": "g_hp", "enabled": True, "metric": "steps", "style": "pixel_bar", "invert": True, "ko_text": "BOSS KO!", "color": "#ef4444", "x": 216, "y": 117, "width": 170, "height": 14},
+                        {"id": "g_mp", "enabled": True, "metric": "battery", "style": "pixel_bar", "color": "#38bdf8", "x": 248, "y": 339, "width": 112, "height": 12},
+                    ],
+                    "digital_clock": {"enabled": True, "layout": "horizontal", "x": 225, "y": 297, "font_size": 40, "show_seconds": True, "seconds_x": 330, "seconds_y": 304},
+                    "telemetry": {"enabled": True, "font_size": 15, "steps": {"enabled": True, "x": 168, "y": 388}, "heart_rate": {"enabled": True, "x": 266, "y": 388}},
+                },
+                {"0x04", "0x05", "0x06", "0x08", "0x13", "0x18", "0x19", "0x20", "0x31"},
+            ),
+            (
+                "alien_force_holograms",
+                {
+                    "background": {"mode": "image", "image_path": "builtin://alien_force_holograms/bg_bezel.png"},
+                    "tap_switch": {
+                        "enabled": True, "mode": "custom_images", "size": 466, "circular": True,
+                        "x": 233, "y": 233, "preview_index": 1,
+                        "frames": [
+                            {"image_path": "builtin://alien_force_holograms/ts_00_clear.png"},
+                            {"image_path": "builtin://alien_force_holograms/ts_01_swampfire.png"},
+                        ],
+                    },
+                    "gauges": [{
+                        "id": "g_low", "enabled": True, "metric": "battery", "style": "omnitrix_low_red",
+                        "image_path": "builtin://alien_force_holograms/omnitrix_red_core.png",
+                        "green_image_path": "builtin://alien_force_holograms/omnitrix_green_core.png",
+                        "threshold_pct": 50,
+                    }],
+                    "layer_order": ["background", "gauge:g_low", "tap_switch"],
+                },
+                {"0x08", "0x0a", "0x11"},
+            ),
+            (
+                "pipboy_3000",
+                {
+                    "background": {"mode": "image", "image_path": "builtin://pipboy_3000/bg_pipboy_green.png"},
+                    "digital_clock": {"enabled": True, "layout": "stacked", "x": 374, "y": 225, "font_size": 68, "show_ampm": True, "ampm_x": 374, "ampm_y": 334},
+                    "gauges": [
+                        {"id": "g_kcal", "enabled": True, "metric": "calories", "style": "bar", "x": 134, "y": 164, "width": 86, "height": 10},
+                        {"id": "g_hr", "enabled": True, "metric": "active", "style": "bar", "x": 117, "y": 227, "width": 84, "height": 10},
+                        {"id": "g_dist", "enabled": True, "metric": "distance", "style": "bar", "x": 134, "y": 287, "width": 86, "height": 10},
+                        {"id": "g_step", "enabled": True, "metric": "steps", "style": "bar", "x": 235, "y": 349, "width": 88, "height": 10},
+                    ],
+                    "telemetry": {
+                        "enabled": True, "font_size": 20, "show_icons": False,
+                        "steps": {"enabled": True, "x": 235, "y": 366, "align": 2},
+                        "calories": {"enabled": True, "x": 78, "y": 156, "align": 1},
+                        "heart_rate": {"enabled": True, "x": 66, "y": 219, "align": 1},
+                        "distance": {"enabled": True, "x": 78, "y": 279, "align": 1},
+                        "battery_pct": {"enabled": True, "x": 116, "y": 366, "align": 2},
+                    },
+                },
+                {"0x04", "0x05", "0x10", "0x12", "0x13", "0x19", "0x1e", "0x20", "0x21", "0x22", "0x2f", "0x47"},
+            ),
+            (
+                "pure_photo_guard",
+                {
+                    "background": {"mode": "solid", "color": "#101828", "color2": "#1d4ed8"},
+                    "digital_clock": {"enabled": False},
+                    "analog_hands": {"enabled": False},
+                },
+                {"0x04", "0x05", "0x0a", "0x11"},
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            for name, raw_cfg, req_ops in cases:
+                resolved = studio_server.resolve_config_assets(raw_cfg, temp_dir=td)
+                rs5_cfg = rs5.adapt_watch4s_config_to_rs5(resolved)
+                self.assertEqual(rs5_cfg["device"], "rs5")
+                out_bin = os.path.join(td, f"{name}_rs5.bin")
+                wc.compile_config_to_bin(rs5_cfg, out_bin)
+                info = wc.inspect_watchface_bin(out_bin)
+                self.assertTrue(info["valid"], f"{name} errors: {info['errors']}")
+                self.assertEqual(info["device"], "rs5")
+                self.assertTrue(info["crc32_ok"])
+                self.assertTrue(info["within_flash_budget"], f"{name} exceeded budget: {info['size_bytes']}")
+                for op in req_ops:
+                    self.assertIn(op, info["opcodes"], f"{name} missing {op}")
+                self.assertEqual(wc.decode_bin_preview(out_bin).size, (410, 502))
+
+    def test_rs5_cli_compile_and_default_config_device(self):
+        import subprocess
+        import rs5_compiler as rs5
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = os.path.join(td, "w4s_sample.json")
+            out_bin = os.path.join(td, "out_rs5.bin")
+            out_png = os.path.join(td, "out_rs5.png")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "background": {"mode": "solid", "color": "#050911", "color2": "#10203a"},
+                    "digital_clock": {"enabled": True, "layout": "horizontal", "x": 233, "y": 220, "font_size": 72, "color": "#ffffff"},
+                    "date": {"enabled": True, "format": "MM/DD", "x": 233, "y": 140, "font_size": 22},
+                }, f)
+            script = os.path.join(os.path.dirname(os.path.abspath(rs5.__file__)), "rs5_compiler.py")
+            res = subprocess.run(
+                [sys.executable, script, "--compile", cfg_path, "-o", out_bin, "--save-preview", out_png],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            info = rs5.inspect_rs5_bin(out_bin)
+            self.assertTrue(info["valid"], info["errors"])
+            self.assertTrue(os.path.isfile(out_png))
+            with Image.open(out_png) as prev_im:
+                self.assertEqual(prev_im.size, (410, 502))
+
+            # Verify default_config_for preserves RS5 device metadata when opening imported raw RS5 presets
+            cfg_auto = studio_server.default_config_for("__nonexistent_rs5_test__", {"device": "rs5"})
+            self.assertEqual(cfg_auto.get("device"), "rs5")
+
 
 if __name__ == "__main__":
     unittest.main()

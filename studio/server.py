@@ -808,6 +808,15 @@ def hydrate_config_assets(cfg, pdir):
                     if rp:
                         it["image_data"] = _file_to_data_url(rp)
 
+    gauges = out.get("gauges")
+    if isinstance(gauges, list):
+        for g in gauges:
+            if isinstance(g, dict):
+                for pk, dk in (("image_path", "image_data"), ("green_image_path", "green_image_data")):
+                    rp = resolve_in_pdir(g.get(pk))
+                    if rp:
+                        g[dk] = _file_to_data_url(rp)
+
     return out
 
 
@@ -851,8 +860,20 @@ def rebase_config_paths(cfg, new_dir):
 
 def default_config_for(pid, meta):
     """Auto-migrate an imported legacy preset that has no config.json."""
+    dev = meta.get("device")
+    if not dev:
+        bin_path = os.path.join(PRESETS_DIR, pid, "watchface.bin")
+        if os.path.isfile(bin_path):
+            try:
+                with open(bin_path, "rb") as bf:
+                    dev = detect_bin_device(bf.read())
+            except Exception:
+                dev = "watch4s"
+        else:
+            dev = "watch4s"
     if meta.get("type") == "omnitrix" or "omnitrix" in pid.lower():
         return {
+            "device": dev,
             "background": {"mode": "omnitrix", "omni_style": "alien_force", "omni_hex": "#39ff14",
                            "omni_glow": 1.0, "omni_ticks": True, "brightness": 100, "vignette": 0},
             "digital_clock": {"enabled": False},
@@ -867,6 +888,7 @@ def default_config_for(pid, meta):
     if not os.path.exists(src_img) and os.path.exists(prev_img):
         shutil.copy2(prev_img, src_img)
     return {
+        "device": dev,
         "background": {"mode": "image", "image_path": src_img, "brightness": 100, "vignette": 0},
         "digital_clock": {"enabled": False},
         "analog_hands": {"enabled": False},
@@ -1024,6 +1046,17 @@ class StudioHandler(BaseHTTPRequestHandler):
                 inner = cfg.pop("config")
                 for k, v in inner.items():
                     cfg.setdefault(k, v)
+            if not cfg.get("device"):
+                if meta.get("device"):
+                    cfg["device"] = meta["device"]
+                else:
+                    bin_path = os.path.join(pdir, "watchface.bin")
+                    if os.path.isfile(bin_path):
+                        try:
+                            with open(bin_path, "rb") as bf:
+                                cfg["device"] = detect_bin_device(bf.read())
+                        except Exception:
+                            pass
             hydrated = hydrate_config_assets(cfg, pdir)
             self.send_json({"ok": True, "id": pid, "name": meta.get("name", pid), "config": hydrated})
         elif path == "/api/preset-bundle":
@@ -1196,7 +1229,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 bin_path = os.path.join(pdir, "watchface.bin")
                 prev_path = os.path.join(pdir, "preview.png")
                 compile_config_to_bin(resolved, bin_path, save_preview_path=prev_path)
-                raw_bin = open(bin_path, "rb").read()
+                with open(bin_path, "rb") as bf:
+                    raw_bin = bf.read()
                 info = inspect_watchface_bin(raw_bin)
                 if not valid_bin(raw_bin) or not info["valid"]:
                     self.send_json({"ok": False, "error": f"Compiler produced an invalid .bin: {info.get('errors')}"}, 500)
@@ -1317,13 +1351,15 @@ class StudioHandler(BaseHTTPRequestHandler):
                 res["background"].save(buf, format="PNG", optimize=True)
                 bg_b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
                 w, h = res["source_size"]
+                target_dev = str(body.get("device") or "watch4s").strip().lower()
+                target_dim = "410×502 RS5" if target_dev == "rs5" else "466×466"
                 self.send_json({
                     "ok": True,
                     "name": name,
                     "background_data": bg_b64,
                     "source_size": [w, h],
                     "total_images": res["total_images"],
-                    "message": f"Unpacked Amazfit .bin ({w}×{h} → 466×466, {res['total_images']} assets found). Ready in Studio!",
+                    "message": f"Unpacked Amazfit .bin ({w}×{h} → {target_dim}, {res['total_images']} assets found). Ready in Studio!",
                 })
             except Exception as exc:
                 self.send_json({"ok": False, "error": f"Amazfit import failed: {exc}"}, 400)

@@ -794,14 +794,14 @@
 
         <div>
           <div class="rail-head"><div class="rail-group-title">Templates</div></div>
-          <div class="tpl-group-label rs5"><span>Haylou RS5 · 410×502 Square</span></div>
+          <div class="tpl-group-label rs5"><span>Haylou RS5 Native · 410×502</span></div>
           <div class="tpl-list">
             <button class="tpl-btn" onclick="applyTemplate('rs5_tactical_hud')">RS5 Tactical Square HUD <span class="tpl-swatch" style="background:linear-gradient(135deg,#060b14 45%,#39ff14 45%,#39ff14 75%,#38bdf8 75%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('rs5_stacked_bold')">RS5 Bold Stacked · Lookout <span class="tpl-swatch" style="background:linear-gradient(135deg,#08080e 50%,#a78bfa 50%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('rs5_classic_analog')">RS5 Classic Chrono Analog <span class="tpl-swatch" style="background:linear-gradient(135deg,#090f1a 55%,#f59e0b 55%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('rs5_photo_minimal')">RS5 Minimal Digital <span class="tpl-swatch" style="background:linear-gradient(135deg,#0b1324 55%,#38bdf8 55%)"></span></button>
           </div>
-          <div class="tpl-group-label"><span>Watch 4S · 466×466 Round</span></div>
+          <div class="tpl-group-label"><span>All Templates · Watch 4S &amp; RS5</span></div>
           <div class="tpl-list">
             <button class="tpl-btn" onclick="applyTemplate('seiko_presage')">Seiko Presage · Mockingbird <span class="tpl-swatch" style="background:linear-gradient(135deg,#0f5c3a 55%,#dfc173 55%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('seiko_prospex_padi')">Seiko Prospex · PADI Diver <span class="tpl-swatch" style="background:linear-gradient(135deg,#1d2e3d 55%,#c4d67c 55%)"></span></button>
@@ -977,8 +977,8 @@
         <!-- 2. TAP-TO-SWITCH (01 1a) -->
         <div class="insp-pane" id="insp-tap_switch">
           <div class="insp-header"><h3>Tap-to-Switch Scenes</h3><span class="opcode-badge">01 1a</span></div>
-          <div id="tsRs5Notice" class="sub-box" style="display:none; border-color:rgba(245,158,11,0.4); color:#fde68a; font-size:11.5px; line-height:1.45;">
-            Tap-to-Switch (<code>01 1a</code>) is a Haylou Watch 4S feature and is not supported by Haylou RS5 (<code>LS19</code>) firmware.
+          <div id="tsRs5Notice" class="sub-box" style="display:none; border-color:rgba(56,189,248,0.4); color:#bae6fd; font-size:11.5px; line-height:1.45;">
+            <b>Haylou RS5 mode:</b> Runtime Tap-to-Switch (<code>01 1a</code>) is Watch 4S only, so Studio bakes your currently selected scene into the RS5 dial. Click <b>Simulate Watch Tap · Next Scene ↻</b> below to choose which theme, boss, or hologram gets compiled!
           </div>
           <div class="insp-section">
             <div class="toggle-row">
@@ -1475,6 +1475,7 @@
                 <option value="left_arc">Left Curved Arc (01 12)</option>
                 <option value="right_arc">Right Curved Arc (01 12)</option>
                 <option value="bar">Horizontal Bar (01 12)</option>
+                <option value="pill">Rounded Pill Bar (RS5 / 01 12)</option>
                 <option value="pixel_bar">16-Bit Pixel HP/MP Bar (01 12)</option>
                 <option value="subdial_arc">Horological Sub-Dial Arc (01 12)</option>
                 <option value="power_reserve_needle">Horological Power Reserve Needle (01 12)</option>
@@ -1486,11 +1487,11 @@
             <div class="prop-row" id="gMetricRow">
               <label>Metric</label>
               <select id="gMetric" onchange="updateActiveGauge('metric', this.value)">
-                <option value="battery">Battery Level (sub 0x06)</option>
-                <option value="steps">Steps Goal (sub 0x00)</option>
-                <option value="calories">Calories Goal (sub 0x02)</option>
-                <option value="distance">Distance Goal (sub 0x03)</option>
-                <option value="active">Active Minutes Goal (sub 0x05)</option>
+                <option value="battery">Battery Level (4S 0x06 / RS5 0x08)</option>
+                <option value="steps">Steps Goal (4S 0x00 / RS5 0x20)</option>
+                <option value="calories">Calories Goal (4S 0x02 / RS5 0x47)</option>
+                <option value="distance">Distance Goal (4S 0x03 / RS5 Static)</option>
+                <option value="active">Active / HR Zone (4S 0x05 / RS5 0x12)</option>
               </select>
             </div>
             <div class="prop-inline">
@@ -1500,8 +1501,8 @@
             <div class="prop-row" id="gThickRow"><label>Thickness <span class="tabular" id="gThickVal">7px</span></label><input type="range" id="gThick" min="3" max="16" value="7" oninput="document.getElementById('gThickVal').textContent=this.value+'px'; updateActiveGauge('thickness', parseInt(this.value))" /></div>
             <div class="prop-row" id="gInsetRow"><label>Radius Inset <span class="tabular" id="gInsetVal">6px</span></label><input type="range" id="gInset" min="4" max="110" value="6" oninput="document.getElementById('gInsetVal').textContent=this.value+'px'; updateActiveGauge('radius_inset', parseInt(this.value))" /></div>
             <div class="prop-inline" id="gDimRow" style="display:none;">
-              <div class="prop-row"><label>Width <span class="tabular" id="gWVal">56px</span></label><input type="range" id="gW" min="36" max="220" value="56" oninput="document.getElementById('gWVal').textContent=this.value+'px'; updateActiveGauge('width', parseInt(this.value))" /></div>
-              <div class="prop-row"><label>Height <span class="tabular" id="gHVal">24px</span></label><input type="range" id="gH" min="16" max="50" value="24" oninput="document.getElementById('gHVal').textContent=this.value+'px'; updateActiveGauge('height', parseInt(this.value))" /></div>
+              <div class="prop-row"><label>Width <span class="tabular" id="gWVal">56px</span></label><input type="range" id="gW" min="24" max="320" value="56" oninput="document.getElementById('gWVal').textContent=this.value+'px'; updateActiveGauge('width', parseInt(this.value))" /></div>
+              <div class="prop-row"><label>Height <span class="tabular" id="gHVal">24px</span></label><input type="range" id="gH" min="8" max="50" value="24" oninput="document.getElementById('gHVal').textContent=this.value+'px'; updateActiveGauge('height', parseInt(this.value))" /></div>
             </div>
             <div id="gPosBox" style="display:none; flex-direction:column; gap:10px;">
               <div class="prop-row"><label>X <span class="tabular" id="gXVal">233</span></label><input type="range" id="gX" min="40" max="426" value="233" oninput="document.getElementById('gXVal').textContent=this.value; updateActiveGauge('x', parseInt(this.value))" /></div>
@@ -1722,11 +1723,134 @@
     };
     const X_INPUT_IDS = ["tsX","wIconX","wTempX","btX","clkAmpmX","clkX","wkX","dateX","dateYearX","telemStepsX","telemBpmX","telemCalX","telemDistX","telemDistUnitX","telemBattPctX","gX","ovX","txX","anX"];
     const Y_INPUT_IDS = ["tsY","wIconY","wTempY","btY","clkAmpmY","clkY","wkY","dateY","dateYearY","telemStepsY","telemBpmY","telemCalY","telemDistY","telemDistUnitY","telemBattPctY","gY","ovY","txY","anY"];
+    const W4S_DIAL_SCALE = 410 / 466;
+    const W4S_DIAL_YOFF = 46;
+    const W4S_FULL_DIAL_GAUGES = new Set(["ring", "inner_ring", "arc", "left_arc", "right_arc", "omnitrix_low_red", "ring_mask", "power_reserve_needle"]);
+    const OPCODE_BADGES = {
+      watch4s: {
+        "insp-background": "01 00", "insp-tap_switch": "01 1a", "insp-bezel": "01 00",
+        "insp-weather": "01 1b · 1c", "insp-bluetooth": "01 14", "insp-clock": "01 02 · 18 · 11",
+        "insp-hands": "01 0a", "insp-weekday": "01 04", "insp-date": "01 0e · 0d · 10",
+        "insp-telemetry": "01 06..1f", "insp-gauge": "01 12", "insp-overlay": "01 00",
+        "insp-text": "01 00", "insp-anim": "01 2e",
+      },
+      rs5: {
+        "insp-background": "0x11 BG", "insp-tap_switch": "Static Scene", "insp-bezel": "0x11 Baked",
+        "insp-weather": "0x14 · 15 · 16", "insp-bluetooth": "0x09", "insp-clock": "0x04 · 05 · 06 · 10",
+        "insp-hands": "0x01 · 02 · 03", "insp-weekday": "0x0F", "insp-date": "0x0B · 0D · 1B",
+        "insp-telemetry": "0x13..2F", "insp-gauge": "0x08 · 20 · 47", "insp-overlay": "0x11 Baked",
+        "insp-text": "0x11 Baked", "insp-anim": "0x18 Anim",
+      },
+    };
     let activeDevice = "watch4s";
+    let _applyingTemplateTarget = null;
     let clkExtraOpts = {};
 
     function getDeviceSpec() {
       return DEVICE_PROFILES[activeDevice] || DEVICE_PROFILES.watch4s;
+    }
+
+    function adaptWatch4sConfigToRs5(rawCfg) {
+      const out = JSON.parse(JSON.stringify(rawCfg || {}));
+      if (out.device === "rs5") return out;
+      const s = W4S_DIAL_SCALE;
+      const yoff = W4S_DIAL_YOFF;
+      const mx = v => Math.max(4, Math.min(406, Math.round(Number(v) * s)));
+      const my = v => Math.max(4, Math.min(498, yoff + Math.round(Number(v) * s)));
+      const ms = (v, lo = 8, hi = 240) => Math.max(lo, Math.min(hi, Math.round(Number(v) * s)));
+
+      out.device = "rs5";
+      if (out.digital_clock) {
+        const c = out.digital_clock;
+        if (c.x !== undefined) c.x = mx(c.x);
+        if (c.y !== undefined) c.y = my(c.y);
+        if (c.font_size !== undefined) c.font_size = ms(c.font_size, 14, 136);
+        if (c.seconds_size !== undefined) c.seconds_size = ms(c.seconds_size, 12, 64);
+        if (c.seconds_x !== undefined) c.seconds_x = mx(c.seconds_x);
+        if (c.seconds_y !== undefined) c.seconds_y = my(c.seconds_y);
+        if (c.ampm_size !== undefined) c.ampm_size = ms(c.ampm_size, 12, 36);
+        if (c.ampm_x !== undefined) c.ampm_x = mx(c.ampm_x);
+        if (c.ampm_y !== undefined) c.ampm_y = my(c.ampm_y);
+      }
+      if (out.date) {
+        const d = out.date;
+        if (d.x !== undefined) d.x = mx(d.x);
+        if (d.y !== undefined) d.y = my(d.y);
+        if (d.font_size !== undefined) d.font_size = ms(d.font_size, 12, 64);
+        if (d.year_x !== undefined) d.year_x = mx(d.year_x);
+        if (d.year_y !== undefined) d.year_y = my(d.year_y);
+        if (d.year_size !== undefined) d.year_size = ms(d.year_size, 12, 48);
+      }
+      if (out.weekday) {
+        const w = out.weekday;
+        if (w.x !== undefined) w.x = mx(w.x);
+        if (w.y !== undefined) w.y = my(w.y);
+        if (w.font_size !== undefined) w.font_size = ms(w.font_size, 12, 48);
+      }
+      if (out.weather) {
+        const wa = out.weather;
+        if (wa.icon_x !== undefined) wa.icon_x = mx(wa.icon_x);
+        if (wa.icon_y !== undefined) wa.icon_y = my(wa.icon_y);
+        if (wa.icon_size !== undefined) wa.icon_size = ms(wa.icon_size, 18, 96);
+        if (wa.temp_x !== undefined) wa.temp_x = mx(wa.temp_x);
+        if (wa.temp_y !== undefined) wa.temp_y = my(wa.temp_y);
+        if (wa.font_size !== undefined) wa.font_size = ms(wa.font_size, 12, 48);
+      }
+      if (out.bluetooth) {
+        const b = out.bluetooth;
+        if (b.x !== undefined) b.x = mx(b.x);
+        if (b.y !== undefined) b.y = my(b.y);
+        if (b.size !== undefined) b.size = ms(b.size, 14, 48);
+      }
+      if (out.telemetry) {
+        const tl = out.telemetry;
+        if (tl.font_size !== undefined) tl.font_size = ms(tl.font_size, 12, 42);
+        const tNudge = Math.round(Number(tl.font_size || 18) * 0.55);
+        ["steps", "heart_rate", "calories", "distance", "battery_pct", "distance_unit"].forEach(k => {
+          const m = tl[k];
+          if (m && typeof m === "object") {
+            if (m.x !== undefined) m.x = mx(m.x);
+            if (m.y !== undefined) m.y = Math.min(496, my(m.y) + (k === "distance_unit" ? 0 : tNudge));
+            if (m.font_size !== undefined) m.font_size = ms(m.font_size, 10, 36);
+          }
+        });
+      }
+      if (Array.isArray(out.gauges)) {
+        out.gauges.forEach(g => {
+          if (!g || W4S_FULL_DIAL_GAUGES.has(g.style)) return;
+          if (g.x !== undefined) g.x = mx(g.x);
+          if (g.y !== undefined) g.y = my(g.y);
+          if (g.width !== undefined) g.width = ms(g.width, 24, 320);
+          if (g.height !== undefined) g.height = ms(g.height, 8, 60);
+          if (g.size !== undefined) g.size = ms(g.size, 24, 240);
+        });
+      }
+      if (Array.isArray(out.overlays)) {
+        out.overlays.forEach(o => {
+          if (!o) return;
+          if (o.x !== undefined) o.x = mx(o.x);
+          if (o.y !== undefined) o.y = my(o.y);
+          if (o.size !== undefined) o.size = ms(o.size, 16, 410);
+        });
+      }
+      if (Array.isArray(out.text_labels)) {
+        out.text_labels.forEach(lb => {
+          if (!lb) return;
+          if (lb.x !== undefined) lb.x = mx(lb.x);
+          if (lb.y !== undefined) lb.y = my(lb.y);
+          if (lb.font_size !== undefined) lb.font_size = ms(lb.font_size, 11, 64);
+          if (String(lb.text || "").toUpperCase() === "WATCH 4S PRO") lb.text = "HAYLOU RS5";
+        });
+      }
+      if (Array.isArray(out.anim_sprites)) {
+        out.anim_sprites.forEach(sp => {
+          if (!sp) return;
+          if (sp.x !== undefined) sp.x = mx(sp.x);
+          if (sp.y !== undefined) sp.y = my(sp.y);
+          if (sp.size !== undefined) sp.size = ms(sp.size, 24, 394);
+        });
+      }
+      return out;
     }
 
     function setActiveDevice(dev, opts = {}) {
@@ -1746,6 +1870,16 @@
       if (noteEl) noteEl.classList.toggle("show", isRs5);
       const tsNote = document.getElementById("tsRs5Notice");
       if (tsNote) tsNote.style.display = isRs5 ? "block" : "none";
+
+      // Update every inspector opcode badge for the active watch platform
+      const badgeMap = OPCODE_BADGES[next];
+      Object.entries(badgeMap).forEach(([paneId, text]) => {
+        const badge = document.querySelector(`#${paneId} .opcode-badge`);
+        if (badge) badge.textContent = text;
+      });
+      if (currentLayer && currentLayer.startsWith("gauge:")) {
+        bindGaugeInspector(currentLayer.slice(6));
+      }
 
       const pushBtn = document.getElementById("savePushBtn");
       const dlBtn = document.getElementById("downloadBinBtn");
@@ -1770,14 +1904,26 @@
       const clkSizeEl = document.getElementById("clkSize");
       if (clkSizeEl) clkSizeEl.max = isRs5 ? "136" : "96";
 
-      // If user clicked switcher manually mid-design, rescale element coords cleanly to new canvas
+      // If user clicked switcher manually mid-design, convert coordinates cleanly with uniform 1:1 dial fit
       if (!opts.silent && prev !== next) {
-        const sx = newSpec.w / oldSpec.w;
-        const sy = newSpec.h / oldSpec.h;
+        const toRs5 = next === "rs5";
+        const s = toRs5 ? W4S_DIAL_SCALE : (1 / W4S_DIAL_SCALE);
+        const oldTelemSz = parseFloat(document.getElementById("telemSize")?.value || "19");
+        const newTelemSz = Math.max(10, Math.round(oldTelemSz * s));
+        const rs5TelemNudge = Math.round((toRs5 ? newTelemSz : oldTelemSz) * 0.55);
+        const TELEM_Y_SET = new Set(["telemStepsY", "telemBpmY", "telemCalY", "telemDistY", "telemBattPctY"]);
+        const mapX = v => Math.round(v * s);
+        const mapY = (v, id) => {
+          if (toRs5) return W4S_DIAL_YOFF + Math.round(v * s) + (TELEM_Y_SET.has(id) ? rs5TelemNudge : 0);
+          const unnudged = v - (TELEM_Y_SET.has(id) ? rs5TelemNudge : 0);
+          return Math.round((unnudged - W4S_DIAL_YOFF) * s);
+        };
+        const mapS = v => Math.max(8, Math.round(v * s));
+
         X_INPUT_IDS.forEach(id => {
           const el = document.getElementById(id);
           if (!el) return;
-          const v = Math.max(parseInt(el.min || "0", 10), Math.min(parseInt(el.max || String(newSpec.w), 10), Math.round(parseFloat(el.value || oldSpec.cx) * sx)));
+          const v = Math.max(parseInt(el.min || "0", 10), Math.min(parseInt(el.max || String(newSpec.w), 10), mapX(parseFloat(el.value || oldSpec.cx))));
           el.value = String(v);
           const lbl = document.getElementById(id + "Val");
           if (lbl) lbl.textContent = String(v);
@@ -1785,15 +1931,32 @@
         Y_INPUT_IDS.forEach(id => {
           const el = document.getElementById(id);
           if (!el) return;
-          const v = Math.max(parseInt(el.min || "0", 10), Math.min(parseInt(el.max || String(newSpec.h), 10), Math.round(parseFloat(el.value || oldSpec.cy) * sy)));
+          const v = Math.max(parseInt(el.min || "0", 10), Math.min(parseInt(el.max || String(newSpec.h), 10), mapY(parseFloat(el.value || oldSpec.cy), id)));
           el.value = String(v);
           const lbl = document.getElementById(id + "Val");
           if (lbl) lbl.textContent = String(v);
         });
-        gaugesState.forEach(g => { if (g.x !== undefined) g.x = Math.round(g.x * sx); if (g.y !== undefined) g.y = Math.round(g.y * sy); });
-        overlaysState.forEach(o => { if (o.x !== undefined) o.x = Math.round(o.x * sx); if (o.y !== undefined) o.y = Math.round(o.y * sy); });
-        textsState.forEach(t => { if (t.x !== undefined) t.x = Math.round(t.x * sx); if (t.y !== undefined) t.y = Math.round(t.y * sy); });
-        animsState.forEach(a => { if (a.x !== undefined) a.x = Math.round(a.x * sx); if (a.y !== undefined) a.y = Math.round(a.y * sy); });
+        ["clkSize", "clkSecSize", "clkAmpmSize", "wkSize", "dateSize", "dateYearSize", "telemSize", "wIconSize", "wTempSize", "btSize"].forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const v = Math.max(parseInt(el.min || "10", 10), Math.min(parseInt(el.max || "136", 10), mapS(parseFloat(el.value || "24"))));
+          el.value = String(v);
+          const lbl = document.getElementById(id + "Val");
+          if (lbl) lbl.textContent = v + "px";
+        });
+        if (clkExtraOpts.seconds_x !== undefined) clkExtraOpts.seconds_x = mapX(clkExtraOpts.seconds_x);
+        if (clkExtraOpts.seconds_y !== undefined) clkExtraOpts.seconds_y = mapY(clkExtraOpts.seconds_y, "");
+        gaugesState.forEach(g => {
+          if (W4S_FULL_DIAL_GAUGES.has(g.style)) return;
+          if (g.x !== undefined) g.x = mapX(g.x);
+          if (g.y !== undefined) g.y = mapY(g.y, "");
+          if (g.width !== undefined) g.width = mapS(g.width);
+          if (g.height !== undefined) g.height = mapS(g.height);
+          if (g.size !== undefined) g.size = mapS(g.size);
+        });
+        overlaysState.forEach(o => { if (o.x !== undefined) o.x = mapX(o.x); if (o.y !== undefined) o.y = mapY(o.y, ""); if (o.size !== undefined) o.size = mapS(o.size); });
+        textsState.forEach(t => { if (t.x !== undefined) t.x = mapX(t.x); if (t.y !== undefined) t.y = mapY(t.y, ""); if (t.font_size !== undefined) t.font_size = mapS(t.font_size); });
+        animsState.forEach(a => { if (a.x !== undefined) a.x = mapX(a.x); if (a.y !== undefined) a.y = mapY(a.y, ""); if (a.size !== undefined) a.size = mapS(a.size); });
         document.getElementById("binBudgetMeta").textContent = "";
         schedulePreview(0);
       }
@@ -2085,18 +2248,27 @@
     // ==================== DYNAMIC LAYER CRUD ====================
 
     function addGauge(kind) {
-      if (gaugesState.length >= 4) { toast("Watch 4S supports up to 4 simultaneous gauges.", true); return; }
+      if (gaugesState.length >= 4) { toast("Up to 4 simultaneous gauges are supported.", true); return; }
+      const dev = getDeviceSpec();
       const id = nextId("g");
-      const defaults = [
-        { metric: "battery", style: "ring", color: "#22c55e", inset: 4 },
-        { metric: "steps", style: "left_arc", color: "#38bdf8", inset: 16 },
-        { metric: "calories", style: "right_arc", color: "#f97316", inset: 16 },
-        { metric: "distance", style: "top_arc", color: "#a855f7", inset: 16 },
-      ];
+      const defaults = activeDevice === "rs5"
+        ? [
+            { metric: "battery", style: "bar", color: "#22c55e", inset: 4 },
+            { metric: "steps", style: "bar", color: "#38bdf8", inset: 16 },
+            { metric: "calories", style: "bar", color: "#f97316", inset: 16 },
+            { metric: "active", style: "bar", color: "#ef4444", inset: 16 },
+          ]
+        : [
+            { metric: "battery", style: "ring", color: "#22c55e", inset: 4 },
+            { metric: "steps", style: "left_arc", color: "#38bdf8", inset: 16 },
+            { metric: "calories", style: "right_arc", color: "#f97316", inset: 16 },
+            { metric: "distance", style: "top_arc", color: "#a855f7", inset: 16 },
+          ];
       const d = defaults[gaugesState.length % defaults.length];
+      const defY = dev.h - 70;
       const item = kind === "native_battery_bar"
-        ? { id, enabled: true, kind: "native_battery_bar", metric: "battery", style: "native_bar", color: "#39ff14", border_color: "#e2e8f0", thickness: 6, radius_inset: 6, width: 56, height: 24, x: 233, y: 396 }
-        : { id, enabled: true, kind: "progress", metric: d.metric, style: d.style, color: d.color, border_color: "#e2e8f0", thickness: 7, radius_inset: d.inset, width: 120, height: 18, x: 233, y: 396 };
+        ? { id, enabled: true, kind: "native_battery_bar", metric: "battery", style: "native_bar", color: "#39ff14", border_color: "#e2e8f0", thickness: 6, radius_inset: 6, width: 56, height: 24, x: dev.cx, y: defY }
+        : { id, enabled: true, kind: "progress", metric: d.metric, style: d.style, color: d.color, border_color: "#e2e8f0", thickness: 7, radius_inset: d.inset, width: 120, height: 18, x: dev.cx, y: defY };
       gaugesState.push(item);
       layerOrder.splice(Math.max(1, layerOrder.indexOf("clock")), 0, "gauge:" + id);
       selectLayer("gauge:" + id);
@@ -2105,8 +2277,9 @@
 
     function addOverlay() {
       if (overlaysState.length >= 8) { toast("Up to 8 sticker layers supported.", true); return; }
+      const dev = getDeviceSpec();
       const id = nextId("ov");
-      overlaysState.push({ id, name: `Sticker ${overlaysState.length + 1}`, enabled: true, image_data: "", size: 120, rotation: 0, opacity: 100, x: 233, y: 233 });
+      overlaysState.push({ id, name: `Sticker ${overlaysState.length + 1}`, enabled: true, image_data: "", size: 120, rotation: 0, opacity: 100, x: dev.cx, y: dev.cy });
       layerOrder.push("overlay:" + id);
       selectLayer("overlay:" + id);
       schedulePreview(0);
@@ -2114,11 +2287,12 @@
 
     function addTextLabel() {
       if (textsState.length >= 8) { toast("Up to 8 custom text labels supported.", true); return; }
+      const dev = getDeviceSpec();
       const id = nextId("tx");
       textsState.push({
-        id, text: "WATCH 4S", enabled: true, font_path: document.getElementById("clkFont")?.value || "",
+        id, text: activeDevice === "rs5" ? "HAYLOU RS5" : "WATCH 4S", enabled: true, font_path: document.getElementById("clkFont")?.value || "",
         font_size: 16, color: "#00e5ff", color2: "#38bdf8", stroke_width: 1, stroke_color: "#000000",
-        glow_radius: 2, opacity: 100, uppercase: true, x: 233, y: 422
+        glow_radius: 2, opacity: 100, uppercase: true, x: dev.cx, y: dev.h - 44
       });
       layerOrder.push("text:" + id);
       selectLayer("text:" + id);
@@ -2127,10 +2301,11 @@
 
     function addAnimSprite() {
       if (animsState.length >= 3) { toast("Up to 3 simultaneous GIF zones supported.", true); return; }
+      const dev = getDeviceSpec();
       const id = nextId("an");
       animsState.push({
         id, name: `GIF Zone ${animsState.length + 1}`, enabled: true, image_data: "",
-        frames: 6, fps: 5, size: 120, circular: true, brightness: 100, x: 233, y: 233
+        frames: 6, fps: 5, size: 120, circular: true, brightness: 100, x: dev.cx, y: dev.cy
       });
       layerOrder.splice(Math.max(1, layerOrder.indexOf("clock")), 0, "anim:" + id);
       selectLayer("anim:" + id);
@@ -2175,7 +2350,10 @@
       if (!g) return;
       const isNative = g.kind === "native_battery_bar" || g.style === "native_bar";
       document.getElementById("gaugeInspTitle").textContent = isNative ? "Native Battery Bar" : "Progress Gauge";
-      document.getElementById("gaugeInspBadge").textContent = isNative ? "01 05" : "01 12";
+      const rs5GaugeOps = { battery: "0x08 Batt", steps: "0x20 Steps", calories: "0x47 Kcal", active: "0x12 HR", heart_rate: "0x12 HR", distance: "0x11 Baked" };
+      document.getElementById("gaugeInspBadge").textContent = (activeDevice === "rs5")
+        ? (rs5GaugeOps[g.metric || "battery"] || "0x08")
+        : (isNative ? "01 05" : "01 12");
       document.getElementById("gEnabled").checked = g.enabled !== false;
       document.getElementById("gStyle").value = isNative ? "native_bar" : (g.style || "ring");
       document.getElementById("gMetric").value = g.metric || "battery";
@@ -2201,12 +2379,12 @@
       const isOmniLow = style === "omnitrix_low_red";
       const isNeedle = style === "power_reserve_needle";
       const isRingOrArc = ["ring", "ring_mask", "inner_ring", "arc", "top_arc", "left_arc", "right_arc"].includes(style);
-      const isPos = ["bar", "pixel_bar", "subdial_arc", "power_reserve_needle", "icon", "native_bar"].includes(style);
+      const isPos = ["bar", "pill", "pixel_bar", "subdial_arc", "power_reserve_needle", "icon", "native_bar"].includes(style);
       document.getElementById("gMetricRow").style.display = (isNative || isOmniLow) ? "none" : "flex";
       document.getElementById("gBorderColRow").style.display = isNative ? "flex" : "none";
       document.getElementById("gThickRow").style.display = (isNative || isOmniLow || isNeedle) ? "none" : "flex";
       document.getElementById("gInsetRow").style.display = isRingOrArc ? "flex" : "none";
-      document.getElementById("gDimRow").style.display = (isNative || style === "bar" || style === "pixel_bar") ? "flex" : "none";
+      document.getElementById("gDimRow").style.display = (isNative || style === "bar" || style === "pill" || style === "pixel_bar") ? "flex" : "none";
       document.getElementById("gPosBox").style.display = isPos ? "flex" : "none";
     }
 
@@ -2219,7 +2397,11 @@
       if (style === "native_bar") { g.metric = "battery"; if (!g.width || g.width > 120) g.width = 56; g.height = g.height || 24; }
       if (style === "omnitrix_low_red") { g.metric = "battery"; g.color = "#ff1818"; g.threshold_pct = 50; g.brightness = 90; }
       if (style === "ring_mask") { g.metric = "battery"; g.color = "#161a1e"; g.thickness = 8; g.radius_inset = 3; }
-      if (style === "power_reserve_needle") { g.metric = "battery"; g.color = g.color || "#dfc173"; g.x = 233; g.y = 233; g.start_angle = g.start_angle ?? -79; g.end_angle = g.end_angle ?? 34; g.length = g.length ?? 141; g.tail = g.tail ?? 0; }
+      if (style === "power_reserve_needle") {
+        const dev = getDeviceSpec();
+        g.metric = "battery"; g.color = g.color || "#dfc173"; g.x = dev.cx; g.y = dev.cy;
+        g.start_angle = g.start_angle ?? -79; g.end_angle = g.end_angle ?? 34; g.length = g.length ?? 141; g.tail = g.tail ?? 0;
+      }
       bindGaugeInspector(g.id);
       renderLayerList();
       syncDragChips();
@@ -2231,7 +2413,12 @@
       const g = gaugesState.find(x => x.id === currentLayer.slice(6));
       if (!g) return;
       g[key] = val;
-      if (key === "metric" || key === "enabled") renderLayerList();
+      if (key === "metric") {
+        bindGaugeInspector(g.id);
+        renderLayerList();
+      } else if (key === "enabled") {
+        renderLayerList();
+      }
       schedulePreview();
     }
 
@@ -2550,7 +2737,7 @@
       }
       if (tok.startsWith("gauge:")) {
         const g = gaugesState.find(x => x.id === tok.slice(6));
-        if (g && ["bar", "icon", "native_bar"].includes(g.style)) return [{ id: tok, label: "Gauge" }];
+        if (g && ["bar", "pixel_bar", "pill", "subdial_arc", "icon", "native_bar"].includes(g.style)) return [{ id: tok, label: "Gauge" }];
         return [];
       }
       if (tok.startsWith("overlay:")) return [{ id: tok, label: "Sticker" }];
@@ -2952,6 +3139,9 @@
     }
 
     function loadConfigIntoUI(cfg) {
+      if (_applyingTemplateTarget === "rs5" && cfg && cfg.device !== "rs5") {
+        cfg = adaptWatch4sConfigToRs5(cfg);
+      }
       setActiveDevice(cfg.device === "rs5" ? "rs5" : "watch4s", { silent: true });
       // Background
       const bg = cfg.background || {};
@@ -3240,6 +3430,8 @@
 
     function applyTemplate(t) {
       clearEditMode();
+      _applyingTemplateTarget = t.startsWith("rs5_") ? "rs5" : activeDevice;
+      try {
       const defFont = defaultSansFont();
       if (defFont) {
         ["clkFont", "wkFont", "dateFont", "telemFont", "bzFont", "wFont"].forEach(id => {
@@ -3743,6 +3935,9 @@
         });
       }
       selectLayer((t === "omni_tap" || t === "alien_force_holograms" || t === "pipboy_3000" || t === "rpg_boss_battle" || t === "xray_caseback") ? "tap_switch" : "background");
+      } finally {
+        _applyingTemplateTarget = null;
+      }
       schedulePreview(0);
     }
 
@@ -4067,7 +4262,7 @@
           const baseName = file.name.replace(/\.bin$/i, "");
           const d = await apiJson("/api/import-amazfit", {
             method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({ name: baseName, bin_data: e.target.result })
+            body: JSON.stringify({ name: baseName, device: activeDevice, bin_data: e.target.result })
           });
           clearEditMode();
           switchTab("designer");

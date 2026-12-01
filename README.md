@@ -7,7 +7,7 @@
 
 An all-in-one, **point-and-click Watchface Studio** for both the **Haylou Watch 4S** (`LS26` · `466×466` Round AMOLED) and **Haylou RS5** (`LS19` · `410×502` Square AMOLED), plus a **Haylou Fun companion app patcher** for Watch 4S.
 
-- **Multi-Device Watchface Studio in your browser** — switch cleanly between **Haylou Watch 4S (`466×466` Round)** and **Haylou RS5 (`410×502` Square)** with device-accurate watch bezels, drag-and-drop placement, built-in templates for both watches, custom fonts, analog hands, live weather/steps/HR/battery gauges, animated sprites, tap-to-switch multi-scene Watch 4S dials (Ben 10 Omnitrix, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler, Seiko Presage/Prospex, Montrex Avanti), and direct `.bin` import/export.
+- **Multi-Device Watchface Studio in your browser** — switch cleanly between **Haylou Watch 4S (`466×466` Round)** and **Haylou RS5 (`410×502` Square)** with device-accurate watch bezels, automatic live coordinate & dial scaling when toggling devices, drag-and-drop placement, **24 built-in templates** (4 native RS5 + all 20 Watch 4S templates auto-adapted for RS5: Ben 10 Omnitrix, Alien Force Holograms, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler, Seiko Presage/Prospex, Montrex Avanti, Tactical HUD, Diver Chrono, etc.), custom fonts, analog hands, live weather/steps/HR/battery gauges, animated sprites, and direct `.bin` import/export.
 - **Unlock & fix the Haylou Fun Android app** — enables hidden Watch 4S health cards, fixes cycling phantom steps & missing speed/HR charts, fixes Health Connect sleep sync crashes, adds night-only wrist-wake off, and rings your watch for WhatsApp/Messenger/Telegram/Discord/Instagram/Viber calls with working wrist reject.
 - **100% safe & reversible** — never flashes watch firmware or bootloaders. Everything installs through the watch's official cloud watchface slot, and switching faces on the watch restores stock dials instantly.
 - **No Java or Android Studio required** — runs purely on Python.
@@ -30,7 +30,7 @@ An all-in-one, **point-and-click Watchface Studio** for both the **Haylou Watch 
 ## Table of Contents
 
 - [Easy Step-by-Step Setup Guide (For Beginners)](#easy-step-by-step-setup-guide-for-beginners)
-- [What Watch 4S Studio Can Build](#what-watch-4s-studio-can-build)
+- [What Watchface Studio Can Build](#what-watchface-studio-can-build)
 - [What the Haylou Fun App Patcher Unlocks & Fixes](#what-the-haylou-fun-app-patcher-unlocks--fixes)
 - [Command-Line Tools (Optional / Advanced)](#command-line-tools-optional--advanced)
 - [Troubleshooting & FAQ](#troubleshooting--faq)
@@ -105,25 +105,25 @@ You only need to do this once so Haylou Fun accepts your custom watchfaces and i
 ### Step 4 — Create & Send a Custom Watchface to Your Watch
 
 1. Plug your phone into your PC over USB (keep the screen unlocked).
-2. In Watch 4S Studio (**Designer** tab), either:
-   - Pick one of the **17 built-in templates** in the left sidebar (like **Seiko Presage · Mockingbird**, **Seiko Prospex · PADI Diver**, **Alien Force · 5 Holograms**, **Pip-Boy 3000 · 4 Themes**, **16-Bit RPG Boss Battle**, **X-Ray Caseback Peeler**, **Tactical Weather HUD**, **Diver Chronograph**, **Fitness HUD**, or **Pure Photo (No Clock)**), **or**
-   - Upload your own photo, GIF, custom `.ttf`/`.otf` font, or even an Amazfit `.bin` watchface, and drag elements directly on the round preview.
-3. Click **`Save & Push`** (or open the **Gallery** tab and click **`Push to Watch`**). Studio compiles your `.bin` file, checks that it fits safely inside the watch's `960 KB` limit, and copies it straight to your phone.
+2. In Watchface Studio (**Designer** tab), either:
+   - Pick any of the **24 built-in templates** in the left sidebar — **4 native Haylou RS5 templates** plus **20 Watch 4S templates** (like **Seiko Presage · Mockingbird**, **Seiko Prospex · PADI Diver**, **Montrex Avanti**, **Alien Force · 5 Holograms**, **Pip-Boy 3000 · 4 Themes**, **16-Bit RPG Boss Battle**, **X-Ray Caseback Peeler**, **Tactical Weather HUD**, **Diver Chronograph**, **Fitness HUD**, or **Pure Photo (No Clock)**), **all of which work on both Watch 4S and Haylou RS5**, **or**
+   - Upload your own photo, GIF, custom `.ttf`/`.otf` font, or even an Amazfit `.bin` watchface, and drag elements directly on the live watch preview.
+3. Click **`Save & Push`** (Watch 4S) or **`Download .bin`** (Watch 4S & RS5). Studio compiles your `.bin` file, validates CRC32 / opcodes / flash budget (`960 KB` Watch 4S · `1,040 KB` RS5), and saves it to your Gallery.
 4. Now pick up your phone and open **Haylou Fun** (with your Watch 4S connected):
    - Go to **Device → Dial Center / Watch Face Market**.
    - Tap **any free cloud watchface** and tap **Sync / Install**.
    - Instead of that stock dial, the patched app streams **your custom watchface** straight to the Watch 4S!
 
-> **Using Haylou RS5 (`LS19` · `410×502` Square)?** Switch the target device pill at the top of the Designer to **`Haylou RS5 · 410×502 Square`** (or select one of the 4 built-in RS5 templates: **RS5 Tactical Square HUD**, **RS5 Bold Stacked · Lookout**, **RS5 Classic Chrono Analog**, or **RS5 Minimal Digital**), then click **`Download .bin`**. Watch 4S's ADB `ls25plate.bin` sideload hook (`CrpWatchControlHelper`) does not apply to RS5 (`HaylouWatchControlHelper`), and RS5 output is untested on physical RS5 hardware — flash the exported `.bin` with a compatible RS5 uploader or a future `HaylouWatchControlHelper` sideload hook.
+> **Using Haylou RS5 (`LS19` · `410×502` Square)?** Switch the target device pill at the top of the Designer to **`Haylou RS5 · 410×502 Square`** — every inspector opcode badge updates automatically (`0x01..0x47`), and **both the 4 native RS5 templates and all 20 preexisting Watch 4S templates** adapt cleanly onto the `410×502` canvas (with uniform `410×410` circular dial fit, scaled custom hands, live RS5 gauges, `0x18` animated sprites, and active scene picking via **Simulate Watch Tap · Next Scene ↻** on tap-switch templates). Click **`Download .bin`** to export a bit-verified CRC32 + RLE RS5 binary. Watch 4S's ADB `ls25plate.bin` sideload hook (`CrpWatchControlHelper`) does not apply to RS5 (`HaylouWatchControlHelper`), and RS5 output has not yet been tested on physical RS5 hardware — flash the exported `.bin` with a compatible RS5 uploader or a future `HaylouWatchControlHelper` sideload hook.
 
 ---
 
-## What Watch 4S Studio Can Build
+## What Watchface Studio Can Build
 
 | Category | What You Can Do |
 | :--- | :--- |
-| **Live Round Editor** | Pixel-exact `466×466` AMOLED preview, drag-and-drop layers, snap-to-center guides, arrow-key nudging (`Shift` for 1px), full back-to-front layer ordering, and automatic `960 KB` flash-budget validation. |
-| **14 Built-In Templates** | Ready-to-use dials including **Alien Force · 5 Holograms** (green Omnitrix that automatically turns red below 50% battery with a color-matched ring + 5 tap-switch alien holograms + Silver Glass hands), **Pip-Boy 3000 · 4 Themes** (4 tap-switch CRT colorways with live gauges), **16-Bit RPG Boss Battle** (4 tap-switch pixel dungeon bosses with an inverted Boss HP bar that drains as you walk + animated knight + MP battery bar), **X-Ray Caseback Peeler** (tap to peel from Dark Titanium Dress → Open-Heart Mechanical Skeleton → CAD Blueprint → FLIR Thermal Scan with a live spinning tourbillon & power-reserve arc), **Tactical Weather HUD**, **Diver Chronograph**, **Fitness HUD**, **Stacked Neon**, **Pure Photo (No Clock)**, and 5 Omnitrix styles. |
+| **Multi-Device Live Editor** | Pixel-exact `466×466` Round (Watch 4S) and `410×502` Square (Haylou RS5) AMOLED previews, live Watch 4S ↔ RS5 switching with automatic coordinate/font scaling, device-accurate opcode badges, drag-and-drop layers, snap-to-center guides, arrow-key nudging (`Shift` for 1px), full back-to-front layer ordering, and automatic flash-budget validation (`960 KB` 4S / `1,040 KB` RS5). |
+| **24 Built-In Templates (Watch 4S & RS5)** | **4 native RS5 dials** (**RS5 Tactical Square HUD**, **RS5 Bold Stacked · Lookout**, **RS5 Classic Chrono Analog**, **RS5 Minimal Digital**) plus **20 preexisting Watch 4S dials that all auto-adapt to RS5**: **Seiko Presage · Mockingbird**, **Seiko Prospex · PADI Diver**, **Montrex Avanti** (Clean & Fungus), **Alien Force · 5 Holograms** (green Omnitrix that turns red below 50% battery + 5 selectable alien holograms), **Pip-Boy 3000** (4 themes + static variant), **16-Bit RPG Boss Battle** (4 dungeon bosses + inverted Boss HP bar + animated knight + MP bar), **X-Ray Caseback Peeler** (4 peel layers + spinning tourbillon + power-reserve arc), **Tactical Weather HUD**, **Diver Chronograph**, **Fitness HUD**, **Stacked Neon**, **Pure Photo (No Clock)**, and 5 Omnitrix styles. |
 | **Tap-to-Switch (`01 1a`)** | Tap your watch screen to cycle through 2–8 backgrounds or themes (including a **Simulate Watch Tap** button right in Studio). |
 | **Animated GIF / WebP (`01 2e`)** | Full-screen animated loops or up to **3 floating GIF zones** at any layer depth, with automatic frame compression and duplicate-frame deduplication. |
 | **Analog Hands (`01 0a`)** | Smooth 60Hz Hour/Minute/Second hands — 8 built-in packs (**Omnitrix**, **Omnitrix Silver Glass**, **Stark Arc Reactor**, **Skeleton Dauphine**, **8-Bit Pixel**, **Classic**, **Neon**, **Minimalist**) plus **Custom PNG hand & center-cap uploads**. |
@@ -186,6 +186,10 @@ python scripts/watchface_bin_maker.py "path/to/artwork.png" \
 # Ben 10 Omnitrix generator (alien_force | os | omniverse | 5yl):
 python scripts/omnitrix_watchface_maker.py --style alien_force --color green --push
 python scripts/omnitrix_watchface_maker.py --style omniverse --hex "#00E5FF" --push
+
+# Haylou RS5 (LS19, 410x502) CLI — compile any Studio config.json (auto-adapting Watch 4S configs) or inspect a .bin:
+python scripts/rs5_compiler.py --compile presets/my_dial/config.json -o my_dial_rs5.bin --save-preview preview_rs5.png
+python scripts/rs5_compiler.py my_dial_rs5.bin
 ```
 
 On Windows, you can also drag & drop any image straight onto **`make_and_push_noclock.bat`**.
@@ -241,7 +245,8 @@ haylou-watch4s-watchface-maker/
 │       ├── rpg_boss_battle/           # Built-in 16-Bit RPG Boss Battle sprites & arenas
 │       └── xray_caseback/             # Built-in X-Ray Caseback Peeler layers & tourbillon
 ├── scripts/
-│   ├── watchface_compiler.py          # Unified multi-layer LS26 .bin compiler & preview engine
+│   ├── watchface_compiler.py          # Unified multi-layer LS26/LS19 .bin compiler & preview engine
+│   ├── rs5_compiler.py                # Haylou RS5 (LS19, 410×502) RLE/CRC32 compiler, adapter & CLI inspector
 │   ├── watchface_bin_maker.py         # Standalone digital / pure-image .bin CLI & RLE encoder
 │   ├── amazfit_unpacker.py            # Amazfit UIHH QuickLZ .bin watchface importer
 │   ├── omnitrix_watchface_maker.py    # Ben 10 Omnitrix procedural generator

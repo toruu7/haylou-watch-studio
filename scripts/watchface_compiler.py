@@ -1993,9 +1993,9 @@ def build_battery_widget(batt_cfg):
             frames.append(Image.merge("RGBA", (*qrgb.split(), aa)))
         return bx0, by0, frames
 
-    if style == "bar":
-        bw = max(60, min(260, int(batt_cfg.get("width", 120))))
-        bh = max(12, thickness + 8)
+    if style in ("bar", "pill"):
+        bw = max(44, min(260, int(batt_cfg.get("width", 120))))
+        bh = max(12, int(batt_cfg.get("height", thickness + 8)) if style == "pill" else (thickness + 8))
         bx = max(0, min(W - bw, int(batt_cfg.get("x", 233)) - bw // 2))
         by = max(0, min(H - bh, int(batt_cfg.get("y", 405)) - bh // 2))
         for step in range(11):
