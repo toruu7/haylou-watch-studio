@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Watch 4S Studio</title>
+  <title>Haylou Watchface Studio · Watch 4S &amp; RS5</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23141416' stroke='%2300e5ff' stroke-width='2.5'/%3E%3Cpolyline points='16 9 16 16 21 19' fill='none' stroke='%23f5f5f7' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <style>
     :root {
@@ -194,7 +194,22 @@
       box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 12px 28px rgba(0,0,0,0.6);
       overflow: hidden;
     }
+    .tile-watch.rs5 {
+      width: 132px; height: 162px; border-radius: 34px;
+      border-width: 5px;
+    }
     .tile-watch img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tile-badges { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+    .device-badge {
+      display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em;
+      background: rgba(255,255,255,0.07); color: var(--label-secondary);
+      border: 1px solid var(--hairline);
+    }
+    .device-badge.rs5 {
+      background: rgba(167, 139, 250, 0.14); color: #ddd6fe;
+      border-color: rgba(167, 139, 250, 0.35);
+    }
     .tile-info h3 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
     .tile-info p { font-size: 12px; color: var(--label-secondary); margin-top: 3px; min-height: 32px; }
     .tile-size { font-size: 12px; color: var(--label-tertiary); }
@@ -335,7 +350,44 @@
       position: relative;
       user-select: none;
       touch-action: none;
+      transition: width 220ms var(--ease-fluid), height 220ms var(--ease-fluid), border-radius 220ms var(--ease-fluid);
     }
+    .watch-chassis.rs5 .watch-bezel {
+      width: 286px; height: 350px; border-radius: 68px;
+      border-width: 12px;
+    }
+    .watch-chassis.rs5 .hw-crown {
+      right: 5px; top: 50%; transform: translateY(-50%);
+      height: 54px;
+    }
+    .watch-chassis.rs5 .hw-button { display: none; }
+    .device-switcher {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 3px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--hairline);
+    }
+    .dev-btn {
+      padding: 4px 12px; border-radius: 999px; border: none;
+      background: transparent; color: var(--label-secondary);
+      font-family: inherit; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; transition: all 140ms ease;
+    }
+    .dev-btn:hover { color: var(--label); }
+    .dev-btn.active {
+      background: rgba(10, 132, 255, 0.22); color: #e0f2fe;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+    }
+    .rs5-stage-note {
+      font-size: 11px; color: var(--label-tertiary); text-align: center;
+      max-width: 540px; line-height: 1.4; display: none;
+    }
+    .rs5-stage-note.show { display: block; }
+    .tpl-group-label {
+      font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--label-tertiary); margin: 10px 2px 5px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .tpl-group-label.rs5 { color: #c4b5fd; }
     .watch-bezel img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
     .drag-overlay { position: absolute; inset: 0; cursor: grab; z-index: 5; }
     .drag-overlay:active { cursor: grabbing; }
@@ -645,6 +697,7 @@
       #view-designer.active { display: flex; flex-direction: column; height: auto; }
       .left-rail, .inspector { border: none; border-bottom: 1px solid var(--hairline); }
       .watch-bezel { width: 272px; height: 272px; }
+      .watch-chassis.rs5 .watch-bezel { width: 224px; height: 274px; border-radius: 52px; }
       .stage-meta { position: static; margin-top: 8px; }
     }
   </style>
@@ -657,8 +710,8 @@
           <circle cx="12" cy="12" r="7" /><polyline points="12 9 12 12 14 13.5" />
         </svg>
       </div>
-      <span class="app-title">Watch 4S Studio</span>
-      <span class="app-sub">466×466 · LS26 Pro</span>
+      <span class="app-title">Haylou Watchface Studio</span>
+      <span class="app-sub" id="appSub">466×466 · Watch 4S</span>
     </div>
 
     <div class="segmented" role="tablist">
@@ -682,8 +735,8 @@
         <div id="onboardingCard" class="getting-started">
           <div class="gs-head">
             <div>
-              <h3>Make your first Watch 4S dial</h3>
-              <p>Stack Z-ordered layers — Tap-to-Switch scenes, live weather &amp; Bluetooth, procedural bezels, custom PNG hands &amp; stickers, multi-zone GIFs, and up to 4 live gauges — then push to Haylou Fun via ADB.</p>
+              <h3>Make your first Haylou Watch 4S or RS5 dial</h3>
+              <p>Design for both <b>Haylou Watch 4S (466×466 Round)</b> and <b>Haylou RS5 (410×502 Square)</b> — live weather &amp; Bluetooth, procedural bezels, custom PNG hands &amp; stickers, gauges, and telemetry — then push via ADB (Watch 4S) or export a verified <code>.bin</code> (Watch 4S &amp; RS5).</p>
             </div>
             <button class="btn btn-quiet btn-sm" type="button" onclick="dismissOnboarding()">Dismiss</button>
           </div>
@@ -694,7 +747,8 @@
             <div class="gs-step"><b>4 · Install on watch</b><span>In Haylou Fun, open Dial Center and tap Sync on any free cloud dial.</span></div>
           </div>
           <div class="gs-actions">
-            <button class="btn btn-primary btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('tactical_hud')">Explore Tactical Weather HUD</button>
+            <button class="btn btn-primary btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('tactical_hud')">Explore Watch 4S HUD</button>
+            <button class="btn btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('rs5_tactical_hud')">Try Haylou RS5 Square HUD</button>
             <button class="btn btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('omni_tap')">Try Tap-to-Switch Omnitrix</button>
             <button class="btn btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('pure')">Start with a photo</button>
           </div>
@@ -740,6 +794,14 @@
 
         <div>
           <div class="rail-head"><div class="rail-group-title">Templates</div></div>
+          <div class="tpl-group-label rs5"><span>Haylou RS5 · 410×502 Square</span></div>
+          <div class="tpl-list">
+            <button class="tpl-btn" onclick="applyTemplate('rs5_tactical_hud')">RS5 Tactical Square HUD <span class="tpl-swatch" style="background:linear-gradient(135deg,#060b14 45%,#39ff14 45%,#39ff14 75%,#38bdf8 75%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('rs5_stacked_bold')">RS5 Bold Stacked · Lookout <span class="tpl-swatch" style="background:linear-gradient(135deg,#08080e 50%,#a78bfa 50%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('rs5_classic_analog')">RS5 Classic Chrono Analog <span class="tpl-swatch" style="background:linear-gradient(135deg,#090f1a 55%,#f59e0b 55%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('rs5_photo_minimal')">RS5 Minimal Digital <span class="tpl-swatch" style="background:linear-gradient(135deg,#0b1324 55%,#38bdf8 55%)"></span></button>
+          </div>
+          <div class="tpl-group-label"><span>Watch 4S · 466×466 Round</span></div>
           <div class="tpl-list">
             <button class="tpl-btn" onclick="applyTemplate('seiko_presage')">Seiko Presage · Mockingbird <span class="tpl-swatch" style="background:linear-gradient(135deg,#0f5c3a 55%,#dfc173 55%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('seiko_prospex_padi')">Seiko Prospex · PADI Diver <span class="tpl-swatch" style="background:linear-gradient(135deg,#1d2e3d 55%,#c4d67c 55%)"></span></button>
@@ -765,11 +827,16 @@
         </div>
       </aside>
 
-      <!-- CENTER: HERO WATCH 4S STAGE -->
+      <!-- CENTER: HERO WATCH STAGE (WATCH 4S / HAYLOU RS5) -->
       <section class="canvas-stage">
-        <div class="watch-chassis">
+        <div class="device-switcher" role="group" aria-label="Target watch model">
+          <button type="button" class="dev-btn active" id="devBtnWatch4s" onclick="setActiveDevice('watch4s')">Watch 4S · 466×466 Round</button>
+          <button type="button" class="dev-btn" id="devBtnRs5" onclick="setActiveDevice('rs5')">Haylou RS5 · 410×502 Square</button>
+        </div>
+
+        <div class="watch-chassis" id="watchChassis">
           <div class="watch-bezel" id="watchBezel">
-            <img id="livePreview" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='466' height='466' viewBox='0 0 466 466'%3E%3Crect width='466' height='466' fill='%230b0b0d'/%3E%3C/svg%3E" alt="Watch 4S live preview" />
+            <img id="livePreview" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='466' height='466' viewBox='0 0 466 466'%3E%3Crect width='466' height='466' fill='%230b0b0d'/%3E%3C/svg%3E" alt="Watch live preview" />
             <div class="drag-overlay" id="dragOverlay" aria-label="Drag area — drag or use arrow keys to nudge selected element"></div>
             <div class="snap-v" id="snapV"></div>
             <div class="snap-h" id="snapH"></div>
@@ -791,6 +858,7 @@
           <div class="dock-divider"></div>
           <button class="btn btn-sm" id="checkBinBtn" type="button" title="Compile a test .bin and inspect flash size & opcodes" onclick="checkBinSize()">Check .bin</button>
           <button class="btn" id="saveBtn" type="button" onclick="savePreset(false)">Save</button>
+          <button class="btn btn-sm" id="downloadBinBtn" type="button" title="Compile and download verified .bin directly" onclick="downloadCurrentBin()">Download .bin</button>
           <button class="btn btn-primary" id="savePushBtn" type="button" onclick="savePreset(true)">Save &amp; Push</button>
         </div>
 
@@ -800,6 +868,9 @@
             <span class="tabular" id="binBudgetMeta"></span>
             <span id="editingBadge" style="display:none;">Editing preset · <a href="#" onclick="clearEditMode(); return false;">Save as copy</a></span>
           </div>
+        </div>
+        <div class="rs5-stage-note" id="rs5StageNote">
+          Haylou RS5 (LS19 · 410×502) binary format is bit-verified against 151 official cloud dials (BE RGB565 RLE + CRC32), but untested on physical RS5 hardware. Export <code>.bin</code> to install with a compatible RS5 dial uploader.
         </div>
       </section>
 
@@ -906,6 +977,9 @@
         <!-- 2. TAP-TO-SWITCH (01 1a) -->
         <div class="insp-pane" id="insp-tap_switch">
           <div class="insp-header"><h3>Tap-to-Switch Scenes</h3><span class="opcode-badge">01 1a</span></div>
+          <div id="tsRs5Notice" class="sub-box" style="display:none; border-color:rgba(245,158,11,0.4); color:#fde68a; font-size:11.5px; line-height:1.45;">
+            Tap-to-Switch (<code>01 1a</code>) is a Haylou Watch 4S feature and is not supported by Haylou RS5 (<code>LS19</code>) firmware.
+          </div>
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Tap-to-Switch</b></span>
@@ -1171,9 +1245,9 @@
           <div class="insp-section">
             <div class="insp-label">Position</div>
             <div class="prop-inline">
-              <button class="btn btn-sm" type="button" onclick="setPos('clk', 233, 125)">Top</button>
-              <button class="btn btn-sm" type="button" onclick="setPos('clk', 233, 224)">Center</button>
-              <button class="btn btn-sm" type="button" onclick="setPos('clk', 233, 355)">Bottom</button>
+              <button class="btn btn-sm" type="button" onclick="setPos('clk', getDeviceSpec().cx, Math.round(getDeviceSpec().h * 0.27))">Top</button>
+              <button class="btn btn-sm" type="button" onclick="setPos('clk', getDeviceSpec().cx, Math.round(getDeviceSpec().h * 0.48))">Center</button>
+              <button class="btn btn-sm" type="button" onclick="setPos('clk', getDeviceSpec().cx, Math.round(getDeviceSpec().h * 0.76))">Bottom</button>
             </div>
             <div class="prop-row"><label>X <span class="tabular" id="clkXVal">233</span></label><input type="range" id="clkX" min="60" max="406" value="233" oninput="document.getElementById('clkXVal').textContent=this.value; schedulePreview()" /></div>
             <div class="prop-row"><label>Y <span class="tabular" id="clkYVal">224</span></label><input type="range" id="clkY" min="55" max="410" value="224" oninput="document.getElementById('clkYVal').textContent=this.value; schedulePreview()" /></div>
@@ -1642,6 +1716,89 @@
     };
 
     // Dynamic Multi-Instance Studio State
+    const DEVICE_PROFILES = {
+      watch4s: { id: "watch4s", w: 466, h: 466, cx: 233, cy: 233, label: "Watch 4S", sub: "466×466 · Watch 4S", status: "466×466 AMOLED" },
+      rs5:     { id: "rs5",     w: 410, h: 502, cx: 205, cy: 251, label: "Haylou RS5", sub: "410×502 · RS5 (LS19)", status: "410×502 RS5 AMOLED" },
+    };
+    const X_INPUT_IDS = ["tsX","wIconX","wTempX","btX","clkAmpmX","clkX","wkX","dateX","dateYearX","telemStepsX","telemBpmX","telemCalX","telemDistX","telemDistUnitX","telemBattPctX","gX","ovX","txX","anX"];
+    const Y_INPUT_IDS = ["tsY","wIconY","wTempY","btY","clkAmpmY","clkY","wkY","dateY","dateYearY","telemStepsY","telemBpmY","telemCalY","telemDistY","telemDistUnitY","telemBattPctY","gY","ovY","txY","anY"];
+    let activeDevice = "watch4s";
+    let clkExtraOpts = {};
+
+    function getDeviceSpec() {
+      return DEVICE_PROFILES[activeDevice] || DEVICE_PROFILES.watch4s;
+    }
+
+    function setActiveDevice(dev, opts = {}) {
+      const next = (dev === "rs5") ? "rs5" : "watch4s";
+      const prev = activeDevice;
+      const oldSpec = DEVICE_PROFILES[prev] || DEVICE_PROFILES.watch4s;
+      const newSpec = DEVICE_PROFILES[next];
+      activeDevice = next;
+
+      const isRs5 = next === "rs5";
+      document.getElementById("watchChassis")?.classList.toggle("rs5", isRs5);
+      document.getElementById("devBtnWatch4s")?.classList.toggle("active", !isRs5);
+      document.getElementById("devBtnRs5")?.classList.toggle("active", isRs5);
+      const subEl = document.getElementById("appSub");
+      if (subEl) subEl.textContent = newSpec.sub;
+      const noteEl = document.getElementById("rs5StageNote");
+      if (noteEl) noteEl.classList.toggle("show", isRs5);
+      const tsNote = document.getElementById("tsRs5Notice");
+      if (tsNote) tsNote.style.display = isRs5 ? "block" : "none";
+
+      const pushBtn = document.getElementById("savePushBtn");
+      const dlBtn = document.getElementById("downloadBinBtn");
+      if (pushBtn) pushBtn.style.display = isRs5 ? "none" : "inline-flex";
+      if (dlBtn) {
+        dlBtn.classList.toggle("btn-primary", isRs5);
+        dlBtn.classList.toggle("btn-sm", !isRs5);
+      }
+
+      X_INPUT_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const maxX = el.type === "range" ? Math.max(100, newSpec.w - 20) : newSpec.w;
+        el.max = String(maxX);
+      });
+      Y_INPUT_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const maxY = el.type === "range" ? Math.max(100, newSpec.h - 20) : newSpec.h;
+        el.max = String(maxY);
+      });
+      const clkSizeEl = document.getElementById("clkSize");
+      if (clkSizeEl) clkSizeEl.max = isRs5 ? "136" : "96";
+
+      // If user clicked switcher manually mid-design, rescale element coords cleanly to new canvas
+      if (!opts.silent && prev !== next) {
+        const sx = newSpec.w / oldSpec.w;
+        const sy = newSpec.h / oldSpec.h;
+        X_INPUT_IDS.forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const v = Math.max(parseInt(el.min || "0", 10), Math.min(parseInt(el.max || String(newSpec.w), 10), Math.round(parseFloat(el.value || oldSpec.cx) * sx)));
+          el.value = String(v);
+          const lbl = document.getElementById(id + "Val");
+          if (lbl) lbl.textContent = String(v);
+        });
+        Y_INPUT_IDS.forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const v = Math.max(parseInt(el.min || "0", 10), Math.min(parseInt(el.max || String(newSpec.h), 10), Math.round(parseFloat(el.value || oldSpec.cy) * sy)));
+          el.value = String(v);
+          const lbl = document.getElementById(id + "Val");
+          if (lbl) lbl.textContent = String(v);
+        });
+        gaugesState.forEach(g => { if (g.x !== undefined) g.x = Math.round(g.x * sx); if (g.y !== undefined) g.y = Math.round(g.y * sy); });
+        overlaysState.forEach(o => { if (o.x !== undefined) o.x = Math.round(o.x * sx); if (o.y !== undefined) o.y = Math.round(o.y * sy); });
+        textsState.forEach(t => { if (t.x !== undefined) t.x = Math.round(t.x * sx); if (t.y !== undefined) t.y = Math.round(t.y * sy); });
+        animsState.forEach(a => { if (a.x !== undefined) a.x = Math.round(a.x * sx); if (a.y !== undefined) a.y = Math.round(a.y * sy); });
+        document.getElementById("binBudgetMeta").textContent = "";
+        schedulePreview(0);
+      }
+    }
+
     let inlineBgData = "";
     let inlineBgPath = "";
     let customHandsData = { hour: "", min: "", sec: "", cap: "" };
@@ -2520,8 +2677,9 @@
           const cur = getTargetXY(dragTarget);
           if (cur) {
             const step = e.shiftKey ? 1 : 5;
-            const nx = Math.max(24, Math.min(442, cur[0] + arrows[e.key][0] * step));
-            const ny = Math.max(24, Math.min(442, cur[1] + arrows[e.key][1] * step));
+            const dev = getDeviceSpec();
+            const nx = Math.max(16, Math.min(dev.w - 16, cur[0] + arrows[e.key][0] * step));
+            const ny = Math.max(16, Math.min(dev.h - 16, cur[1] + arrows[e.key][1] * step));
             applyTargetXY(dragTarget, nx, ny);
             e.preventDefault();
           }
@@ -2543,16 +2701,17 @@
     function applyDragEvent(e) {
       if (!dragging || e.pointerId !== activePointerId) return;
       const rect = overlayEl.getBoundingClientRect();
-      let x = Math.round(((e.clientX - rect.left) / rect.width) * 466);
-      let y = Math.round(((e.clientY - rect.top) / rect.height) * 466);
-      const snapX = Math.abs(x - 233) <= 10;
-      const snapY = Math.abs(y - 233) <= 10;
-      if (snapX) x = 233;
-      if (snapY) y = 233;
+      const dev = getDeviceSpec();
+      let x = Math.round(((e.clientX - rect.left) / rect.width) * dev.w);
+      let y = Math.round(((e.clientY - rect.top) / rect.height) * dev.h);
+      const snapX = Math.abs(x - dev.cx) <= 10;
+      const snapY = Math.abs(y - dev.cy) <= 10;
+      if (snapX) x = dev.cx;
+      if (snapY) y = dev.cy;
       document.getElementById("snapV").style.display = snapX ? "block" : "none";
       document.getElementById("snapH").style.display = snapY ? "block" : "none";
-      x = Math.max(28, Math.min(438, x));
-      y = Math.max(28, Math.min(438, y));
+      x = Math.max(20, Math.min(dev.w - 20, x));
+      y = Math.max(20, Math.min(dev.h - 20, y));
       hudEl.textContent = `${x}, ${y}`;
       hudEl.classList.add("show");
       applyTargetXY(dragTarget, x, y);
@@ -2608,6 +2767,7 @@
       ensureLayerOrderSync();
       const telemAlignVal = parseInt(document.getElementById("telemAlign").value);
       return {
+        device: activeDevice,
         layer_order: [...layerOrder],
         background: {
           mode: document.getElementById("bgMode").value,
@@ -2703,6 +2863,7 @@
           stroke_color: document.getElementById("clkStrokeCol").value,
           glow_radius: parseInt(document.getElementById("clkGlow").value),
           glow_color: document.getElementById("clkCol2").value,
+          ...clkExtraOpts,
         },
         analog_hands: {
           enabled: document.getElementById("handEnabled").checked,
@@ -2791,6 +2952,7 @@
     }
 
     function loadConfigIntoUI(cfg) {
+      setActiveDevice(cfg.device === "rs5" ? "rs5" : "watch4s", { silent: true });
       // Background
       const bg = cfg.background || {};
       document.getElementById("bgMode").value = bg.mode || "solid";
@@ -2883,6 +3045,10 @@
 
       // Clock
       const c = cfg.digital_clock || {};
+      clkExtraOpts = {};
+      ["minute_color", "minute_color2", "seconds_x", "seconds_y"].forEach(k => {
+        if (c[k] !== undefined) clkExtraOpts[k] = c[k];
+      });
       document.getElementById("clkEnabled").checked = !!c.enabled;
       document.getElementById("clkLayout").value = c.layout || "horizontal";
       document.getElementById("clkColon").checked = c.show_colon !== false;
@@ -3056,9 +3222,111 @@
       return sel.options[0].value;
     }
 
+    function defaultSansFont() {
+      const sel = document.getElementById("clkFont");
+      if (!sel || !sel.options.length) return "";
+      for (const h of ["arialbd", "segoeuib", "dejavusans-bold", "helvetica", "liberation"]) {
+        for (const opt of sel.options) {
+          if (opt.value.toLowerCase().includes(h) || opt.textContent.toLowerCase().includes(h)) {
+            return opt.value;
+          }
+        }
+      }
+      for (const opt of sel.options) {
+        if (!opt.textContent.includes("(Built-in)")) return opt.value;
+      }
+      return sel.options[0].value;
+    }
+
     function applyTemplate(t) {
       clearEditMode();
-      if (t === "tactical_hud") {
+      const defFont = defaultSansFont();
+      if (defFont) {
+        ["clkFont", "wkFont", "dateFont", "telemFont", "bzFont", "wFont"].forEach(id => {
+          const sel = document.getElementById(id);
+          if (sel) sel.value = defFont;
+        });
+      }
+      if (t === "rs5_tactical_hud") {
+        document.getElementById("presetName").value = "RS5 Tactical Square HUD";
+        loadConfigIntoUI({
+          device: "rs5",
+          background: { mode: "solid", color: "#050911", color2: "#0d1a2e", gradient: "vertical", brightness: 100, vignette: 0 },
+          bezel: { enabled: true, style: "radar_hud", color: "#38bdf8", accent_color: "#39ff14", radius_inset: 14, opacity: 90 },
+          bluetooth: { enabled: true, style: "bt_rune", connected_color: "#38bdf8", disconnected_color: "#ff453a", size: 22, x: 318, y: 42, preview_connected: true },
+          date: { enabled: true, format: "MM/DD", x: 148, y: 78, font_size: 24, color: "#cbd5e1" },
+          weekday: { enabled: true, x: 264, y: 78, font_size: 24, color: "#39ff14", uppercase: true },
+          digital_clock: { enabled: true, layout: "horizontal", show_colon: true, show_seconds: true, seconds_color: "#38bdf8", seconds_size: 28, seconds_x: 356, seconds_y: 230, show_ampm: true, ampm_x: 205, ampm_y: 120, ampm_size: 18, ampm_color: "#94a3b8", x: 205, y: 188, font_size: 84, color: "#ffffff", color2: "#ffffff", minute_color: "#39ff14", stroke_width: 0, glow_radius: 0 },
+          gauges: [
+            { id: "g1", enabled: true, kind: "progress", metric: "battery", style: "icon", color: "#39ff14", width: 48, height: 22, x: 96, y: 42 },
+            { id: "g2", enabled: true, kind: "progress", metric: "steps", style: "bar", color: "#38bdf8", width: 256, height: 14, x: 205, y: 284 },
+            { id: "g3", enabled: true, kind: "progress", metric: "calories", style: "bar", color: "#fb923c", width: 256, height: 14, x: 205, y: 314 },
+          ],
+          weather: { enabled: true, show_icon: true, show_temp: true, icon_style: "color", icon_size: 40, icon_x: 168, icon_y: 364, preview_state: 5, font_size: 24, color: "#f8fafc", temp_x: 232, temp_y: 364 },
+          telemetry: {
+            enabled: true, color: "#e2e8f0", icon_color: "#38bdf8", font_size: 20, align: 2, show_icons: true,
+            steps: { enabled: true, x: 108, y: 432, align: 2 },
+            heart_rate: { enabled: true, x: 205, y: 432, align: 2 },
+            calories: { enabled: true, x: 302, y: 432, align: 2 },
+            distance: { enabled: false, x: 118, y: 444, align: 2 },
+            battery_pct: { enabled: false, x: 292, y: 444, align: 2 },
+          },
+          analog_hands: { enabled: false },
+        });
+      } else if (t === "rs5_stacked_bold") {
+        document.getElementById("presetName").value = "RS5 Bold Stacked · Lookout";
+        loadConfigIntoUI({
+          device: "rs5",
+          background: { mode: "solid", color: "#040407", color2: "#130d24", gradient: "vertical", brightness: 100, vignette: 0 },
+          digital_clock: { enabled: true, layout: "stacked", show_colon: false, show_seconds: true, seconds_color: "#38bdf8", seconds_size: 44, seconds_x: 320, seconds_y: 176, show_ampm: false, x: 142, y: 204, font_size: 122, color: "#ffffff", color2: "#ffffff", minute_color: "#a78bfa", stroke_width: 0, glow_radius: 0 },
+          date: { enabled: true, format: "MM/DD", x: 320, y: 256, font_size: 26, color: "#f8fafc" },
+          weekday: { enabled: true, x: 320, y: 300, font_size: 24, color: "#a78bfa", uppercase: true },
+          gauges: [
+            { id: "g1", enabled: true, kind: "progress", metric: "battery", style: "pill", color: "#a78bfa", width: 58, height: 14, x: 320, y: 112 },
+          ],
+          telemetry: {
+            enabled: true, color: "#ffffff", icon_color: "#a78bfa", font_size: 21, align: 2, show_icons: true,
+            steps: { enabled: true, x: 108, y: 424, align: 2 },
+            heart_rate: { enabled: true, x: 208, y: 424, align: 2 },
+            calories: { enabled: true, x: 304, y: 424, align: 2 },
+            distance: { enabled: false, x: 118, y: 444, align: 2 },
+            battery_pct: { enabled: false, x: 292, y: 444, align: 2 },
+          },
+          analog_hands: { enabled: false },
+        });
+      } else if (t === "rs5_classic_analog") {
+        document.getElementById("presetName").value = "RS5 Classic Chrono Analog";
+        loadConfigIntoUI({
+          device: "rs5",
+          background: { mode: "solid", color: "#050912", color2: "#050912", brightness: 100, vignette: 0 },
+          bezel: { enabled: true, style: "arabic_numerals", color: "#f1f5f9", accent_color: "#f59e0b", radius_inset: 16, opacity: 95 },
+          analog_hands: { enabled: true, style: "dauphine", color: "#f59e0b", accent_color: "#f8fafc", show_seconds: true, center_cap: true },
+          weekday: { enabled: true, x: 205, y: 152, font_size: 22, color: "#f59e0b", uppercase: true },
+          date: { enabled: true, format: "DD", x: 205, y: 350, font_size: 24, color: "#f8fafc" },
+          text_labels: [
+            { id: "tx1", text: "RS5 CHRONO", enabled: true, font_size: 13, color: "#94a3b8", color2: "#94a3b8", stroke_width: 0, glow_radius: 0, opacity: 90, uppercase: true, x: 205, y: 180 },
+          ],
+          digital_clock: { enabled: false },
+        });
+      } else if (t === "rs5_photo_minimal") {
+        document.getElementById("presetName").value = "RS5 Minimal Digital";
+        loadConfigIntoUI({
+          device: "rs5",
+          background: { mode: "solid", color: "#09111f", color2: "#16263f", gradient: "vertical", brightness: 100, vignette: 0 },
+          digital_clock: { enabled: true, layout: "horizontal", show_colon: true, show_seconds: false, show_ampm: false, x: 205, y: 154, font_size: 86, color: "#ffffff", color2: "#e0f2fe", stroke_width: 1, stroke_color: "#000000", glow_radius: 0 },
+          date: { enabled: true, format: "MM/DD", x: 156, y: 230, font_size: 24, color: "#bae6fd" },
+          weekday: { enabled: true, x: 258, y: 230, font_size: 24, color: "#38bdf8", uppercase: true },
+          telemetry: {
+            enabled: true, color: "#e2e8f0", icon_color: "#38bdf8", font_size: 20, align: 2, show_icons: true,
+            steps: { enabled: true, x: 130, y: 422, align: 2 },
+            heart_rate: { enabled: false, x: 205, y: 422, align: 2 },
+            calories: { enabled: false, x: 300, y: 422, align: 2 },
+            distance: { enabled: false, x: 120, y: 444, align: 2 },
+            battery_pct: { enabled: true, x: 278, y: 422, align: 2 },
+          },
+          analog_hands: { enabled: false },
+        });
+      } else if (t === "tactical_hud") {
         document.getElementById("presetName").value = "Tactical Weather HUD";
         loadConfigIntoUI({
           background: { mode: "solid", color: "#050b16", color2: "#101f38", brightness: 100, vignette: 20 },
@@ -3194,6 +3462,7 @@
         });
       } else if (t === "montrex_avanti_fungus" || t === "montrex_avanti_clean") {
         const isFungus = t === "montrex_avanti_fungus";
+        const montrexDateFont = pickFontByHint(["montrexavantidate", "montrex avanti date", "montrex"]);
         document.getElementById("presetName").value = isFungus ? "Montrex Avanti Fungus Patina" : "Montrex Avanti Clean";
         loadConfigIntoUI({
           layer_order: ["background", "date", "hands"],
@@ -3204,7 +3473,8 @@
           },
           date: {
             enabled: true, format: "DD", show_year: false,
-            x: 355, y: 233, font_size: 20, spacing: 0,
+            font_path: montrexDateFont,
+            x: 355, y: 233, font_size: 18, spacing: 0,
             color: "#1c2024", stroke_width: 0, stroke_color: "#f8f9f6"
           },
           analog_hands: {
@@ -3488,8 +3758,9 @@
       const seq = ++previewSeq;
       if (previewAbort) previewAbort.abort();
       previewAbort = new AbortController();
+      const dev = getDeviceSpec();
       st.classList.remove("render-error");
-      st.textContent = "Rendering 466×466…";
+      st.textContent = `Rendering ${dev.w}×${dev.h}…`;
       try {
         const r = await fetch("/api/render-preview", {
           method: "POST", headers: {"Content-Type": "application/json"},
@@ -3510,7 +3781,7 @@
         if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
         img.src = url;
         img.dataset.url = url;
-        st.textContent = "466×466 AMOLED · Live";
+        st.textContent = `${dev.status} · Live`;
       } catch (err) {
         if (err.name === "AbortError" || seq !== previewSeq) return;
         st.textContent = `Preview offline — ${err.message}`;
@@ -3530,12 +3801,58 @@
         });
         if (seq !== checkSeq) return;
         const cls = d.within_flash_budget ? "budget-ok" : "budget-warn";
-        meta.innerHTML = `<span class="${cls}">${d.size_kb} / ${d.max_kb} KB · ${d.opcodes.length} opcodes</span>`;
+        const isRs5 = d.device === "rs5";
+        const devLabel = isRs5 ? "Haylou RS5 (410×502)" : "Watch 4S (466×466)";
+        const extraTag = isRs5 ? `${d.element_count || d.opcodes.length} elements · CRC32 OK` : `${d.opcodes.length} opcodes`;
+        meta.innerHTML = `<span class="${cls}">${d.size_kb} / ${d.max_kb} KB · ${extraTag}</span>`;
         toast(d.within_flash_budget
-          ? `Valid Watch 4S .bin (${d.size_kb} KB, ${d.opcodes.length} opcodes, ${d.digit_tables} digit table${d.digit_tables === 1 ? "" : "s"}).`
+          ? `Valid ${devLabel} .bin (${d.size_kb} KB, ${extraTag}).`
           : `Warning: ${d.size_kb} KB exceeds the ${d.max_kb} KB flash budget — reduce GIF frames or scene sizes.`, !d.within_flash_budget);
       } catch (err) { if (seq === checkSeq) toast(err.message, true); }
       finally { if (seq === checkSeq) { btn.disabled = false; btn.textContent = "Check .bin"; } }
+    }
+
+    async function downloadCurrentBin() {
+      const btn = document.getElementById("downloadBinBtn");
+      const orig = btn ? btn.textContent : "Download .bin";
+      if (btn) { btn.disabled = true; btn.textContent = "Compiling…"; }
+      try {
+        const name = (document.getElementById("presetName").value || "custom_watchface").slice(0, 80);
+        const r = await fetch("/api/export-bin", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ name, config: getConfig() })
+        });
+        if (!r.ok) {
+          let msg = `Export failed (${r.status})`;
+          try { msg = (await r.json()).error || msg; } catch {}
+          throw new Error(msg);
+        }
+        const blob = await r.blob();
+        const disp = r.headers.get("Content-Disposition") || "";
+        const m = disp.match(/filename="([^"]+)"/);
+        const fname = m ? m[1] : `${name.replace(/[^a-z0-9_-]+/gi, "_")}_${activeDevice}.bin`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = fname;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast(`Downloaded verified ${getDeviceSpec().label} binary (${(blob.size / 1024).toFixed(1)} KB).`);
+      } catch (err) { toast(err.message, true); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = orig; } }
+    }
+
+    async function downloadPresetBin(id) {
+      try {
+        const r = await fetch("/api/preset-bin?id=" + encodeURIComponent(id));
+        if (!r.ok) throw new Error(`Download failed (${r.status})`);
+        const blob = await r.blob();
+        const disp = r.headers.get("Content-Disposition") || "";
+        const m = disp.match(/filename="([^"]+)"/);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = m ? m[1] : `${id}.bin`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast("Watchface .bin downloaded.");
+      } catch (err) { toast(err.message, true); }
     }
 
     async function savePreset(push) {
@@ -3601,13 +3918,23 @@
       try {
         const d = await apiJson("/api/fonts");
         const opts = d.fonts.map(f => `<option value="${escapeHtml(f.path)}">${escapeHtml(f.label)}</option>`).join("");
+        const prevVals = {};
         ["clkFont", "wkFont", "dateFont", "telemFont", "bzFont", "wFont", "txFont"].forEach(id => {
           const sel = document.getElementById(id);
           if (!sel) return;
-          const cur = selectPath || sel.value;
+          prevVals[id] = selectPath || sel.value;
           sel.innerHTML = opts || '<option value="">No fonts available — upload one</option>';
-          if (cur) sel.value = cur;
+          if (prevVals[id]) sel.value = prevVals[id];
         });
+        if (!selectPath) {
+          const defFont = defaultSansFont();
+          if (defFont) {
+            ["clkFont", "wkFont", "dateFont", "telemFont", "bzFont", "wFont", "txFont"].forEach(id => {
+              const sel = document.getElementById(id);
+              if (sel && !prevVals[id]) sel.value = defFont;
+            });
+          }
+        }
       } catch (err) { toast(`Font list unavailable: ${err.message}`, true); }
     }
 
@@ -3645,19 +3972,26 @@
         grid.innerHTML = d.presets.map(p => {
           const id = escapeHtml(p.id);
           const name = escapeHtml(p.name);
+          const isRs5 = p.device === "rs5";
+          const primaryBtn = isRs5
+            ? `<button class="btn btn-primary" type="button" onclick="downloadPresetBin('${id}')">Download RS5 .bin</button>`
+            : `<button class="btn btn-primary" type="button" onclick="pushPreset('${id}', this)">Push to Watch</button>`;
           return `
           <article class="face-tile">
-            <div class="tile-watch"><img src="${escapeHtml(p.preview_url)}" alt="${name}" loading="lazy" /></div>
+            <div class="tile-watch ${isRs5 ? "rs5" : ""}"><img src="${escapeHtml(p.preview_url)}" alt="${name}" loading="lazy" /></div>
             <div class="tile-info">
               <h3 class="truncate" title="${name}">${name}</h3>
               <p class="line-clamp">${escapeHtml(p.subtitle || "")}</p>
             </div>
-            <span class="tile-size tabular">${Number(p.size_kb).toFixed(1)} KB</span>
+            <div class="tile-badges">
+              <span class="device-badge ${isRs5 ? "rs5" : ""}">${isRs5 ? "RS5 · 410×502" : "Watch 4S · 466×466"}</span>
+              <span class="tile-size tabular">${Number(p.size_kb).toFixed(1)} KB</span>
+            </div>
             <div class="tile-actions">
-              <button class="btn btn-primary" type="button" onclick="pushPreset('${id}', this)">Push to Watch</button>
+              ${primaryBtn}
               <button class="btn btn-sm" type="button" onclick="editPreset('${id}')">${p.editable ? "Edit" : "Open"}</button>
               <button class="btn btn-sm" type="button" onclick="duplicatePreset('${id}')">Copy</button>
-              <button class="btn btn-sm" type="button" onclick="exportPreset('${id}')">Export</button>
+              ${isRs5 ? `<button class="btn btn-sm" type="button" onclick="exportPreset('${id}')">.face</button>` : `<button class="btn btn-sm" type="button" onclick="downloadPresetBin('${id}')">.bin</button><button class="btn btn-sm" type="button" onclick="exportPreset('${id}')">Export</button>`}
               <button class="btn btn-sm btn-danger" type="button" onclick="deletePreset('${id}')">Delete</button>
             </div>
             <div class="tile-quick-custom">

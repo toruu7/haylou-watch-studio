@@ -124,3 +124,52 @@ All sprite coordinates are top-left `(x, y)` on the `466×466` display unless no
   - `c & 0x80 == 0`: literal run of `c` pixels (`c × 3` bytes, max 127).
 - All sprite blocks are 4-byte aligned. Total `.bin` file size should remain under **1.3 MB** (`~1,310,720` bytes) for Watch 4S flash budget safety.
 
+---
+
+## 6. Native Haylou RS5 (`LS19`) `.bin` Watchface Container Specification
+
+Reverse-engineered and bit-verified against **151 official Haylou RS5 (`LS19001`)** cloud watchface headers and **32 / 32 full binary RLE + CRC32 decodes** (`scripts/rs5_compiler.py`).
+
+> **Hardware test status:** Format, CRC32, RLE codec, glyph order, and analog pivot metadata are verified byte-for-byte against official `LS19001` cloud `.bin` binaries, but have **not yet been flashed onto physical Haylou RS5 hardware**.
+
+### 6.1 24-Byte Main Header (`0x00..0x17`, `<IIIHHBBBBB3B`)
+| Offset | Size | Type | Field | Verified Values |
+| --- | --- | --- | --- | --- |
+| `0x00` | 4 | `u32` | `dial_id` | Watchface identifier (`0x00900001..0x009FFFFF` for custom Studio faces). |
+| `0x04` | 4 | `u32` | `payload_size` | Exact byte length of `raw[24:]` (`len(raw) - 24`). |
+| `0x08` | 4 | `u32` | `crc32` | Standard `zlib.crc32(raw[24:]) & 0xFFFFFFFF`. |
+| `0x0C` | 2 | `u16` | `width` | `410` (`0x019A`). |
+| `0x0E` | 2 | `u16` | `height` | `502` (`0x01F6`, rounded squircle corner radius `~98 px`). |
+| `0x10` | 1 | `u8` | `version` | `1` (`0x01`). |
+| `0x11` | 1 | `u8` | `dial_type` | `1` (`0x01`). |
+| `0x12` | 1 | `u8` | `reserved` | `0xFF`. |
+| `0x13` | 1 | `u8` | `compress_mode` | `2` = row-indexed big-endian RGB565 RLE (`147/151` official dials); `1` = uncompressed raw RGB565. |
+| `0x14` | 1 | `u8` | `element_count` | Number of 24-byte element descriptors (`N`). |
+| `0x15..0x17` | 3 | `3B` | `padding` | Always `FF FF FF`. |
+
+### 6.2 Element Descriptor Table (`0x18 .. 0x18 + N*24`, `<HHIHHHHII`)
+Immediately followed by a mandatory 2-byte `00 00` gap (`first_sprite_off = 24 + N*24 + 2`). Elements are sorted in ascending `etype` order and may share the same `data_off` (e.g. Hour `0x04` & Minute `0x05`, or Steps `0x19` / HR `0x13` / Kcal `0x1E` pointing to one shared 14-glyph digit font).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `etype` | `u16` | Element opcode ID (see table below). |
+| `w`, `h` | `u16` | Single-frame width and height in pixels. |
+| `data_off` | `u32` | Absolute file offset of the first frame's data blob. |
+| `x`, `y` | `u16` | Top-left draw coordinate on `410×502` (or `(205, 251)` center pivot for analog hands `0x01..0x03`). |
+| `align` | `u16` | `0` for standard widgets; frame interval in ms (e.g. `100`) for animated sprite `0x18`. |
+| `frame_count` | `u32` | Number of consecutive frames stored starting at `data_off`. |
+| `extra` | `u32` | `0` for normal elements; for analog hands `0x01..0x03`: `(w << 24) | (pivot_y << 16) | (h << 8)` (all `u8 <= 255`). |
+
+### 6.3 Verified Haylou RS5 Element Opcodes
+- **Analog Hands (raw big-endian RGB565 `w*h*2` bytes even in `compress_mode=2`, `0x0000` transparent):** `0x01` Hour, `0x02` Minute, `0x03` Second.
+- **Full-Screen `410×502` Layers (opaque RGB565 RLE):** `0x0A` Watchface Picker Preview Thumbnail (with rounded bezel + sample widgets), `0x11` Clean Background Layer (drawn behind live widgets).
+- **14-Glyph Digital Numbers (exact ASCII order `"-./0123456789:"`, `cnt=14`):** `0x04` Hour, `0x05` Minute, `0x06` Seconds, `0x0B` Month, `0x0D` Day, `0x1B` Year, `0x13` Heart Rate, `0x15` Weather Temperature, `0x19` Steps, `0x1E` Calories, `0x21` Battery %, `0x2F` Distance.
+- **Icons, Units & Gauges:** `0x08` Battery Icon (`cnt=5`), `0x09` Bluetooth (`cnt=2`: disc/conn), `0x0E` Date Sep (`cnt=1`), `0x0F` Weekday (`cnt=14`: 7 CN `周日..周六` + 7 EN `SUN..SAT`, or `cnt=7` EN), `0x10` AM/PM (`cnt=4`: `上午/下午/AM/PM`), `0x14` Weather Icon (`cnt=16`), `0x16` Temp Unit (`cnt=2`: `°C/°F`), `0x18` Animated Sprite (`al=ms`, `cnt>=2`), `0x20` Steps Progress (`cnt=11`), `0x22` `%` Sign (`cnt=1`), `0x30` Distance Unit (`cnt=4`: `千米/英里/KM/MI`), `0x31` Time Colon `:` (`cnt=1`), `0x47` Calories Progress (`cnt=11`).
+
+### 6.4 RS5 Row-Indexed Big-Endian RGB565 RLE (`compress_mode = 2`)
+Each compressed frame starts with `blob_size: u32 LE` (excluding the 4-byte length itself), followed by `h × u32 LE` row offsets relative to the start of the row table (`row_offs[0] == h * 4`), followed by row token streams:
+- Token format: `[P: u8 (1..255)][R: u8 (1..255)][px_0: u16 BE]...[px_{P-1}: u16 BE]`
+- Semantics: emit each pixel `px_i` (`i = 0..P-1`) repeated `R` consecutive times (`P * R` pixels total per token).
+- Chroma-key transparency: `0x0000` (pure black) is transparent on foreground glyphs, icons, and hands. Official cloud `.bin` files range from `129 KB` to `1,042,858 B` (`RS5_MAX_BIN_BYTES = 1,040,000`).
+
+

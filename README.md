@@ -1,13 +1,14 @@
-# Haylou Watch 4S — Watchface Studio & Companion App Patcher
+# Haylou Watchface Studio — Watch 4S & RS5 + Companion App Patcher
 
-[![Platform](https://img.shields.io/badge/Watch-Haylou%20Watch%204S%20(LS26%20%2F%20JL7012A7)-0A84FF?style=flat-square)](docs/hardware_architecture.md)
-[![Display](https://img.shields.io/badge/Display-466%C3%97466%20Round%20AMOLED-30D158?style=flat-square)](docs/protocol_specs.md)
+[![Watch 4S](https://img.shields.io/badge/Watch%204S-LS26%20%C2%B7%20466%C3%97466%20Round-0A84FF?style=flat-square)](docs/hardware_architecture.md)
+[![Haylou RS5](https://img.shields.io/badge/Haylou%20RS5-LS19%20%C2%B7%20410%C3%97502%20Square-A855F7?style=flat-square)](docs/protocol_specs.md)
 [![Python](https://img.shields.io/badge/Python-3.9%2B%20(Zero%20Java)-FFD60A?style=flat-square)](requirements.txt)
 [![License](https://img.shields.io/badge/License-MIT-8E8E93?style=flat-square)](LICENSE)
 
-An all-in-one, **point-and-click Watchface Studio** and **Haylou Fun companion app patcher** for the **Haylou Watch 4S** (`LS26` · `466×466` Round AMOLED).
+An all-in-one, **point-and-click Watchface Studio** for both the **Haylou Watch 4S** (`LS26` · `466×466` Round AMOLED) and **Haylou RS5** (`LS19` · `410×502` Square AMOLED), plus a **Haylou Fun companion app patcher** for Watch 4S.
 
-- **Design custom watchfaces in your browser** — photos without a forced clock, custom fonts, analog hands, live weather/steps/HR/battery gauges, animated GIFs, tap-to-switch multi-scene dials (Ben 10 Omnitrix, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler), photorealistic mechanical horology dials (Seiko Presage Mockingbird, Seiko Prospex PADI Diver), or imported Amazfit `.bin` dials.
+- **Multi-Device Watchface Studio in your browser** — switch cleanly between **Haylou Watch 4S (`466×466` Round)** and **Haylou RS5 (`410×502` Square)** with device-accurate watch bezels, drag-and-drop placement, built-in templates for both watches, custom fonts, analog hands, live weather/steps/HR/battery gauges, animated sprites, tap-to-switch multi-scene Watch 4S dials (Ben 10 Omnitrix, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler, Seiko Presage/Prospex, Montrex Avanti), and direct `.bin` import/export.
+  - *Haylou RS5 (`LS19`) support note:* The RS5 `410×502` binary compiler (`scripts/rs5_compiler.py`) is bit-verified against **151 official `LS19001` cloud dial headers** and **32 full official `.bin` RLE + CRC32 decodes**, with 4 native square RS5 templates (**RS5 Tactical Square HUD**, **RS5 Bold Stacked · Lookout**, **RS5 Classic Chrono Analog**, **RS5 Minimal Digital**). Because we do not own physical RS5 hardware, RS5 `.bin` files are exported via **Download `.bin`** and remain community-untested on physical RS5 hardware.
 - **Unlock & fix the Haylou Fun Android app** — enables hidden Watch 4S health cards, fixes cycling phantom steps & missing speed/HR charts, fixes Health Connect sleep sync crashes, adds night-only wrist-wake off, and rings your watch for WhatsApp/Messenger/Telegram/Discord/Instagram/Viber calls with working wrist reject.
 - **100% safe & reversible** — never flashes watch firmware or bootloaders. Everything installs through the watch's official cloud watchface slot, and switching faces on the watch restores stock dials instantly.
 - **No Java or Android Studio required** — runs purely on Python.

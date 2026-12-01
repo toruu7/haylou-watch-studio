@@ -316,12 +316,24 @@ class TestWatchfaceCompiler(unittest.TestCase):
         mdir = os.path.join(REPO_ROOT, "studio", "assets", "montrex_avanti")
         for fn in ("dial_clean.png", "dial_fungus.png", "hand_hour.png", "hand_min.png", "hand_sec.png", "hand_cap.png"):
             self.assertTrue(os.path.isfile(os.path.join(mdir, fn)), f"Missing {fn}")
+        mfont = os.path.join(REPO_ROOT, "studio", "assets", "fonts", "MontrexAvantiDate.ttf")
+        self.assertTrue(os.path.isfile(mfont), f"Missing {mfont}")
+        fonts = studio_server.get_all_fonts()
+        self.assertTrue(
+            any(f["label"] == "Montrex Avanti Date (Built-in)" and os.path.realpath(f["path"]) == os.path.realpath(mfont) for f in fonts),
+            f"Montrex Avanti Date font not listed in Studio fonts: {fonts[:5]}",
+        )
 
         for variant in ("dial_clean.png", "dial_fungus.png"):
             cfg = {
                 "layer_order": ["background", "date", "hands"],
                 "background": {"mode": "image", "image_path": os.path.join(mdir, variant), "brightness": 100, "vignette": 0},
-                "date": {"enabled": True, "format": "DD", "show_year": False, "x": 355, "y": 233, "font_size": 20, "spacing": 0, "color": "#1c2024", "stroke_width": 0, "stroke_color": "#f8f9f6"},
+                "date": {
+                    "enabled": True, "format": "DD", "show_year": False,
+                    "font_path": "builtin://fonts/MontrexAvantiDate.ttf",
+                    "x": 355, "y": 233, "font_size": 18, "spacing": 0,
+                    "color": "#1c2024", "stroke_width": 0, "stroke_color": "#f8f9f6",
+                },
                 "analog_hands": {
                     "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
                     "hour_image_path": os.path.join(mdir, "hand_hour.png"),
@@ -951,6 +963,179 @@ class TestJieliFirmwareToneTable(unittest.TestCase):
         self.assertEqual(len(patched), len(app_bytes))
         self.assertEqual(struct.unpack_from("<I", patched, slot1)[0], va_beep)
         self.assertEqual(struct.unpack_from("<I", patched, slot2)[0], va_beep)
+
+
+class TestHaylouRS5Support(unittest.TestCase):
+    """Verify Haylou RS5 (LS19, 410x502) RLE codec, binary container, templates & Studio server."""
+
+    def test_rs5_rle_rgb565_roundtrip_and_transparency(self):
+        from PIL import ImageDraw
+        import rs5_compiler as rs5
+
+        # Construct a 64x32 image exercising solid runs, literal runs, equal-length pattern runs & alpha chroma-key
+        img = Image.new("RGBA", (64, 32), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rectangle([4, 4, 20, 26], fill=(255, 48, 32, 255))
+        d.rectangle([21, 4, 37, 26], fill=(32, 248, 64, 255))
+        # Dark visible outline should clamp to non-zero 0x0821 rather than turning transparent
+        d.rectangle([40, 6, 56, 24], fill=(2, 2, 2, 255))
+        # Single-pixel gradient strip (literal run P>1, R=1)
+        for x in range(4, 60):
+            img.putpixel((x, 28), ((x * 4) % 256, 128, 220, 255))
+
+        blob = rs5.encode_rs5_rle_rgb565(img, transparent_black=True)
+        dec, nxt = rs5.decode_rs5_rle_rgb565(blob, 0, 64, 32, transparent_black=True)
+        self.assertEqual(nxt, len(blob))
+        self.assertEqual(dec.size, (64, 32))
+        # Transparent pixel stays transparent
+        self.assertEqual(dec.getpixel((0, 0))[3], 0)
+        # Solid red & green blocks survive lossless RGB565 quantization
+        r1, g1, b1, a1 = dec.getpixel((10, 10))
+        self.assertEqual(a1, 255)
+        self.assertGreater(r1, 230)
+        self.assertLess(g1, 64)
+        # Near-black visible pixel clamped to non-zero (remains opaque)
+        self.assertEqual(dec.getpixel((48, 15))[3], 255)
+
+    def test_rs5_digital_hud_analog_and_device_dispatch(self):
+        import zlib
+        import rs5_compiler as rs5
+        import watchface_compiler as wc
+
+        hud_cfg = {
+            "device": "rs5",
+            "background": {"mode": "solid", "color": "#050911", "color2": "#0d1a2e", "gradient": "vertical"},
+            "bezel": {"enabled": True, "style": "radar_hud", "color": "#38bdf8", "accent_color": "#39ff14"},
+            "bluetooth": {"enabled": True, "x": 318, "y": 42, "size": 22, "connected_color": "#38bdf8"},
+            "date": {"enabled": True, "format": "MM/DD", "x": 148, "y": 78, "font_size": 24, "show_year": True},
+            "weekday": {"enabled": True, "x": 264, "y": 78, "font_size": 24, "color": "#39ff14"},
+            "digital_clock": {
+                "enabled": True, "layout": "horizontal", "x": 205, "y": 188, "font_size": 80,
+                "color": "#FFFFFF", "minute_color": "#39FF14", "show_colon": True,
+                "show_seconds": True, "show_ampm": True,
+            },
+            "gauges": [
+                {"id": "g1", "enabled": True, "metric": "battery", "style": "icon", "x": 96, "y": 42},
+                {"id": "g2", "enabled": True, "metric": "steps", "style": "bar", "x": 205, "y": 284},
+                {"id": "g3", "enabled": True, "metric": "calories", "style": "bar", "x": 205, "y": 314},
+            ],
+            "weather": {"enabled": True, "show_icon": True, "show_temp": True, "icon_x": 168, "icon_y": 364, "temp_x": 232, "temp_y": 364},
+            "telemetry": {
+                "enabled": True, "font_size": 20, "show_icons": True,
+                "steps": {"enabled": True, "x": 108, "y": 432},
+                "heart_rate": {"enabled": True, "x": 205, "y": 432},
+                "calories": {"enabled": True, "x": 302, "y": 432},
+                "distance": {"enabled": True, "x": 120, "y": 460},
+                "show_distance_unit": True,
+                "battery_pct": {"enabled": True, "x": 290, "y": 460},
+            },
+        }
+        analog_cfg = {
+            "device": "rs5",
+            "background": {"mode": "solid", "color": "#050912", "color2": "#050912"},
+            "bezel": {"enabled": True, "style": "arabic_numerals", "color": "#f1f5f9", "accent_color": "#f59e0b"},
+            "analog_hands": {"enabled": True, "style": "dauphine", "color": "#f59e0b", "accent_color": "#f8fafc", "show_seconds": True, "center_cap": True},
+            "date": {"enabled": True, "format": "DD", "x": 205, "y": 350, "font_size": 24},
+            "weekday": {"enabled": True, "x": 205, "y": 152, "font_size": 22},
+        }
+
+        with tempfile.TemporaryDirectory() as td:
+            hud_bin = os.path.join(td, "hud_rs5.bin")
+            wc.compile_config_to_bin(hud_cfg, hud_bin)
+            with open(hud_bin, "rb") as bf:
+                raw = bf.read()
+            self.assertTrue(rs5.is_rs5_bin(raw))
+            self.assertTrue(studio_server.valid_bin(raw))
+            self.assertEqual(studio_server.detect_bin_device(raw), "rs5")
+
+            # Verify exact 24-byte RS5 header invariants
+            did, psz, crc, w, h, ver, dtype, rsv, pmode, cnt = struct.unpack_from("<IIIHHBBBBB", raw, 0)
+            self.assertEqual((w, h), (410, 502))
+            self.assertEqual(psz, len(raw) - 24)
+            self.assertEqual(crc, zlib.crc32(raw[24:]) & 0xFFFFFFFF)
+            self.assertEqual((ver, dtype, rsv, pmode), (1, 1, 0xFF, 2))
+            self.assertEqual(raw[21:24], b"\xff\xff\xff")
+            self.assertEqual(raw[24 + cnt * 24 : 24 + cnt * 24 + 2], b"\x00\x00")
+
+            info = wc.inspect_watchface_bin(hud_bin)
+            self.assertTrue(info["valid"], info["errors"])
+            self.assertEqual(info["device"], "rs5")
+            self.assertTrue(info["within_flash_budget"])
+            for op in ("0x04", "0x05", "0x06", "0x08", "0x09", "0x0a", "0x0b", "0x0d", "0x0f", "0x10", "0x11", "0x13", "0x14", "0x15", "0x16", "0x19", "0x1b", "0x1e", "0x20", "0x21", "0x22", "0x2f", "0x30", "0x31", "0x47"):
+                self.assertIn(op, info["opcodes"])
+
+            prev = wc.decode_bin_preview(hud_bin)
+            self.assertEqual(prev.size, (410, 502))
+
+            # Analog RS5 face: verify raw hand opcodes 0x01/0x02/0x03 and u8 ext packing
+            an_bin = os.path.join(td, "analog_rs5.bin")
+            wc.compile_config_to_bin(analog_cfg, an_bin)
+            an_info = wc.inspect_watchface_bin(an_bin)
+            self.assertTrue(an_info["valid"], an_info["errors"])
+            self.assertIn("0x01", an_info["opcodes"])
+            self.assertIn("0x02", an_info["opcodes"])
+            self.assertIn("0x03", an_info["opcodes"])
+            for el in an_info["elements"]:
+                if el["etype"] in (1, 2, 3):
+                    self.assertEqual((el["x"], el["y"]), (205, 251))
+                    b0, b1, b2, b3 = struct.unpack("<BBBB", struct.pack("<I", el["extra"]))
+                    self.assertEqual((b0, b1, b3), (0, el["h"], el["w"]))
+
+    def test_studio_server_rs5_endpoints(self):
+        import io
+        import threading
+        import urllib.request
+        import urllib.error
+        import rs5_compiler as rs5
+
+        srv = studio_server.ThreadingHTTPServer(("127.0.0.1", 0), studio_server.StudioHandler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        base = f"http://127.0.0.1:{port}"
+        cfg = {
+            "device": "rs5",
+            "background": {"mode": "solid", "color": "#060b14", "color2": "#102138"},
+            "digital_clock": {"enabled": True, "layout": "stacked", "x": 160, "y": 210, "font_size": 100, "color": "#FFFFFF"},
+            "date": {"enabled": True, "format": "MM/DD", "x": 310, "y": 260, "font_size": 24},
+        }
+        try:
+            # 1. /api/render-preview returns 410x502 PNG
+            req = urllib.request.Request(
+                f"{base}/api/render-preview",
+                data=json.dumps({"config": cfg}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Host": f"127.0.0.1:{port}"},
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                im = Image.open(io.BytesIO(r.read()))
+                self.assertEqual(im.size, (410, 502))
+
+            # 2. /api/inspect-compile reports device='rs5', 410x502, crc32_ok=True
+            req = urllib.request.Request(
+                f"{base}/api/inspect-compile",
+                data=json.dumps({"config": cfg}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Host": f"127.0.0.1:{port}"},
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(data["ok"])
+                self.assertEqual(data["device"], "rs5")
+                self.assertEqual((data["width"], data["height"]), (410, 502))
+                self.assertTrue(data["crc32_ok"])
+
+            # 3. /api/export-bin returns a valid RS5 binary
+            req = urllib.request.Request(
+                f"{base}/api/export-bin",
+                data=json.dumps({"name": "UnitTest RS5", "config": cfg}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Host": f"127.0.0.1:{port}"},
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                raw_bin = r.read()
+                self.assertTrue(rs5.is_rs5_bin(raw_bin))
+                self.assertTrue(rs5.inspect_rs5_bin(raw_bin)["valid"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

@@ -115,10 +115,27 @@ OMNITRIX_TAP_THEMES = {
 }
 
 
+def _resolve_builtin_font_path(font_path):
+    """Resolve 'builtin://<relpath>' font paths safely inside studio/assets/."""
+    if not isinstance(font_path, str) or not font_path.startswith("builtin://"):
+        return font_path
+    rel = font_path[len("builtin://"):].replace("\\", "/").lstrip("/")
+    if not rel or ".." in rel.split("/"):
+        return None
+    if os.path.splitext(rel)[1].lower() not in (".ttf", ".otf", ".ttc"):
+        return None
+    assets_root = os.path.realpath(os.path.join(SCRIPT_DIR, "..", "studio", "assets"))
+    cand = os.path.realpath(os.path.join(assets_root, *rel.split("/")))
+    if os.path.isfile(cand) and os.path.commonpath([cand, assets_root]) == assets_root:
+        return cand
+    return None
+
+
 def load_font(font_path, size):
-    if font_path and os.path.exists(font_path):
+    resolved = _resolve_builtin_font_path(font_path)
+    if resolved and os.path.exists(resolved):
         try:
-            return ImageFont.truetype(font_path, size)
+            return ImageFont.truetype(resolved, size)
         except Exception:
             pass
     for fallback in (
@@ -2390,16 +2407,29 @@ def _render_scene(config, anim_frame_idx=0, sec_val=35, blink_on=True, prebuilt_
     return final
 
 
+def is_rs5_config(config):
+    """Return True when a Studio config targets the Haylou RS5 (LS19, 410x502) watch."""
+    if not isinstance(config, dict):
+        return False
+    return str(config.get("device", "")).strip().lower() in ("rs5", "ls19", "haylou_rs5")
+
+
 def render_config_preview(config):
-    """Render an exact 466x466 RGBA static preview of any multi-layer watchface config."""
+    """Render an exact RGBA static preview of any Watch 4S (466x466) or RS5 (410x502) watchface config."""
+    if is_rs5_config(config):
+        from rs5_compiler import render_rs5_preview
+        return render_rs5_preview(config)
     return _render_scene(config)
 
 
 def render_config_animated_preview(config):
     """
-    If config uses any multi-frame animated GIF/WebP sprite (`01 2e`), return
-    (list_of_466x466_RGBA_frames, duration_ms). Otherwise return (None, 0).
+    If config uses any multi-frame animated GIF/WebP sprite (`01 2e` on Watch 4S, `0x18` on RS5),
+    return (list_of_RGBA_frames, duration_ms). Otherwise return (None, 0).
     """
+    if is_rs5_config(config):
+        from rs5_compiler import render_rs5_animated_preview
+        return render_rs5_animated_preview(config)
     anim_specs = normalize_anim_sprites(config)
     if not anim_specs:
         return None, 0
@@ -2684,7 +2714,10 @@ def _pack_watchface_binary(*, has_anim_header, digit_tables, layout_items, prev_
 
 
 def compile_config_to_bin(config, out_bin_path, save_preview_path=None):
-    """Compile a multi-layer Z-ordered watchface config into a hardware-verified Watch 4S `.bin` file."""
+    """Compile a multi-layer Z-ordered watchface config into a verified Watch 4S or Haylou RS5 `.bin` file."""
+    if is_rs5_config(config):
+        from rs5_compiler import compile_rs5_config_to_bin
+        return compile_rs5_config_to_bin(config, out_bin_path, save_preview_path=save_preview_path)
     preview_full = render_config_preview(config)
     if save_preview_path:
         os.makedirs(os.path.dirname(os.path.abspath(save_preview_path)), exist_ok=True)
@@ -3112,8 +3145,8 @@ def compile_config_to_bin(config, out_bin_path, save_preview_path=None):
 
 def inspect_watchface_bin(raw_or_path):
     """
-    Parse and validate any Haylou Watch 4S `.bin` using the 210/210 verified LS26 binary spec.
-    Returns dict(valid, flags, preview_off, dt_off, lo_off, has_anim_header, digit_tables, opcodes, size_bytes, errors).
+    Parse and validate any Haylou Watch 4S (LS26, 466x466) or Haylou RS5 (LS19, 410x502) `.bin`.
+    Auto-detects device format from the binary header.
     """
     if isinstance(raw_or_path, (bytes, bytearray)):
         raw = bytes(raw_or_path)
@@ -3121,9 +3154,13 @@ def inspect_watchface_bin(raw_or_path):
         with open(raw_or_path, "rb") as f:
             raw = f.read()
 
+    from rs5_compiler import inspect_rs5_bin, is_rs5_bin
+    if is_rs5_bin(raw):
+        return inspect_rs5_bin(raw)
+
     errors = []
     if len(raw) < 16:
-        return {"valid": False, "errors": ["File smaller than 16-byte header"], "size_bytes": len(raw)}
+        return {"valid": False, "device": "watch4s", "errors": ["File smaller than 16-byte header"], "size_bytes": len(raw)}
 
     flags, magic, prev_off, pw, ph, dt_off, lo_off = struct.unpack_from("<HHIHHHH", raw, 0)
     if magic != 0xFFFF:
@@ -3228,6 +3265,9 @@ def inspect_watchface_bin(raw_or_path):
 
     return {
         "valid": len(errors) == 0,
+        "device": "watch4s",
+        "width": W,
+        "height": H,
         "flags": flags,
         "preview_off": prev_off,
         "dt_off": dt_off,
@@ -3236,15 +3276,19 @@ def inspect_watchface_bin(raw_or_path):
         "digit_tables": dt_count,
         "opcodes": opcodes,
         "size_bytes": len(raw),
+        "max_bytes": MAX_WATCH_BIN_BYTES,
         "within_flash_budget": len(raw) <= MAX_WATCH_BIN_BYTES,
         "errors": errors,
     }
 
 
 def decode_bin_preview(bin_path):
-    """Extract the 280x280 ARGB565-RLE preview image from any Haylou Watch 4S .bin file."""
+    """Extract the preview image from any Haylou Watch 4S (466x466) or Haylou RS5 (410x502) .bin file."""
     with open(bin_path, "rb") as f:
         data = f.read()
+    from rs5_compiler import decode_rs5_bin_preview, is_rs5_bin
+    if is_rs5_bin(data):
+        return decode_rs5_bin_preview(data)
     _, _, prev_off, pw, ph = struct.unpack_from("<HHIHH", data, 0)
     if pw == 0 or ph == 0 or prev_off >= len(data):
         raise ValueError("Invalid Watch 4S .bin header")

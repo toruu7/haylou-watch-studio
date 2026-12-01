@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 STUDIO_DIR = os.path.dirname(os.path.abspath(__file__))
 BUILTIN_ASSETS_DIR = os.path.join(STUDIO_DIR, "assets")
+BUILTIN_FONTS_DIR = os.path.join(BUILTIN_ASSETS_DIR, "fonts")
 PROJECT_DIR = os.path.abspath(os.path.join(STUDIO_DIR, ".."))
 SCRIPTS_DIR = os.path.join(PROJECT_DIR, "scripts")
 PRESETS_DIR = os.path.join(PROJECT_DIR, "presets")
@@ -67,10 +68,12 @@ from watchface_compiler import (
     compile_config_to_bin,
     decode_bin_preview,
     inspect_watchface_bin,
+    is_rs5_config,
     normalize_gauges,
     render_config_animated_preview,
     render_config_preview,
 )
+from rs5_compiler import RS5_MAX_BIN_BYTES, is_rs5_bin
 
 os.makedirs(PRESETS_DIR, exist_ok=True)
 os.makedirs(FONTS_DIR, exist_ok=True)
@@ -257,9 +260,17 @@ def _path_within(path, root):
         return False
 
 
+def detect_bin_device(raw):
+    if is_rs5_bin(raw):
+        return "rs5"
+    return "watch4s"
+
+
 def valid_bin(raw):
     if not (16 <= len(raw) <= MAX_BIN_BYTES):
         return False
+    if is_rs5_bin(raw):
+        return True
     flags, magic = struct.unpack_from("<HH", raw, 0)
     return (flags in KNOWN_BIN_FLAGS or 0x0001 <= flags <= 0x00FF) and magic == 0xFFFF
 
@@ -348,8 +359,13 @@ WINDOWS_FONTS = (
 )
 
 
+BUILTIN_FONT_LABELS = {
+    "MontrexAvantiDate.ttf": "Montrex Avanti Date",
+}
+
+
 def get_all_fonts():
-    """User fonts first, then platform system fonts. Works on Win/macOS/Linux."""
+    """User fonts, built-in Studio fonts, then platform system fonts. Works on Win/macOS/Linux."""
     found = []
     seen = set()
 
@@ -363,6 +379,14 @@ def get_all_fonts():
     for fname in sorted(os.listdir(FONTS_DIR)):
         if fname.lower().endswith((".ttf", ".otf", ".ttc")):
             add(os.path.join(FONTS_DIR, fname), os.path.splitext(fname)[0] + " (Custom)")
+
+    if os.path.isdir(BUILTIN_FONTS_DIR):
+        for fname in sorted(os.listdir(BUILTIN_FONTS_DIR)):
+            if fname.lower().endswith((".ttf", ".otf", ".ttc")):
+                nice = BUILTIN_FONT_LABELS.get(fname) or re.sub(
+                    r"(?<!^)(?=[A-Z])", " ", os.path.splitext(fname)[0].replace("_", " ").replace("-", " ")
+                )
+                add(os.path.join(BUILTIN_FONTS_DIR, fname), nice + " (Built-in)")
 
     if os.name == "nt":
         for label, fname in WINDOWS_FONTS:
@@ -404,6 +428,12 @@ def list_presets():
             meta["id"] = pid
             meta["size_kb"] = round(os.path.getsize(bin_path) / 1024.0, 1)
             meta["editable"] = os.path.exists(os.path.join(pdir, "config.json"))
+            if not meta.get("device"):
+                try:
+                    with open(bin_path, "rb") as bf:
+                        meta["device"] = detect_bin_device(bf.read())
+                except Exception:
+                    meta["device"] = "watch4s"
             meta["preview_url"] = f"/presets/{urllib.parse.quote(pid)}/preview.png?t={int(os.path.getmtime(bin_path))}"
             items.append(meta)
         except Exception:
@@ -414,6 +444,8 @@ def list_presets():
 
 def summarize_config(cfg):
     parts = []
+    if is_rs5_config(cfg):
+        parts.append("RS5 410×502")
     bg = cfg.get("background", {})
     mode = bg.get("mode")
     if mode == "omnitrix":
@@ -1018,6 +1050,18 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": str(exc)}, 500)
                 return
             self.send_bytes(buf.getvalue(), "application/zip", f"{slugify(pid)}.face.zip")
+        elif path == "/api/preset-bin":
+            qs = urllib.parse.parse_qs(parsed.query)
+            pid = qs.get("id", [""])[0]
+            pdir = safe_preset_dir(pid)
+            bin_path = os.path.join(pdir, "watchface.bin") if pdir else ""
+            if not bin_path or not os.path.isfile(bin_path):
+                self.send_json({"ok": False, "error": "Preset not found."}, 404)
+                return
+            with open(bin_path, "rb") as f:
+                raw_bin = f.read()
+            suffix = "_rs5.bin" if is_rs5_bin(raw_bin) else "_watch4s.bin"
+            self.send_bytes(raw_bin, "application/octet-stream", f"{slugify(pid)}{suffix}")
         elif path.startswith("/builtin-assets/"):
             rel = urllib.parse.unquote(path[len("/builtin-assets/"):]).replace("\\", "/").lstrip("/")
             resolved = _resolve_builtin_asset("builtin://" + rel)
@@ -1082,21 +1126,47 @@ class StudioHandler(BaseHTTPRequestHandler):
                     resolved = resolve_config_assets(cfg, temp_dir=td)
                     out_bin = os.path.join(td, "check.bin")
                     compile_config_to_bin(resolved, out_bin)
-                    raw_bin = open(out_bin, "rb").read()
+                    with open(out_bin, "rb") as bf:
+                        raw_bin = bf.read()
                     info = inspect_watchface_bin(raw_bin)
+                max_bytes = info.get("max_bytes", RS5_MAX_BIN_BYTES if is_rs5_config(cfg) else MAX_WATCH_BIN_BYTES)
                 self.send_json({
                     "ok": bool(info.get("valid")),
+                    "device": info.get("device", "rs5" if is_rs5_config(cfg) else "watch4s"),
+                    "width": info.get("width", 410 if is_rs5_config(cfg) else 466),
+                    "height": info.get("height", 502 if is_rs5_config(cfg) else 466),
                     "size_bytes": info.get("size_bytes", len(raw_bin)),
                     "size_kb": round(len(raw_bin) / 1024.0, 1),
-                    "max_kb": round(MAX_WATCH_BIN_BYTES / 1024.0, 1),
+                    "max_kb": round(max_bytes / 1024.0, 1),
                     "within_flash_budget": bool(info.get("within_flash_budget")),
                     "opcodes": info.get("opcodes", []),
+                    "element_count": info.get("element_count", len(info.get("opcodes", []))),
+                    "crc32_ok": info.get("crc32_ok", True),
                     "digit_tables": info.get("digit_tables", 0),
                     "has_anim_header": bool(info.get("has_anim_header")),
                     "errors": info.get("errors", []),
                 })
             except Exception as exc:
                 self.send_json({"ok": False, "error": f"Compile check failed: {exc}"}, 500)
+
+        elif path == "/api/export-bin":
+            try:
+                name = (body.get("name") or "").strip()[:80] or "custom_watchface"
+                cfg = body.get("config", {})
+                with tempfile.TemporaryDirectory(prefix="studio_export_") as td:
+                    resolved = resolve_config_assets(cfg, temp_dir=td)
+                    out_bin = os.path.join(td, "watchface.bin")
+                    compile_config_to_bin(resolved, out_bin)
+                    with open(out_bin, "rb") as bf:
+                        raw_bin = bf.read()
+                    info = inspect_watchface_bin(raw_bin)
+                if not valid_bin(raw_bin) or not info.get("valid"):
+                    self.send_json({"ok": False, "error": f"Compiled .bin failed validation: {info.get('errors')}"}, 500)
+                    return
+                suffix = "_rs5.bin" if is_rs5_bin(raw_bin) else "_watch4s.bin"
+                self.send_bytes(raw_bin, "application/octet-stream", f"{slugify(name)}{suffix}")
+            except Exception as exc:
+                self.send_json({"ok": False, "error": f"Export failed: {exc}"}, 500)
 
         elif path == "/api/save-preset":
             try:
@@ -1132,18 +1202,25 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self.send_json({"ok": False, "error": f"Compiler produced an invalid .bin: {info.get('errors')}"}, 500)
                     return
 
+                dev_id = "rs5" if is_rs5_config(resolved) else "watch4s"
                 with open(os.path.join(pdir, "config.json"), "w", encoding="utf-8") as f:
                     json.dump(resolved, f, indent=2)
                 with open(os.path.join(pdir, "meta.json"), "w", encoding="utf-8") as f:
                     json.dump({"name": name, "subtitle": summarize_config(resolved),
-                               "created_at": int(time.time())}, f, indent=2)
+                               "device": dev_id, "created_at": int(time.time())}, f, indent=2)
 
                 pushed = False
                 size_kb = round(len(raw_bin) / 1024.0, 1)
-                budget_note = "" if info["within_flash_budget"] else " (Warning: >1.3 MB flash budget)"
+                max_kb = round((RS5_MAX_BIN_BYTES if dev_id == "rs5" else MAX_WATCH_BIN_BYTES) / 1024.0, 0)
+                budget_note = "" if info["within_flash_budget"] else f" (Warning: >{int(max_kb)} KB flash budget)"
                 message = f"Saved '{name}' ({size_kb} KB) to Presets.{budget_note}"
                 if auto_push:
-                    if not check_adb()["connected"]:
+                    if dev_id == "rs5":
+                        message = (
+                            f"Saved verified Haylou RS5 .bin '{name}' ({size_kb} KB). "
+                            "Use Download .bin to install on RS5 (USB ls25plate.bin sideload is Watch 4S only)."
+                        )
+                    elif not check_adb()["connected"]:
                         message = f"Saved '{name}' ({size_kb} KB), but no phone is connected — push skipped."
                     else:
                         adb = find_adb()
@@ -1156,6 +1233,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self.send_json({
                     "ok": True,
                     "id": os.path.basename(pdir),
+                    "device": dev_id,
                     "pushed": pushed,
                     "size_kb": size_kb,
                     "within_flash_budget": info["within_flash_budget"],
@@ -1258,8 +1336,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                     b64 = b64.split(",", 1)[1]
                 raw = base64.b64decode(b64)
                 if not valid_bin(raw):
-                    self.send_json({"ok": False, "error": "Not a valid Watch 4S .bin (bad header or too large)."}, 400)
+                    self.send_json({"ok": False, "error": "Not a valid Watch 4S or Haylou RS5 .bin (bad header or too large)."}, 400)
                     return
+                dev_id = detect_bin_device(raw)
                 pid = slugify(name)
                 pdir = safe_preset_dir(pid)
                 if not pdir:
@@ -1275,11 +1354,12 @@ class StudioHandler(BaseHTTPRequestHandler):
                 except Exception:
                     self.send_json({"ok": False, "error": "Header looks valid but the preview could not be decoded."}, 400)
                     return
+                sub = "Imported Haylou RS5 .bin (410×502)" if dev_id == "rs5" else "Imported Watch 4S .bin"
                 with open(os.path.join(pdir, "meta.json"), "w", encoding="utf-8") as f:
-                    json.dump({"name": name, "subtitle": "Imported Watch 4S .bin",
+                    json.dump({"name": name, "subtitle": sub, "device": dev_id,
                                "created_at": int(time.time())}, f, indent=2)
-                self.send_json({"ok": True, "id": os.path.basename(pdir),
-                                "message": f"Imported '{name}' into Presets."})
+                self.send_json({"ok": True, "id": os.path.basename(pdir), "device": dev_id,
+                                "message": f"Imported {dev_id.upper()} watchface '{name}' into Presets."})
             except Exception as exc:
                 self.send_json({"ok": False, "error": f"Import failed: {exc}"}, 400)
 
@@ -1349,10 +1429,11 @@ class StudioHandler(BaseHTTPRequestHandler):
                                 json.dump(rebased, f, indent=2)
                         except Exception:
                             pass
+                    dev_id = meta.get("device") or detect_bin_device(bin_raw)
                     with open(os.path.join(pdir, "meta.json"), "w", encoding="utf-8") as f:
-                        json.dump({"name": name, "subtitle": meta.get("subtitle", "Shared Watch 4S dial"),
-                                   "created_at": int(time.time())}, f, indent=2)
-                self.send_json({"ok": True, "id": os.path.basename(pdir),
+                        json.dump({"name": name, "subtitle": meta.get("subtitle", "Shared Haylou dial"),
+                                   "device": dev_id, "created_at": int(time.time())}, f, indent=2)
+                self.send_json({"ok": True, "id": os.path.basename(pdir), "device": dev_id,
                                 "message": f"Imported shared dial '{name}'."})
             except Exception as exc:
                 self.send_json({"ok": False, "error": f"Bundle import failed: {exc}"}, 400)
@@ -1387,6 +1468,13 @@ class StudioHandler(BaseHTTPRequestHandler):
             if not bin_path or not os.path.exists(bin_path):
                 self.send_json({"ok": False, "error": "Preset not found."}, 404)
                 return
+            with open(bin_path, "rb") as bf:
+                if is_rs5_bin(bf.read()):
+                    self.send_json({
+                        "ok": False,
+                        "error": "This preset is compiled for Haylou RS5 (410×502). Watch 4S ADB ls25plate.bin push is not compatible — use Download .bin instead.",
+                    }, 400)
+                    return
             if not check_adb()["connected"]:
                 self.send_json({"ok": False, "error": "No phone connected — check USB and USB debugging."}, 400)
                 return
@@ -1494,7 +1582,7 @@ def main():
         return
     url = f"http://{HOST}:{PORT}"
     print("=" * 60)
-    print(f"  Haylou Watch 4S Studio running at {url}")
+    print(f"  Haylou Watchface Studio (Watch 4S + RS5) running at {url}")
     print("  Press Ctrl+C to stop. Logs: set STUDIO_LOG=1")
     print("=" * 60)
     if not os.environ.get("STUDIO_NO_BROWSER") and not os.environ.get("STUDIO_NO_OPEN"):
