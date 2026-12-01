@@ -345,7 +345,7 @@ class TestWatchfaceCompiler(unittest.TestCase):
                 for op in ("01 00", "01 0d", "01 0a"):
                     self.assertIn(op, info["opcodes"])
                 self.assertEqual(info["opcodes"].count("01 0a"), 3)
-                self.assertLess(len(raw), 256 * 1024, f"Montrex {variant} exceeded 4x64KB sectors: {len(raw)} B")
+                self.assertLess(len(raw), 192 * 1024, f"Montrex {variant} exceeded 3x64KB sectors: {len(raw)} B")
                 self.assertLessEqual(len(raw), watchface_compiler.MAX_WATCH_BIN_BYTES)
 
     def test_builtin_pipboy_3000_static_template_compiles_under_budget(self):
