@@ -168,12 +168,15 @@ def patch_classes3_dex_fb_bypass(dex_bytes: bytes) -> bytes:
 
 def patch_classes3_night_quickview(dex_bytes: bytes) -> bytes:
     """
-    Hook Lcom/crrepa/h/a;->sendCurrentVolume(I)V in classes3.dex so magic ints
-    with bit 30 set (0x40000000 | (sH<<18) | (sM<<12) | (eH<<6) | eM) dispatch
-    directly to sendQuickViewTime(new CRPPeriodTimeInfo(sH, sM, eH, eM)) (BLE 0x72).
+    Hook Lcom/crrepa/h/a;->sendCurrentVolume(I)V in classes3.dex so magic ints dispatch:
+      - Bit 29 (0x20000000 | (sH<<18) | (sM<<12) | (eH<<6) | eM):
+          sendDoNotDistrubTime(new CRPPeriodTimeInfo(sH, sM, eH, eM)) (BLE 0x71 DND schedule)
+          + sendQuickViewTime(new CRPPeriodTimeInfo(0, 0, 24, 0)) (BLE 0x72 reset Raise-to-Wake always-on)
+      - Bit 30 (0x40000000 | (sH<<18) | (sM<<12) | (eH<<6) | eM):
+          sendQuickViewTime(new CRPPeriodTimeInfo(sH, sM, eH, eM)) (BLE 0x72 Raise-to-Wake schedule)
     Normal volume calls (0..100) execute untouched.
     """
-    print("[*] Patching classes3.dex (BLE 0x72 sendQuickViewTime dispatcher)...")
+    print("[*] Patching classes3.dex (BLE 0x71 DND + 0x72 QuickView dispatcher)...")
     d3 = DexFile(dex_bytes)
     buf = bytearray(dex_bytes)
 
@@ -188,6 +191,7 @@ def patch_classes3_night_quickview(dex_bytes: bytes) -> bytes:
 
     T_PERIOD = d3.find_idx("type", "Lcom/crrepa/ble/conn/bean/CRPPeriodTimeInfo;")
     M_PERIOD_INIT = d3.find_idx("method", "Lcom/crrepa/ble/conn/bean/CRPPeriodTimeInfo;-><init>(IIII)V")
+    M_SEND_DND_TIME = d3.find_idx("method", "Lcom/crrepa/h/a;->sendDoNotDistrubTime(Lcom/crrepa/ble/conn/bean/CRPPeriodTimeInfo;)V")
     M_SEND_QV_TIME = d3.find_idx("method", "Lcom/crrepa/h/a;->sendQuickViewTime(Lcom/crrepa/ble/conn/bean/CRPPeriodTimeInfo;)V")
     M_Z1_A = d3.find_idx("method", "Lcom/crrepa/f/z1;->a(I)[B")
     M_MF_H = d3.find_idx("method", "Lcom/crrepa/m/f;->h([B)V")
@@ -196,7 +200,37 @@ def patch_classes3_night_quickview(dex_bytes: bytes) -> bytes:
     def _build_insns(pad_words: int) -> bytes:
         # regs=8, ins=2, outs=5 -> p0=v6 (this), p1=v7 (int arg)
         a = DalvikAssembler()
-        a.const_high16(0, 0x4000)  # 0x40000000 magic bit
+
+        # Bit 29 (0x20000000) -> BLE 0x71 Do Not Disturb schedule + reset BLE 0x72 Raise-to-Wake to 00:00..24:00
+        a.const_high16(0, 0x2000)
+        a.and_int_2addr(0, 7)
+        a.if_eqz(0, "check_qv")
+
+        a.ushr_int_lit8(1, 7, 18)
+        a.and_int_lit8(1, 1, 0x3F)  # startHour
+        a.ushr_int_lit8(2, 7, 12)
+        a.and_int_lit8(2, 2, 0x3F)  # startMinute
+        a.ushr_int_lit8(3, 7, 6)
+        a.and_int_lit8(3, 3, 0x3F)  # endHour
+        a.and_int_lit8(4, 7, 0x3F)  # endMinute
+
+        a.new_instance(0, T_PERIOD)
+        a.invoke_direct([0, 1, 2, 3, 4], M_PERIOD_INIT)
+        a.invoke_virtual([6, 0], M_SEND_DND_TIME)
+
+        # Clear any stale 0x72 Raise-to-Wake schedule so Raise-to-Wake stays enabled normally (00:00..24:00)
+        a.const4(1, 0)
+        a.const4(2, 0)
+        a.const16(3, 24)
+        a.const4(4, 0)
+        a.new_instance(0, T_PERIOD)
+        a.invoke_direct([0, 1, 2, 3, 4], M_PERIOD_INIT)
+        a.invoke_virtual([6, 0], M_SEND_QV_TIME)
+        a.return_void()
+
+        # Bit 30 (0x40000000) -> BLE 0x72 Raise-to-Wake schedule
+        a.label("check_qv")
+        a.const_high16(0, 0x4000)
         a.and_int_2addr(0, 7)
         a.if_eqz(0, "normal_vol")
 
@@ -1335,35 +1369,27 @@ def _emit_pack_schedule_and_send(
     def_night_end: tuple[int, int],
 ) -> None:
     """
-    Invert night-off window [r_start..r_end] into active Raise-to-Wake window
-    [r_end..r_start] (or 00:00..24:00 when r_en == false), pack into magic int
-    0x40000000 | (sH<<18) | (sM<<12) | (eH<<6) | eM, and dispatch via
-    CRPBleConnection.sendCurrentVolume(packed) -> classes3 BLE 0x72 handler.
+    Pack Do Not Disturb schedule [r_start..r_end] (or 00:00..00:00 when r_en == false)
+    into magic int 0x20000000 | (sH<<18) | (sM<<12) | (eH<<6) | eM, and dispatch via
+    CRPBleConnection.sendCurrentVolume(packed) -> classes3 BLE 0x71 DND handler
+    (which also resets BLE 0x72 Raise-to-Wake window to 00:00..24:00).
     """
     t0, t1, t2, t3, t4, t5 = tmps
     a.if_nez(r_en, f"{pfx}_enabled")
-    a.const32(t0, 0x40000000 | (24 << 6))  # 00:00 - 24:00 (Raise-to-Wake always on)
+    a.const_high16(t0, 0x2000)  # 00:00 - 00:00 (scheduled DND OFF)
     a.goto16(f"{pfx}_send")
 
     a.label(f"{pfx}_enabled")
-    # Active start = night end (e.g. 07:00)
-    _emit_parse_hhmm(a, r_end, t2, t3, t0, t1, t4, def_night_end[0], def_night_end[1], f"{pfx}_s", refs)
-    a.const_high16(t5, 0x4000)
+    # DND start = r_start (e.g. 23:00)
+    _emit_parse_hhmm(a, r_start, t2, t3, t0, t1, t4, def_night_start[0], def_night_start[1], f"{pfx}_s", refs)
+    a.const_high16(t5, 0x2000)
     a.shl_int_lit8(t0, t2, 18)
     a.or_int_2addr(t5, t0)
     a.shl_int_lit8(t0, t3, 12)
     a.or_int_2addr(t5, t0)
 
-    # Active end = night start (e.g. 23:00)
-    _emit_parse_hhmm(a, r_start, t2, t3, t0, t1, t4, def_night_start[0], def_night_start[1], f"{pfx}_e", refs)
-    # If active end is 00:00 while active start != 00:00 (e.g. night-off 00:00-07:00), map end to 24:00
-    a.if_nez(t2, f"{pfx}_pack_end")
-    a.if_nez(t3, f"{pfx}_pack_end")
-    a.const_high16(t0, 0x4000)
-    a.if_eq(t5, t0, f"{pfx}_pack_end")
-    a.const16(t2, 24)
-
-    a.label(f"{pfx}_pack_end")
+    # DND end = r_end (e.g. 07:00)
+    _emit_parse_hhmm(a, r_end, t2, t3, t0, t1, t4, def_night_end[0], def_night_end[1], f"{pfx}_e", refs)
     a.shl_int_lit8(t0, t2, 6)
     a.or_int_2addr(t5, t0)
     a.or_int_2addr(t5, t3)
