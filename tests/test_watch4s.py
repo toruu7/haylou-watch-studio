@@ -321,15 +321,15 @@ class TestWatchfaceCompiler(unittest.TestCase):
             cfg = {
                 "layer_order": ["background", "date", "hands"],
                 "background": {"mode": "image", "image_path": os.path.join(mdir, variant), "brightness": 100, "vignette": 0},
-                "date": {"enabled": True, "format": "DD", "show_year": False, "x": 350, "y": 233, "font_size": 17, "spacing": 0, "color": "#141816", "stroke_width": 0, "stroke_color": "#f5f5f0"},
+                "date": {"enabled": True, "format": "DD", "show_year": False, "x": 355, "y": 233, "font_size": 20, "spacing": 0, "color": "#1c2024", "stroke_width": 0, "stroke_color": "#f8f9f6"},
                 "analog_hands": {
                     "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
                     "hour_image_path": os.path.join(mdir, "hand_hour.png"),
                     "min_image_path": os.path.join(mdir, "hand_min.png"),
                     "sec_image_path": os.path.join(mdir, "hand_sec.png"),
                     "cap_image_path": os.path.join(mdir, "hand_cap.png"),
-                    "hour_length": 126, "min_length": 178, "sec_length": 222,
-                    "hour_tail_pct": 14.3, "min_tail_pct": 11.2, "sec_tail_pct": 18.9, "cap_size": 20,
+                    "hour_length": 146, "min_length": 198, "sec_length": 243,
+                    "hour_tail_pct": 15.8, "min_tail_pct": 12.6, "sec_tail_pct": 18.1, "cap_size": 24,
                 },
                 "digital_clock": {"enabled": False}, "bezel": {"enabled": False}, "weather": {"enabled": False},
                 "bluetooth": {"enabled": False}, "weekday": {"enabled": False}, "telemetry": {"enabled": False},
