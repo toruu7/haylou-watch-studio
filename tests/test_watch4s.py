@@ -892,6 +892,34 @@ class TestWristMacroController(unittest.TestCase):
             self.assertEqual(loaded_leg["profiles"][0]["name"], "Custom")
             self.assertEqual(len(loaded_leg["layers"]), len(wrist_macro_controller.DEFAULT_LAYERS))
 
+    def test_ble_watch_button_decoder_and_pipeline(self):
+        dec = wrist_macro_controller.decode_ble_watch_button
+        # Verified CRREPA 0x67 PhoneOperationType bytes
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x67, 0x00]))[0], "play_pause")
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x67, 0x01]))[0], "prev")
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x67, 0x02]))[0], "next")
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x67, 0x04]))[0], "vol_up")
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x67, 0x05]))[0], "vol_down")
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x67, 0x06]))[0], "play_pause")
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x67, 0x07]))[0], "play_pause")
+        # Camera Shutter (0x66) & Quick-Settings Find Phone (0x62, 0x00)
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x05, 0x66]))[0], "camera")
+        self.assertEqual(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x62, 0x00]))[0], "find_phone")
+        self.assertIsNone(dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x62, 0x01]))[0])
+        self.assertEqual(dec(b"\x01\x02\x03"), (None, None))
+
+        # Feed decoded BLE packets directly into GestureStateMachine
+        sm = wrist_macro_controller.GestureStateMachine()
+        win = {"exe": "notepad.exe", "title": "Scratch"}
+        btn_fp, _ = dec(bytes([0xFE, 0xEA, 0x20, 0x06, 0x62, 0x00]))
+        evs, dl = sm.feed(btn_fp, win, now=1.0)
+        self.assertIsNone(dl)
+        self.assertEqual(evs[0]["action"], {"builtin": "cycle_layer"})
+        btn_cam, _ = dec(bytes([0xFE, 0xEA, 0x20, 0x05, 0x66]))
+        evs_c, dl_c = sm.feed(btn_cam, win, now=2.0)
+        self.assertIsNone(dl_c)
+        self.assertEqual(evs_c[0]["action"], {"keys": ["win", "shift", "s"]})
+
 
 class TestJieliFirmwareToneTable(unittest.TestCase):
     def test_parse_and_swap_app_tone_table_and_ufw_roundtrip(self):

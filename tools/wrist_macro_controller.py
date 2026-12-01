@@ -30,6 +30,8 @@ Hotkey `Ctrl+Alt+M` toggles macro interception ON/OFF on the fly.
 Usage:
     python tools/wrist_macro_controller.py --learn
     python tools/wrist_macro_controller.py --run
+    python tools/wrist_macro_controller.py --run --ble 03:E2:DE:F0:49:CA --beep
+    python tools/wrist_macro_controller.py --learn --ble 03:E2:DE:F0:49:CA
     python tools/wrist_macro_controller.py --run --layer presentation --beep
     python tools/wrist_macro_controller.py --init-config tools/wrist_macro_profiles.json
     python tools/wrist_macro_controller.py --run --config tools/wrist_macro_profiles.json
@@ -38,6 +40,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import ctypes
 from ctypes import wintypes
 import json
@@ -52,6 +55,45 @@ import time
 DEFAULT_TAP_WINDOW_MS = 380
 DEFAULT_CHORD_WINDOW_MS = 500
 DEFAULT_DEBOUNCE_MS = 65
+
+# Watch 4S BLE GATT UUIDs & CRREPA FE EA button opcodes (verified from Haylou Fun DEX)
+UUID_FEEA_SERVICE = "0000feea-0000-1000-8000-00805f9b34fb"
+UUID_FEEA_RX_NOTIFY = "0000fee1-0000-1000-8000-00805f9b34fb"
+UUID_FEEA_RX_BULK = "0000fee3-0000-1000-8000-00805f9b34fb"
+UUID_BATTERY_LEVEL = "00002a19-0000-1000-8000-00805f9b34fb"
+
+BLE_PHONE_OP_MAP: dict[int, str] = {
+    0x00: "play_pause",  # CRPPhoneOperationType.MUSIC_PLAY_OR_PAUSE
+    0x01: "prev",        # CRPPhoneOperationType.MUSIC_PREVIOUS
+    0x02: "next",        # CRPPhoneOperationType.MUSIC_NEXT
+    0x03: "reject",      # CRPPhoneOperationType.REJECT_INCOMING
+    0x04: "vol_up",      # CRPPhoneOperationType.VOLUME_UP
+    0x05: "vol_down",    # CRPPhoneOperationType.VOLUME_DOWN
+    0x06: "play_pause",  # CRPPhoneOperationType.MUSIC_PLAY
+    0x07: "play_pause",  # CRPPhoneOperationType.MUSIC_PAUSE
+}
+
+
+def decode_ble_watch_button(raw: bytes) -> tuple[str | None, dict | None]:
+    """Decode a Watch 4S CRREPA `FE EA` BLE notification into a logical button name.
+
+    Verified byte-for-byte from `Lcom/crrepa/m/a;` & `CRPPhoneOperationType`:
+      - `cmd_id == 0x67`, `payload[0]` -> Music / Volume (`play_pause`, `prev`, `next`, `vol_up`, `vol_down`, `reject`)
+      - `cmd_id == 0x66`               -> Remote Camera Shutter (`camera`)
+      - `cmd_id == 0x62`, `payload[0]==0` -> Quick-Settings Find Phone (`find_phone`)
+    """
+    if len(raw) < 5 or raw[0] != 0xFE or raw[1] != 0xEA:
+        return None, None
+    cmd_id = raw[4]
+    payload = bytes(raw[5:])
+    meta = {"cmd_id": cmd_id, "payload": payload, "hex": raw.hex(" ")}
+    if cmd_id == 0x67 and len(payload) >= 1:
+        return BLE_PHONE_OP_MAP.get(payload[0]), meta
+    if cmd_id == 0x66:
+        return "camera", meta
+    if cmd_id == 0x62 and len(payload) >= 1 and payload[0] == 0x00:
+        return "find_phone", meta
+    return None, meta
 
 # Windows Virtual-Key constants
 VK_MAP: dict[str, int] = {
@@ -227,6 +269,8 @@ DEFAULT_PROFILES: list[dict] = [
 # Global multi-tap & 2-button confirmation chords active across layers (unless overridden)
 DEFAULT_GLOBAL_ACTIONS: dict[str, dict | str] = {
     "play_pause*3": {"builtin": "cycle_layer"},
+    "find_phone": {"builtin": "cycle_layer"},
+    "camera": {"keys": ["win", "shift", "s"]},
     "vol_up>prev": {"builtin": "prev_layer"},
     "vol_up>play_pause": {"builtin": "set_layer", "layer": "auto"},
     "vol_down>play_pause": {"builtin": "lock_pc"},
@@ -1010,6 +1054,173 @@ def run_hook_loop(
     return 0
 
 
+def run_ble_loop(
+    address: str,
+    profiles: list[dict],
+    *,
+    layers: list[dict] | None = None,
+    global_actions: dict[str, dict | str] | None = None,
+    initial_layer: str = "auto",
+    tap_window_ms: int = DEFAULT_TAP_WINDOW_MS,
+    chord_window_ms: int = DEFAULT_CHORD_WINDOW_MS,
+    beep: bool = False,
+    learn: bool = False,
+) -> int:
+    """Connect directly to Watch 4S over BLE `0xFEEA` (`0xFEE1`/`0xFEE3`) — zero Media Audio (A2DP) needed!
+
+    Intercepts native Watch 4S Music (`0x67`), Camera (`0x66`), and Find-Phone (`0x62`) BLE packets
+    and feeds them into the exact same multi-tap, 2-button chord, and multi-layer `GestureStateMachine`.
+    """
+    try:
+        import bleak  # type: ignore
+    except ImportError:
+        print("[!] Direct BLE mode requires 'bleak'. Install it with: pip install bleak", file=sys.stderr)
+        return 2
+
+    state = {"enabled": True}
+    lock = threading.Lock()
+    timer_box: dict[str, threading.Timer | None] = {"timer": None}
+
+    machine = GestureStateMachine(
+        profiles=profiles,
+        layers=layers,
+        global_actions=global_actions,
+        initial_layer=initial_layer,
+        tap_window_ms=tap_window_ms,
+        chord_window_ms=chord_window_ms,
+    )
+
+    def _cancel_timer_locked() -> None:
+        t = timer_box["timer"]
+        if t is not None:
+            t.cancel()
+            timer_box["timer"] = None
+
+    def _dispatch_events(events: list[dict]) -> None:
+        for ev in events:
+            act = ev["action"]
+            if act == "pass_through":
+                # In BLE mode, synthesize native OS media/volume keys for pass-through buttons
+                for fk in ev.get("fallback_keys", []):
+                    if fk in VK_MAP:
+                        send_key_combo([fk])
+                        print(f"[BLE->OS] {fk:18s} -> pass_through (native media key)")
+                continue
+            is_layer_op = isinstance(act, dict) and act.get("builtin") in ("cycle_layer", "prev_layer", "set_layer")
+            if is_layer_op:
+                with lock:
+                    _cancel_timer_locked()
+                    desc = execute_action(act, machine=machine, state=state, beep=beep)
+            else:
+                desc = execute_action(act, machine=machine, state=state, beep=beep)
+            src = ev.get("source") or ev.get("layer_name") or "Macro"
+            exe = (ev.get("win") or {}).get("exe") or ""
+            print(f"[BLE-MACRO] {ev['trigger']:18s} -> {desc:24s} [{src}{': ' + exe if exe else ''}]")
+
+    def _on_timer_fire() -> None:
+        with lock:
+            timer_box["timer"] = None
+            evs = machine.flush(time.monotonic(), force=True)
+        if evs:
+            _dispatch_events(evs)
+
+    def _schedule_deadline_locked(deadline: float | None) -> None:
+        _cancel_timer_locked()
+        if deadline is None:
+            return
+        delay = max(0.005, deadline - time.monotonic())
+        t = threading.Timer(delay, _on_timer_fire)
+        t.daemon = True
+        timer_box["timer"] = t
+        t.start()
+
+    async def _resolve_address() -> str | None:
+        if address.strip().lower() != "auto":
+            return address.strip()
+        print("[*] Scanning BLE for HAYLOU Watch 4S (0xFEEA)...")
+        devices = await bleak.BleakScanner.discover(timeout=6.0, return_adv=True)
+        for addr, (dev, adv) in devices.items():
+            name = (dev.name or adv.local_name or "").lower()
+            uuids = [u.lower() for u in (adv.service_uuids or [])]
+            if "haylou" in name or "ls26" in name or UUID_FEEA_SERVICE in uuids:
+                print(f"[+] Found Watch 4S: {addr} ({dev.name or adv.local_name})")
+                return addr
+        return None
+
+    async def _ble_main() -> int:
+        mode_str = "BLE LEARN MODE (tap Music/Vol/Camera/Find-Phone on watch; Ctrl+C to quit)" if learn else "BLE ACTIVE (no Media Audio needed; Ctrl+C quits)"
+        print(f"[+] Watch 4S Wrist Macro Controller — {mode_str}")
+        if not learn:
+            layer_names = " -> ".join(f"[{l['name']}]" if l["id"] == machine.active_layer_id else l["name"] for l in machine.layers)
+            print(f"    Layers ({tap_window_ms}ms tap / {chord_window_ms}ms chord): {layer_names}")
+            print("    Global Chords : play_pause*3 / find_phone = Cycle Layer | camera = Snip | vol_up>prev = Prev Layer")
+            print("                    vol_up>play_pause = Auto | vol_down>play_pause = Lock PC | vol_down>prev = Display Off")
+
+        while True:
+            target = await _resolve_address()
+            if not target:
+                print("[!] Watch 4S not found in BLE scan. Retrying in 4s (make sure phone BT is disconnected)...")
+                await asyncio.sleep(4.0)
+                continue
+
+            disconnected = asyncio.Event()
+            loop = asyncio.get_running_loop()
+
+            def _on_disc(_client) -> None:
+                loop.call_soon_threadsafe(disconnected.set)
+
+            def _on_notify(_sender, data: bytearray) -> None:
+                raw = bytes(data)
+                btn, meta = decode_ble_watch_button(raw)
+                if learn:
+                    win = get_active_window_info()
+                    cmd_s = f"cmd=0x{meta['cmd_id']:02X}" if meta else "non-FEEA"
+                    print(f"[BLE-LEARN] {cmd_s:8s} btn={str(btn or '-'):11s} raw={raw.hex(' ')} | exe={win['exe']!r}")
+                    return
+                if not btn or not state["enabled"]:
+                    return
+                win = get_active_window_info()
+                with lock:
+                    evs, deadline = machine.feed(btn, win, time.monotonic())
+                    _schedule_deadline_locked(deadline)
+                if evs:
+                    threading.Thread(target=_dispatch_events, args=(evs,), daemon=True).start()
+
+            try:
+                print(f"[*] Connecting BLE to {target}...")
+                async with bleak.BleakClient(target, timeout=15.0, disconnected_callback=_on_disc) as client:
+                    batt_str = ""
+                    try:
+                        b = await client.read_gatt_char(UUID_BATTERY_LEVEL)
+                        if b:
+                            batt_str = f" (Battery: {b[0]}%)"
+                    except Exception:
+                        pass
+                    print(f"[+] BLE Connected to {target}{batt_str}")
+                    for rx_uuid in (UUID_FEEA_RX_NOTIFY, UUID_FEEA_RX_BULK):
+                        try:
+                            await client.start_notify(rx_uuid, _on_notify)
+                        except Exception as exc:
+                            print(f"    [warn] Could not subscribe to {rx_uuid}: {exc}")
+                    print("[+] Listening for Watch 4S Music / Volume / Camera / Find-Phone buttons...")
+                    await disconnected.wait()
+                    print("[!] Watch 4S BLE disconnected; reconnecting in 3s...")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"[!] BLE connection error: {exc}; retrying in 3s...")
+            await asyncio.sleep(3.0)
+
+    try:
+        return asyncio.run(_ble_main())
+    except KeyboardInterrupt:
+        print("\n[*] Stopped Watch 4S BLE Wrist Macro Controller.")
+        return 0
+    finally:
+        with lock:
+            _cancel_timer_locked()
+
+
 def load_config(config_path: str) -> dict:
     """Load full macro config (profiles, layers, global_actions, settings), supporting legacy formats."""
     base = {
@@ -1055,6 +1266,7 @@ def main() -> int:
     ap.add_argument("--config", default="", help="Optional JSON profile/layer config path")
     ap.add_argument("--init-config", default="", help="Write full default JSON profiles, layers & chords to path and exit")
     ap.add_argument("--layer", default="", help="Starting layer id (auto, presentation, meeting, system, media)")
+    ap.add_argument("--ble", default="", help="Use direct Watch 4S BLE 0xFEEA mode (pass MAC like 03:E2:DE:F0:49:CA or 'auto'; zero Media Audio needed)")
     ap.add_argument("--tap-ms", type=int, default=0, help=f"Multi-tap window in ms (default {DEFAULT_TAP_WINDOW_MS})")
     ap.add_argument("--chord-ms", type=int, default=0, help=f"2-button sequence/chord window in ms (default {DEFAULT_CHORD_WINDOW_MS})")
     ap.add_argument("--beep", action="store_true", help="Play a subtle confirmation chime on layer switches / pause")
@@ -1074,6 +1286,22 @@ def main() -> int:
     tap_ms = args.tap_ms or int(settings.get("tap_window_ms", DEFAULT_TAP_WINDOW_MS))
     chord_ms = args.chord_ms or int(settings.get("chord_window_ms", DEFAULT_CHORD_WINDOW_MS))
     beep = bool(args.beep or settings.get("beep_on_layer_change", False))
+
+    if args.ble:
+        if args.learn:
+            return run_ble_loop(args.ble, cfg["profiles"], layers=cfg["layers"], global_actions=cfg["global_actions"], learn=True)
+        if args.run:
+            return run_ble_loop(
+                args.ble,
+                cfg["profiles"],
+                layers=cfg["layers"],
+                global_actions=cfg["global_actions"],
+                initial_layer=initial_layer,
+                tap_window_ms=tap_ms,
+                chord_window_ms=chord_ms,
+                beep=beep,
+                learn=False,
+            )
 
     if args.learn:
         return run_hook_loop(cfg["profiles"], layers=cfg["layers"], global_actions=cfg["global_actions"], learn=True)
