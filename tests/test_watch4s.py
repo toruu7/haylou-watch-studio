@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import struct
 import sys
@@ -742,6 +743,154 @@ class TestWristMacroController(unittest.TestCase):
         prof_pass, action_pass = wrist_macro_controller.resolve_action({"exe": "spotify.exe", "title": "Spotify"}, "next")
         self.assertIsNone(prof_pass)
         self.assertEqual(action_pass, "pass_through")
+
+    def test_trigger_normalization_and_extended_vks(self):
+        self.assertEqual(wrist_macro_controller.normalize_trigger("double_next"), "next*2")
+        self.assertEqual(wrist_macro_controller.normalize_trigger("TRIPLE_PLAY_PAUSE"), "play_pause*3")
+        self.assertEqual(wrist_macro_controller.normalize_trigger("vol_down + play_pause"), "vol_down>play_pause")
+        self.assertEqual(wrist_macro_controller.normalize_trigger("next*1"), "next")
+        self.assertEqual(wrist_macro_controller.parse_vk("win"), 0x5B)
+        self.assertEqual(wrist_macro_controller.parse_vk("."), 0xBE)
+        self.assertEqual(wrist_macro_controller.parse_vk(","), 0xBC)
+
+        disc = wrist_macro_controller.match_profile({"exe": "discord.exe", "title": "General - Discord"})
+        self.assertIsNotNone(disc)
+        self.assertEqual(disc["name"], "Discord")
+        meet = wrist_macro_controller.match_profile({"exe": "chrome.exe", "title": "Meet - abc-defg-hij - Google Chrome"})
+        self.assertIsNone(meet)  # Does not false-match generic titles without 'Google Meet'/'meet.google'
+        meet_ok = wrist_macro_controller.match_profile({"exe": "chrome.exe", "title": "Google Meet - Weekly Sync"})
+        self.assertIsNotNone(meet_ok)
+        self.assertEqual(meet_ok["name"], "Browser Meetings (Meet / Teams)")
+
+    def test_multitap_disambiguation_and_early_fire(self):
+        sm = wrist_macro_controller.GestureStateMachine(tap_window_ms=350, chord_window_ms=500, debounce_ms=50)
+        ppt = {"exe": "powerpnt.exe", "title": "Deck.pptx"}
+
+        # Single tap `next`: waits for potential `next*2`, then flushes as single `right`
+        evs, dl = sm.feed("next", ppt, now=1.00)
+        self.assertEqual(evs, [])
+        self.assertIsNotNone(dl)
+        self.assertEqual(sm.flush(now=1.20), [])
+        flushed = sm.flush(now=1.40)
+        self.assertEqual(len(flushed), 1)
+        self.assertEqual(flushed[0]["trigger"], "next")
+        self.assertEqual(flushed[0]["action"], {"keys": ["right"]})
+
+        # Double tap `next*2`: no `next*3` exists -> early-fires immediately on 2nd tap (deadline=None)
+        evs1, dl1 = sm.feed("next", ppt, now=2.00)
+        self.assertEqual(evs1, [])
+        self.assertIsNotNone(dl1)
+        evs2, dl2 = sm.feed("next", ppt, now=2.18)
+        self.assertIsNone(dl2)
+        self.assertEqual(len(evs2), 1)
+        self.assertEqual(evs2[0]["trigger"], "next*2")
+        self.assertEqual(evs2[0]["action"], {"keys": ["end"]})
+
+        # Triple tap `play_pause*3`: waits after 1st & 2nd, early-fires cycle_layer on 3rd tap
+        e1, d1 = sm.feed("play_pause", ppt, now=3.00)
+        self.assertEqual(e1, [])
+        self.assertIsNotNone(d1)
+        e2, d2 = sm.feed("play_pause", ppt, now=3.15)
+        self.assertEqual(e2, [])
+        self.assertIsNotNone(d2)
+        e3, d3 = sm.feed("play_pause", ppt, now=3.30)
+        self.assertIsNone(d3)
+        self.assertEqual(len(e3), 1)
+        self.assertEqual(e3[0]["trigger"], "play_pause*3")
+        self.assertEqual(e3[0]["action"], {"builtin": "cycle_layer"})
+
+    def test_two_button_chords_and_mismatch_flush(self):
+        sm = wrist_macro_controller.GestureStateMachine(tap_window_ms=350, chord_window_ms=500, debounce_ms=50)
+        ppt = {"exe": "powerpnt.exe", "title": "Deck.pptx"}
+
+        # `vol_down` then `play_pause` within 500ms -> immediate `lock_pc` chord (never fires vol_down/f5)
+        e1, d1 = sm.feed("vol_down", ppt, now=10.00)
+        self.assertEqual(e1, [])
+        self.assertIsNotNone(d1)
+        e2, d2 = sm.feed("play_pause", ppt, now=10.22)
+        self.assertIsNone(d2)
+        self.assertEqual(len(e2), 1)
+        self.assertEqual(e2[0]["trigger"], "vol_down>play_pause")
+        self.assertEqual(e2[0]["action"], {"builtin": "lock_pc"})
+
+        # Unbound combo `next` then `prev` -> flushes `next` immediately and buffers `prev`, losing zero taps
+        e3, _ = sm.feed("next", ppt, now=12.00)
+        self.assertEqual(e3, [])
+        e4, d4 = sm.feed("prev", ppt, now=12.15)
+        self.assertEqual(len(e4), 1)
+        self.assertEqual(e4[0]["trigger"], "next")
+        self.assertEqual(e4[0]["action"], {"keys": ["right"]})
+        self.assertIsNotNone(d4)
+        e5 = sm.flush(now=12.60)
+        self.assertEqual(len(e5), 1)
+        self.assertEqual(e5[0]["trigger"], "prev")
+        self.assertEqual(e5[0]["action"], {"keys": ["left"]})
+
+    def test_switchable_macro_layers_and_media_pass_through(self):
+        sm = wrist_macro_controller.GestureStateMachine(tap_window_ms=350, chord_window_ms=500, debounce_ms=50)
+        notepad = {"exe": "notepad.exe", "title": "Notes.txt"}
+
+        # Cycle through all 5 default layers and wrap back to auto
+        expected_ids = ["auto", "presentation", "meeting", "system", "media", "auto"]
+        self.assertEqual(sm.active_layer_id, expected_ids[0])
+        for exp in expected_ids[1:]:
+            wrist_macro_controller.execute_action({"builtin": "cycle_layer"}, machine=sm)
+            self.assertEqual(sm.active_layer_id, exp)
+
+        # Presentation layer forces slide controls even when Notepad is focused
+        sm.set_layer("presentation")
+        e1, _ = sm.feed("next", notepad, now=20.00)
+        self.assertEqual(e1, [])
+        flushed = sm.flush(now=20.50)
+        self.assertEqual(flushed[0]["action"], {"keys": ["right"]})
+
+        # System layer maps virtual desktops + double vol_up display_off
+        sm.set_layer("system")
+        sm.feed("next", notepad, now=22.00)
+        self.assertEqual(sm.flush(now=22.50)[0]["action"], {"keys": ["win", "ctrl", "right"]})
+        sm.feed("vol_up", notepad, now=24.00)
+        e_disp, d_disp = sm.feed("vol_up", notepad, now=24.18)
+        self.assertIsNone(d_disp)
+        self.assertEqual(e_disp[0]["action"], {"builtin": "display_off"})
+
+        # Media Pass-Through layer: `next`/`prev` pass straight through at 0ms lag (`should_intercept_key=False`),
+        # single `play_pause` carries fallback_keys for replay, while `play_pause*3` still cycles layer!
+        sm.set_layer("media")
+        self.assertFalse(sm.should_intercept_key("next", notepad))
+        self.assertFalse(sm.should_intercept_key("prev", notepad))
+        self.assertTrue(sm.should_intercept_key("play_pause", notepad))
+        sm.feed("play_pause", notepad, now=30.00)
+        single_pp = sm.flush(now=30.50)
+        self.assertEqual(single_pp[0]["action"], "pass_through")
+        self.assertEqual(single_pp[0]["fallback_keys"], ["play_pause"])
+
+        sm.feed("play_pause", notepad, now=32.00)
+        sm.feed("play_pause", notepad, now=32.15)
+        e_cyc, _ = sm.feed("play_pause", notepad, now=32.30)
+        self.assertEqual(e_cyc[0]["action"], {"builtin": "cycle_layer"})
+        wrist_macro_controller.execute_action(e_cyc[0]["action"], machine=sm)
+        self.assertEqual(sm.active_layer_id, "auto")
+
+    def test_load_config_full_and_legacy_formats(self):
+        with tempfile.TemporaryDirectory() as td:
+            full_p = os.path.join(td, "full.json")
+            full_cfg = wrist_macro_controller.load_config("")
+            full_cfg["settings"]["initial_layer"] = "system"
+            full_cfg["settings"]["tap_window_ms"] = 420
+            with open(full_p, "w", encoding="utf-8") as f:
+                json.dump(full_cfg, f)
+            loaded = wrist_macro_controller.load_config(full_p)
+            self.assertEqual(loaded["settings"]["initial_layer"], "system")
+            self.assertEqual(loaded["settings"]["tap_window_ms"], 420)
+            self.assertEqual(len(loaded["layers"]), len(wrist_macro_controller.DEFAULT_LAYERS))
+
+            legacy_p = os.path.join(td, "legacy.json")
+            with open(legacy_p, "w", encoding="utf-8") as f:
+                json.dump({"profiles": [{"name": "Custom", "exe": ["foo.exe"], "actions": {"next": {"keys": ["a"]}}}]}, f)
+            loaded_leg = wrist_macro_controller.load_config(legacy_p)
+            self.assertEqual(len(loaded_leg["profiles"]), 1)
+            self.assertEqual(loaded_leg["profiles"][0]["name"], "Custom")
+            self.assertEqual(len(loaded_leg["layers"]), len(wrist_macro_controller.DEFAULT_LAYERS))
 
 
 class TestJieliFirmwareToneTable(unittest.TestCase):
