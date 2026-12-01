@@ -807,6 +807,10 @@
             <button class="tpl-btn" onclick="applyTemplate('seiko_prospex_padi')">Seiko Prospex · PADI Diver <span class="tpl-swatch" style="background:linear-gradient(135deg,#1d2e3d 55%,#c4d67c 55%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('montrex_avanti_fungus')">Montrex Avanti · Fungus Patina <span class="tpl-swatch" style="background:linear-gradient(135deg,#e2dfc8 42%,#48a87e 42%,#48a87e 72%,#b8cc48 72%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('montrex_avanti_clean')">Montrex Avanti · Clean <span class="tpl-swatch" style="background:linear-gradient(135deg,#e2dfc8 60%,#3a3c3e 60%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('jlc_master_moon')">Jaeger-LeCoultre · Master Moon <span class="tpl-swatch" style="background:linear-gradient(135deg,#08193d 55%,#e8c264 55%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('breguet_classique')">Breguet · Classique 7137 <span class="tpl-swatch" style="background:linear-gradient(135deg,#dde2e9 55%,#1a56b8 55%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('longines_sector')">Longines · Heritage Sector <span class="tpl-swatch" style="background:linear-gradient(135deg,#cfd4da 52%,#1c56b8 52%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('tissot_prx')">Tissot · PRX Powermatic 80 <span class="tpl-swatch" style="background:linear-gradient(135deg,#0f5246 58%,#dce4ec 58%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('rpg_boss_battle')">16-Bit RPG Boss Battle <span class="tpl-swatch" style="background:linear-gradient(135deg,#34d366 33%,#38d8ff 33%,#38d8ff 66%,#a855f7 66%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('xray_caseback')">X-Ray Caseback Peeler <span class="tpl-swatch" style="background:linear-gradient(135deg,#2c3544 33%,#38bdf8 33%,#38bdf8 66%,#f97316 66%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('alien_force_holograms')">Alien Force · 5 Holograms <span class="tpl-swatch" style="background:linear-gradient(135deg,#39ff14 55%,#ff1818 55%)"></span></button>
@@ -3677,6 +3681,127 @@
             cap_image_path: "builtin://montrex_avanti/hand_cap.png",
             hour_length: 146, min_length: 198, sec_length: 243,
             hour_tail_pct: 15.8, min_tail_pct: 12.6, sec_tail_pct: 18.1, tail_pct: 15, cap_size: 24
+          },
+          digital_clock: { enabled: false }, bezel: { enabled: false }, weather: { enabled: false },
+          bluetooth: { enabled: false }, weekday: { enabled: false }, telemetry: { enabled: false },
+          tap_switch: { enabled: false }, gauges: []
+        });
+      } else if (t === "jlc_master_moon") {
+        const serifFont = pickFontByHint(["georgia", "palatino", "times", "montrex"]);
+        document.getElementById("presetName").value = "Jaeger-LeCoultre Master Ultra Thin Moon";
+        loadConfigIntoUI({
+          layer_order: ["background", "date", "hands"],
+          background: {
+            mode: "image",
+            image_path: "builtin://jlc_master_moon/dial.png",
+            brightness: 100, vignette: 0
+          },
+          date: {
+            enabled: true, format: "DD", show_year: false,
+            font_path: serifFont,
+            x: 233, y: 372, font_size: 16, spacing: 0,
+            color: "#e8f0fa", stroke_width: 0, stroke_color: "#060f26"
+          },
+          analog_hands: {
+            enabled: true, style: "custom", exact_pivot: true, show_seconds: true, center_cap: true,
+            hour_image_path: "builtin://jlc_master_moon/hand_hour.png",
+            min_image_path: "builtin://jlc_master_moon/hand_min.png",
+            sec_image_path: "builtin://jlc_master_moon/hand_sec.png",
+            cap_image_path: "builtin://jlc_master_moon/hand_cap.png",
+            hour_length: 148, min_length: 212, sec_length: 240,
+            hour_tail_pct: 15.8, min_tail_pct: 11.9, sec_tail_pct: 21.1, tail_pct: 15, cap_size: 22
+          },
+          digital_clock: { enabled: false }, bezel: { enabled: false }, weather: { enabled: false },
+          bluetooth: { enabled: false }, weekday: { enabled: false }, telemetry: { enabled: false },
+          tap_switch: { enabled: false }, gauges: []
+        });
+      } else if (t === "breguet_classique") {
+        const serifFont = pickFontByHint(["georgia", "palatino", "times", "montrex"]);
+        document.getElementById("presetName").value = "Breguet Classique 7137";
+        loadConfigIntoUI({
+          layer_order: ["background", "gauge:g_pr", "date", "hands"],
+          background: {
+            mode: "image",
+            image_path: "builtin://breguet_classique/dial.png",
+            brightness: 100, vignette: 0
+          },
+          gauges: [
+            {
+              id: "g_pr", enabled: true, kind: "progress", metric: "battery", style: "power_reserve_needle",
+              needle_style: "lancet", color: "#184fae", start_angle: 98, end_angle: 47, length: 97, tail: 0, x: 118, y: 113
+            }
+          ],
+          date: {
+            enabled: true, format: "DD", show_year: false,
+            font_path: serifFont,
+            x: 233, y: 365, font_size: 20, spacing: 0,
+            color: "#141820", stroke_width: 0, stroke_color: "#fafbfd"
+          },
+          analog_hands: {
+            enabled: true, style: "custom", exact_pivot: true, show_seconds: true, center_cap: true,
+            hour_image_path: "builtin://breguet_classique/hand_hour.png",
+            min_image_path: "builtin://breguet_classique/hand_min.png",
+            sec_image_path: "builtin://breguet_classique/hand_sec.png",
+            cap_image_path: "builtin://breguet_classique/hand_cap.png",
+            hour_length: 146, min_length: 208, sec_length: 236,
+            hour_tail_pct: 16.2, min_tail_pct: 12.3, sec_tail_pct: 19.8, tail_pct: 15, cap_size: 28
+          },
+          digital_clock: { enabled: false }, bezel: { enabled: false }, weather: { enabled: false },
+          bluetooth: { enabled: false }, weekday: { enabled: false }, telemetry: { enabled: false },
+          tap_switch: { enabled: false }
+        });
+      } else if (t === "longines_sector") {
+        document.getElementById("presetName").value = "Longines Heritage Classic Sector";
+        loadConfigIntoUI({
+          layer_order: ["background", "gauge:g_sub", "hands"],
+          background: {
+            mode: "image",
+            image_path: "builtin://longines_sector/dial.png",
+            brightness: 100, vignette: 0
+          },
+          gauges: [
+            {
+              id: "g_sub", enabled: true, kind: "progress", metric: "battery", style: "power_reserve_needle",
+              needle_style: "lancet", color: "#184fae", start_angle: -90, end_angle: 240, length: 48, tail: 11, x: 232, y: 328
+            }
+          ],
+          analog_hands: {
+            enabled: true, style: "custom", exact_pivot: true, show_seconds: true, center_cap: true,
+            hour_image_path: "builtin://longines_sector/hand_hour.png",
+            min_image_path: "builtin://longines_sector/hand_min.png",
+            sec_image_path: "builtin://longines_sector/hand_sec.png",
+            cap_image_path: "builtin://longines_sector/hand_cap.png",
+            hour_length: 144, min_length: 210, sec_length: 236,
+            hour_tail_pct: 15.8, min_tail_pct: 12.1, sec_tail_pct: 20.0, tail_pct: 15, cap_size: 22
+          },
+          digital_clock: { enabled: false }, bezel: { enabled: false }, weather: { enabled: false },
+          bluetooth: { enabled: false }, weekday: { enabled: false }, date: { enabled: false },
+          telemetry: { enabled: false }, tap_switch: { enabled: false }
+        });
+      } else if (t === "tissot_prx") {
+        const prxDateFont = pickFontByHint(["bahnschrift", "segoe", "arial", "montrex"]);
+        document.getElementById("presetName").value = "Tissot PRX Powermatic 80";
+        loadConfigIntoUI({
+          layer_order: ["background", "date", "hands"],
+          background: {
+            mode: "image",
+            image_path: "builtin://tissot_prx/dial.png",
+            brightness: 100, vignette: 0
+          },
+          date: {
+            enabled: true, format: "DD", show_year: false,
+            font_path: prxDateFont,
+            x: 378, y: 231, font_size: 20, spacing: 0,
+            color: "#14181c", stroke_width: 0, stroke_color: "#f8fafa"
+          },
+          analog_hands: {
+            enabled: true, style: "custom", exact_pivot: true, show_seconds: true, center_cap: true,
+            hour_image_path: "builtin://tissot_prx/hand_hour.png",
+            min_image_path: "builtin://tissot_prx/hand_min.png",
+            sec_image_path: "builtin://tissot_prx/hand_sec.png",
+            cap_image_path: "builtin://tissot_prx/hand_cap.png",
+            hour_length: 148, min_length: 212, sec_length: 240,
+            hour_tail_pct: 15.5, min_tail_pct: 12.1, sec_tail_pct: 21.3, tail_pct: 15, cap_size: 22
           },
           digital_clock: { enabled: false }, bezel: { enabled: false }, weather: { enabled: false },
           bluetooth: { enabled: false }, weekday: { enabled: false }, telemetry: { enabled: false },

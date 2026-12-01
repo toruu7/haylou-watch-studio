@@ -1288,6 +1288,115 @@ class TestHaylouRS5Support(unittest.TestCase):
             cfg_auto = studio_server.default_config_for("__nonexistent_rs5_test__", {"device": "rs5"})
             self.assertEqual(cfg_auto.get("device"), "rs5")
 
+    def test_builtin_swiss_horology_templates_compile_compact_on_both_devices(self):
+        import rs5_compiler as rs5
+        import watchface_compiler as wc
+
+        templates = [
+            (
+                "jlc_master_moon",
+                {
+                    "layer_order": ["background", "date", "hands"],
+                    "background": {"mode": "image", "image_path": "builtin://jlc_master_moon/dial.png", "brightness": 100},
+                    "date": {"enabled": True, "format": "DD", "x": 233, "y": 372, "font_size": 16, "color": "#e8f0fa"},
+                    "analog_hands": {
+                        "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
+                        "hour_image_path": "builtin://jlc_master_moon/hand_hour.png",
+                        "min_image_path": "builtin://jlc_master_moon/hand_min.png",
+                        "sec_image_path": "builtin://jlc_master_moon/hand_sec.png",
+                        "cap_image_path": "builtin://jlc_master_moon/hand_cap.png",
+                        "hour_length": 148, "min_length": 212, "sec_length": 240,
+                        "hour_tail_pct": 15.8, "min_tail_pct": 11.9, "sec_tail_pct": 21.1, "cap_size": 22,
+                    },
+                },
+                {"0x01", "0x02", "0x03", "0x0d"},
+            ),
+            (
+                "breguet_classique",
+                {
+                    "layer_order": ["background", "gauge:g_pr", "date", "hands"],
+                    "background": {"mode": "image", "image_path": "builtin://breguet_classique/dial.png", "brightness": 100},
+                    "gauges": [{
+                        "id": "g_pr", "enabled": True, "kind": "progress", "metric": "battery", "style": "power_reserve_needle",
+                        "needle_style": "lancet", "color": "#184fae", "start_angle": 98, "end_angle": 47, "length": 97, "tail": 0, "x": 118, "y": 113,
+                    }],
+                    "date": {"enabled": True, "format": "DD", "x": 233, "y": 365, "font_size": 20, "color": "#141820"},
+                    "analog_hands": {
+                        "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
+                        "hour_image_path": "builtin://breguet_classique/hand_hour.png",
+                        "min_image_path": "builtin://breguet_classique/hand_min.png",
+                        "sec_image_path": "builtin://breguet_classique/hand_sec.png",
+                        "cap_image_path": "builtin://breguet_classique/hand_cap.png",
+                        "hour_length": 146, "min_length": 208, "sec_length": 236,
+                        "hour_tail_pct": 16.2, "min_tail_pct": 12.3, "sec_tail_pct": 19.8, "cap_size": 28,
+                    },
+                },
+                {"0x01", "0x02", "0x03", "0x08", "0x0d"},
+            ),
+            (
+                "longines_sector",
+                {
+                    "layer_order": ["background", "gauge:g_sub", "hands"],
+                    "background": {"mode": "image", "image_path": "builtin://longines_sector/dial.png", "brightness": 100},
+                    "gauges": [{
+                        "id": "g_sub", "enabled": True, "kind": "progress", "metric": "battery", "style": "power_reserve_needle",
+                        "needle_style": "lancet", "color": "#184fae", "start_angle": -90, "end_angle": 240, "length": 48, "tail": 11, "x": 232, "y": 328,
+                    }],
+                    "analog_hands": {
+                        "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
+                        "hour_image_path": "builtin://longines_sector/hand_hour.png",
+                        "min_image_path": "builtin://longines_sector/hand_min.png",
+                        "sec_image_path": "builtin://longines_sector/hand_sec.png",
+                        "cap_image_path": "builtin://longines_sector/hand_cap.png",
+                        "hour_length": 144, "min_length": 210, "sec_length": 236,
+                        "hour_tail_pct": 15.8, "min_tail_pct": 12.1, "sec_tail_pct": 20.0, "cap_size": 22,
+                    },
+                },
+                {"0x01", "0x02", "0x03", "0x08"},
+            ),
+            (
+                "tissot_prx",
+                {
+                    "layer_order": ["background", "date", "hands"],
+                    "background": {"mode": "image", "image_path": "builtin://tissot_prx/dial.png", "brightness": 100},
+                    "date": {"enabled": True, "format": "DD", "x": 378, "y": 231, "font_size": 20, "color": "#14181c"},
+                    "analog_hands": {
+                        "enabled": True, "style": "custom", "exact_pivot": True, "show_seconds": True, "center_cap": True,
+                        "hour_image_path": "builtin://tissot_prx/hand_hour.png",
+                        "min_image_path": "builtin://tissot_prx/hand_min.png",
+                        "sec_image_path": "builtin://tissot_prx/hand_sec.png",
+                        "cap_image_path": "builtin://tissot_prx/hand_cap.png",
+                        "hour_length": 148, "min_length": 212, "sec_length": 240,
+                        "hour_tail_pct": 15.5, "min_tail_pct": 12.1, "sec_tail_pct": 21.3, "cap_size": 22,
+                    },
+                },
+                {"0x01", "0x02", "0x03", "0x0d"},
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            for name, raw_cfg, rs5_ops in templates:
+                resolved = studio_server.resolve_config_assets(raw_cfg, temp_dir=td)
+                # 1. Watch 4S compilation & compact size check (< 380 KB)
+                b4s = os.path.join(td, f"{name}_4s.bin")
+                wc.compile_config_to_bin(resolved, b4s)
+                i4s = wc.inspect_watchface_bin(b4s)
+                self.assertTrue(i4s["valid"], f"{name} 4S errors: {i4s['errors']}")
+                self.assertTrue(i4s["within_flash_budget"])
+                self.assertLess(i4s["size_bytes"], 380 * 1024, f"{name} 4S not compact: {i4s['size_bytes']}")
+                # 2. Haylou RS5 compilation & CRC32/size check (< 560 KB)
+                cfg_r = rs5.adapt_watch4s_config_to_rs5(resolved)
+                brs5 = os.path.join(td, f"{name}_rs5.bin")
+                wc.compile_config_to_bin(cfg_r, brs5)
+                irs5 = wc.inspect_watchface_bin(brs5)
+                self.assertTrue(irs5["valid"], f"{name} RS5 errors: {irs5['errors']}")
+                self.assertTrue(irs5["crc32_ok"])
+                self.assertTrue(irs5["within_flash_budget"])
+                self.assertLess(irs5["size_bytes"], 560 * 1024, f"{name} RS5 not compact: {irs5['size_bytes']}")
+                for op in rs5_ops:
+                    self.assertIn(op, irs5["opcodes"], f"{name} RS5 missing {op}")
+                self.assertEqual(wc.decode_bin_preview(brs5).size, (410, 502))
+
 
 if __name__ == "__main__":
     unittest.main()

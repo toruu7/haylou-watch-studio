@@ -1929,16 +1929,17 @@ def build_battery_widget(batt_cfg):
         return bx, by, frames
 
     if style == "power_reserve_needle":
-        # Horological center-pivoted 3D beveled mechanical power-reserve spear needle (0% -> 100% across start_angle..end_angle)
+        # Horological 3D beveled mechanical power-reserve needle (0% -> 100% across start_angle..end_angle)
         px_c = float(batt_cfg.get("x", CX))
         py_c = float(batt_cfg.get("y", CY))
         a_start = float(batt_cfg.get("start_angle", -79.0))
         a_end = float(batt_cfg.get("end_angle", 34.0))
-        n_len = max(48.0, min(195.0, float(batt_cfg.get("length", 142.0))))
+        n_len = max(26.0, min(195.0, float(batt_cfg.get("length", 142.0))))
         n_tail = max(0.0, min(48.0, float(batt_cfg.get("tail", 0.0))))
         # Compute tight bounding box covering all 11 sweep positions (keeps RLE size minimal)
-        xs = [px_c - 4.0, px_c + 4.0]
-        ys = [py_c - 4.0, py_c + 4.0]
+        pad_box = max(5.0, (5.5 if n_len < 64.0 else 4.0))
+        xs = [px_c - pad_box, px_c + pad_box]
+        ys = [py_c - pad_box, py_c + pad_box]
         for step in range(11):
             ang = math.radians(a_start + (a_end - a_start) * (step / 10.0))
             ca, sa = math.cos(ang), math.sin(ang)
@@ -1950,11 +1951,12 @@ def build_battery_widget(batt_cfg):
         by1 = min(H, int(math.ceil(max(ys) + 4.0)))
         bw, bh = max(24, bx1 - bx0), max(24, by1 - by0)
 
-        hi_rgb = (min(255, col_rgb[0] + 38), min(255, col_rgb[1] + 32), min(255, col_rgb[2] + 44))
-        sh_rgb = (max(0, int(col_rgb[0] * 0.62)), max(0, int(col_rgb[1] * 0.58)), max(0, int(col_rgb[2] * 0.45)))
+        hi_rgb = (min(255, col_rgb[0] + 46), min(255, col_rgb[1] + 42), min(255, col_rgb[2] + 54))
+        sh_rgb = (max(0, int(col_rgb[0] * 0.56)), max(0, int(col_rgb[1] * 0.54)), max(0, int(col_rgb[2] * 0.48)))
         S = 3
         lcx = (px_c - bx0) * S
         lcy = (py_c - by0) * S
+        is_subdial = n_len < 64.0 or str(batt_cfg.get("needle_style", "")).lower() == "lancet"
         for step in range(11):
             ang = math.radians(a_start + (a_end - a_start) * (step / 10.0))
             ux, uy = math.cos(ang), math.sin(ang)
@@ -1966,30 +1968,52 @@ def build_battery_widget(batt_cfg):
             fg_im = Image.new("RGBA", (bw * S, bh * S), (0, 0, 0, 0))
             df = ImageDraw.Draw(fg_im)
 
-            # Seiko 4R57 spearhead power-reserve silhouette: crisp contact edge + split 3D beveled gold
-            r_tip = n_len
-            r_sp_wid = n_len - 13.0
-            r_sp_base = n_len - 23.0
-            r_tail = -n_tail
-            sh_poly = [
-                _pt(r_tip, 0.0, 1.3, 1.5), _pt(r_sp_wid, -4.4, 1.3, 1.5), _pt(r_sp_base, -1.5, 1.3, 1.5),
-                _pt(r_tail, -1.5, 1.3, 1.5), _pt(r_tail, 1.5, 1.3, 1.5),
-                _pt(r_sp_base, 1.5, 1.3, 1.5), _pt(r_sp_wid, 4.4, 1.3, 1.5),
-            ]
-            df.polygon(sh_poly, fill=(0, 12, 7, 160))
-
-            poly_left = [_pt(r_tip, 0.0), _pt(r_sp_wid, -4.4), _pt(r_sp_base, -1.5), _pt(r_tail, -1.5), _pt(r_tail, 0.0)]
-            poly_right = [_pt(r_tip, 0.0), _pt(r_tail, 0.0), _pt(r_tail, 1.5), _pt(r_sp_base, 1.5), _pt(r_sp_wid, 4.4)]
-            df.polygon(poly_left, fill=(*hi_rgb, 255))
-            df.polygon(poly_right, fill=(*sh_rgb, 255))
-            if n_tail > 0:
-                hr = 4.8 * S
+            if is_subdial:
+                # Refined Breguet/Longines slender sub-dial lancet needle with crisp blued/metallic hub
+                r_tip = n_len
+                r_belly = n_len * 0.24
+                r_tail = -n_tail
+                w_belly = 2.4
+                w_tail = 1.6
+                sh_poly = [
+                    _pt(r_tip, 0.0, 1.0, 1.2), _pt(r_belly, -w_belly, 1.0, 1.2),
+                    _pt(r_tail, -w_tail, 1.0, 1.2), _pt(r_tail, w_tail, 1.0, 1.2),
+                    _pt(r_belly, w_belly, 1.0, 1.2),
+                ]
+                df.polygon(sh_poly, fill=(0, 8, 16, 130))
+                poly_left = [_pt(r_tip, 0.0), _pt(r_belly, -w_belly), _pt(r_tail, -w_tail), _pt(r_tail, 0.0)]
+                poly_right = [_pt(r_tip, 0.0), _pt(r_tail, 0.0), _pt(r_tail, w_tail), _pt(r_belly, w_belly)]
+                df.polygon(poly_left, fill=(*hi_rgb, 255))
+                df.polygon(poly_right, fill=(*sh_rgb, 255))
+                hr = 3.6 * S
                 df.ellipse((lcx - hr, lcy - hr, lcx + hr, lcy + hr), fill=(*col_rgb, 255), outline=(*sh_rgb, 255), width=max(1, S))
+                ir = 1.4 * S
+                df.ellipse((lcx - ir, lcy - ir, lcx + ir, lcy + ir), fill=(*hi_rgb, 255))
+            else:
+                # Seiko 4R57 spearhead power-reserve silhouette: crisp contact edge + split 3D beveled gold
+                r_tip = n_len
+                r_sp_wid = n_len - 13.0
+                r_sp_base = n_len - 23.0
+                r_tail = -n_tail
+                sh_poly = [
+                    _pt(r_tip, 0.0, 1.3, 1.5), _pt(r_sp_wid, -4.4, 1.3, 1.5), _pt(r_sp_base, -1.5, 1.3, 1.5),
+                    _pt(r_tail, -1.5, 1.3, 1.5), _pt(r_tail, 1.5, 1.3, 1.5),
+                    _pt(r_sp_base, 1.5, 1.3, 1.5), _pt(r_sp_wid, 4.4, 1.3, 1.5),
+                ]
+                df.polygon(sh_poly, fill=(0, 12, 7, 160))
+
+                poly_left = [_pt(r_tip, 0.0), _pt(r_sp_wid, -4.4), _pt(r_sp_base, -1.5), _pt(r_tail, -1.5), _pt(r_tail, 0.0)]
+                poly_right = [_pt(r_tip, 0.0), _pt(r_tail, 0.0), _pt(r_tail, 1.5), _pt(r_sp_base, 1.5), _pt(r_sp_wid, 4.4)]
+                df.polygon(poly_left, fill=(*hi_rgb, 255))
+                df.polygon(poly_right, fill=(*sh_rgb, 255))
+                if n_tail > 0:
+                    hr = 4.8 * S
+                    df.ellipse((lcx - hr, lcy - hr, lcx + hr, lcy + hr), fill=(*col_rgb, 255), outline=(*sh_rgb, 255), width=max(1, S))
             fr = fg_im.resize((bw, bh), Image.Resampling.LANCZOS)
-            # Crisp metallic edge alpha & clean 6-tone gold+shadow palette for ultra-compact RLE
+            # Crisp metallic edge alpha & clean palette for ultra-compact RLE
             rr, gg, bb, aa = fr.split()
             aa = aa.point([0 if v < 120 else 255 for v in range(256)])
-            qrgb = Image.merge("RGB", (rr, gg, bb)).quantize(colors=4, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert("RGB")
+            qrgb = Image.merge("RGB", (rr, gg, bb)).quantize(colors=5 if is_subdial else 4, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).convert("RGB")
             frames.append(Image.merge("RGBA", (*qrgb.split(), aa)))
         return bx0, by0, frames
 
