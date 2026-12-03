@@ -1,4 +1,3 @@
-import com.yingsheng.hayloufun.hr.BleHrProtocol;
 import com.yingsheng.hayloufun.hr.FitHrInjector;
 import com.yingsheng.hayloufun.hr.HrAligner;
 import com.yingsheng.hayloufun.hr.IntervalsProtocol;
@@ -336,36 +335,7 @@ public final class FitHrInjectorTest {
         check(parsedXossTs > 1_700_000_000_000L && XossProtocol.parseWorkoutTimestampMs("workouts.json") == 0L,
                 "XOSS yyyyMMddHHmmss.fit filename timestamp parsing");
 
-        // Test 9: Live BLE HR Bridge protocol (0x180D / 0x2A37 & Watch 4S FE EA cmd 0x68)
-        byte[] enc142 = BleHrProtocol.encodeHeartRateMeasurement(142, true);
-        check(enc142.length == 2 && enc142[0] == 0x06 && (enc142[1] & 0xFF) == 142,
-                "0x2A37 8-bit BPM encoding with sensor contact detected");
-        check(BleHrProtocol.parseHeartRateMeasurement(enc142) == 142,
-                "0x2A37 8-bit BPM round-trip decode");
-        byte[] encNoContact = BleHrProtocol.encodeHeartRateMeasurement(0, false);
-        check(encNoContact.length == 2 && encNoContact[0] == 0x04 && encNoContact[1] == 0x00,
-                "0x2A37 no-contact sentinel encoding");
-        check(BleHrProtocol.parseHeartRateMeasurement(encNoContact) == -1,
-                "0x2A37 zero/no-contact rejected");
-        byte[] hr16 = new byte[]{0x01, (byte) 0xA8, 0x00}; // 168 bpm as 16-bit LE
-        check(BleHrProtocol.parseHeartRateMeasurement(hr16) == 168,
-                "0x2A37 16-bit BPM decode");
-        byte[] startDyn = BleHrProtocol.buildMoYoungDynamicHrCommand(true, false);
-        byte[] stopDyn = BleHrProtocol.buildMoYoungDynamicHrCommand(false, false);
-        check(Arrays.equals(startDyn, new byte[]{(byte) 0xFE, (byte) 0xEA, 0x20, 0x06, 0x68, 0x00}),
-                "Watch 4S cmd 0x68 start dynamic HR exact bytes");
-        check(Arrays.equals(stopDyn, new byte[]{(byte) 0xFE, (byte) 0xEA, 0x20, 0x06, 0x68, (byte) 0xFF}),
-                "Watch 4S cmd 0x68 stop dynamic HR exact bytes");
-        byte[] myLivePkt = new byte[]{(byte) 0xFE, (byte) 0xEA, 0x20, 0x07, 0x68, (byte) 151, 0x00};
-        byte[] myAckPkt = new byte[]{(byte) 0xFE, (byte) 0xEA, 0x20, 0x07, 0x68, 0x00, 0x01};
-        check(BleHrProtocol.parseMoYoungLiveHrPacket(myLivePkt) == 151,
-                "Watch 4S FE EA cmd 0x68 live BPM decode");
-        check(BleHrProtocol.parseMoYoungLiveHrPacket(myAckPkt) == -1,
-                "Watch 4S FE EA 2-byte status ack ignored");
-        check(BleHrProtocol.looksLikeWatch4S("HAYLOU Watch 4S") && !BleHrProtocol.looksLikeWatch4S("XOSS G-525894"),
-                "Watch 4S device name matcher");
-
-        // Test 10: Intervals.icu free API protocol (Basic auth, multipart FIT, deduplication, profile parsing)
+        // Test 9: Intervals.icu free API protocol (Basic auth, multipart FIT, deduplication, profile parsing)
         String authHdr = IntervalsProtocol.buildBasicAuthHeader("my_secret");
         check("Basic QVBJX0tFWTpteV9zZWNyZXQ=".equals(authHdr),
                 "Intervals.icu HTTP Basic API_KEY:<key> encoding");
@@ -406,7 +376,7 @@ public final class FitHrInjectorTest {
         check(richMerge.analytics.trimp > 1.0 && !"No HR".equals(richMerge.analytics.loadLabel()),
                 "Banister TRIMP training load computed (" + richMerge.analytics.trimp + ")");
 
-        System.out.println("ALL " + passed + " FIT + HR ALIGNER + BLE BRIDGE + INTERVALS.ICU + XOSS PROTOCOL TESTS PASSED!");
+        System.out.println("ALL " + passed + " FIT + HR ALIGNER + INTERVALS.ICU + XOSS PROTOCOL TESTS PASSED!");
     }
 
     private static byte[] buildYmodemPacket(byte header, int seq, byte[] payload) {

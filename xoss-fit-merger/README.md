@@ -9,10 +9,9 @@ Zero-cost (**\$0**, no Strava subscription required), phone-only Android compani
    - Leaves **watch-only Outdoor cycle (`type == 2`)**, **walks**, **runs**, and all other workouts with `isUpdate = false` so they keep auto-syncing to Strava untouched.
    - Broadcasts raw workout heart rate (`startTime`, `endTime`, `duration`, `type`, `hearrateInterval`, `heartrate[]`) for all cycling rides (`mainType == 2`) directly to `com.yingsheng.hayloufun.hr` on watch sync and Haylou Fun Home refresh (last 30 days) — avoiding stock `HealthConnectManager`'s integer-division timestamp drift bug.
 
-2. **XOSS FIT Merger v3.0 APK (`com.yingsheng.hayloufun.hr`, ~208 KB, zero external dependencies):**
-   - **Live Heart Rate on XOSS G+ Gen2 Screen (BLE Bridge, `0x180D`):** Connects as a secondary BLE GATT client to Haylou Watch 4S (`0x180D`/`0x2A37` + `0xFEEA` `cmd 0x68` auto-wake) multiplexed over Android's existing ACL link (never disconnects Haylou Fun!), while simultaneously advertising a standard Bluetooth SIG Heart Rate Monitor GATT Server (`0x180D` / `0x2A37` + `0x2A38` + `0x180F` Battery + `0x180A` Device Info). Pair your phone once under **XOSS G+ Gen2 -> Sensors -> Heart Rate** to see **live wrist BPM directly on the handlebar screen** AND record HR natively inside the XOSS `.fit` file.
+2. **XOSS FIT Merger v3.0 APK (`com.yingsheng.hayloufun.hr`, ~185 KB, zero external dependencies):**
    - **Direct XOSS G+ Gen2 BLE Sync (no XOSS app needed):** Connects directly to the XOSS G+ Gen2 GATT service (`6e400001-b5a3-f393-e0a9-e50e24dcca9e`), checks `STATE_IDLE` (`0x04`) vs `STATE_MOTION` (`0xAC`) so active rides are never interrupted, reads `workouts.json` (with `filelist.txt` fallback), auto-baselines existing rides on first sync (zero old-ride duplicate spam), and downloads only new `.fit` rides over XOSS YMODEM (`6e400002`/`6e400003`/`6e400004`, Garmin FIT/Modbus LSB-first CRC-16) **non-destructively** (originals stay on your bike computer).
-   - **Automatic background merge & pass-through:** Supports hardware-offloaded passive BLE wakeups (`BluetoothLeScanner` `PendingIntent`) + automatic Watch 4S HR broadcast pairing. Rides that already carry `>= 70%` native live HR (from the Live HR Bridge) pass straight through; rides without HR auto-merge with Watch 4S HR when overlap is `>= 70%`.
+   - **Automatic background merge & pass-through:** Supports hardware-offloaded passive BLE wakeups (`BluetoothLeScanner` `PendingIntent`) + automatic Watch 4S HR broadcast pairing. Rides that already carry `>= 70%` native HR (e.g. from an ANT+ chest strap/armband) pass straight through; rides without HR auto-merge with Watch 4S HR when overlap is `>= 70%`.
    - **Zero-Tap Free Cloud Analytics & Backup via Intervals.icu (\$0):** Optional free personal API key (`intervals.icu -> Settings -> Developer Settings -> API Key`, HTTP Basic `API_KEY:<key>`) automatically uploads every finished `.fit` in the background (`POST /api/v1/athlete/0/activities` with `external_id` deduplication) for Strava-Subscription-level **CTL/ATL/TSB Fitness & Fatigue**, **HR Zones**, **Aerobic Decoupling**, and permanent cloud `.fit` archiving — plus auto-syncs your Max HR & Resting HR into the local preview.
    - **Richer Pre-Upload Ride Preview:** Dual **Elevation + Heart Rate** overlay graph, color-coded **HR Zones (Z1–Z5)** distribution bar, **Banister TRIMP** training load estimate, and **Moving vs. Elapsed time** + average/max speed right inside the preview card.
    - **Built-in \$0 Free Strava Web Uploader (no Strava API subscription needed):** Loads `https://www.strava.com/upload/select` in a persistent-cookie `WebView` backed by a private read-only `MergedFitProvider` (`content://`). Tapping **`Choose Files`** automatically attaches the merged `.fit` file with **zero file picking**, preserving `XOSS G+ Gen2` as the Strava device name, full barometric altitude, and Watch 4S HR.
@@ -50,7 +49,6 @@ Zero-cost (**\$0**, no Strava subscription required), phone-only Android compani
 
 ## Architecture & Source Files
 
-- `src/com/yingsheng/hayloufun/hr/BleHrProtocol.java` & `WatchHrBridgeService.java` — Live Watch 4S (`0x180D`/`0x2A37` + `0xFEEA` `cmd 0x68`) -> Android `0x180D` BLE Heart Rate Monitor GATT Server & Advertiser foreground service for live BPM on XOSS G+ Gen2.
 - `src/com/yingsheng/hayloufun/hr/IntervalsProtocol.java` & `IntervalsClient.java` — Zero-dependency Intervals.icu personal API client (`Basic API_KEY:<key>`, multipart `.fit` upload, `external_id` deduplication, Max HR / Resting HR sync).
 - `src/com/yingsheng/hayloufun/hr/XossProtocol.java` — Pure-Java XOSS GATT UUIDs, `XLinkCommand` XOR framing, Garmin FIT/Modbus LSB-first CRC-16, chunked YMODEM (`SOH`/`STX`/`EOT`) reassembler, Block 0 header parser, `yyyyMMddHHmmss.fit` timestamp parser, and `workouts.json` / `filelist.txt` parsers.
 - `src/com/yingsheng/hayloufun/hr/XossBleClient.java` — Direct Android BLE GATT + YMODEM downloader with `STATE_MOTION` safety check (never interrupts active rides) and first-sync old-ride baselining.
@@ -60,15 +58,15 @@ Zero-cost (**\$0**, no Strava subscription required), phone-only Android compani
 - `src/com/yingsheng/hayloufun/hr/FitHrInjector.java` & `HrSparklineView.java` — Zero-dependency binary FIT parser/rewriter (exact header & file CRC-16 recalculation, lossless record/session/lap HR injection), elevation/speed/moving-time/Z1–Z5 HR zones/Banister TRIMP engine, and dual Elevation+HR + Zone strip chart view.
 - `src/com/yingsheng/hayloufun/hr/HrAligner.java` — Timestamp alignment, automatic whole-hour timezone-drift detection, interpolation/nearest matching, gap sentinel handling.
 - `src/com/yingsheng/hayloufun/hr/HrExportReceiver.java` & `HrSessionStore.java` — Watch 4S HR broadcast ingestion + automatic JSON backup/restore + auto-merge trigger.
-- `src/com/yingsheng/hayloufun/hr/MainActivity.java` — Live HR Bridge HUD, direct BLE pairing/sync UI, Dual Elevation+HR+Zones preview, offset fine-tuning, Intervals.icu setup, and Free Strava Uploader launch.
-- `test/FitHrInjectorTest.java` — Standalone 62-case JVM unit test suite covering binary FIT injection, CRC integrity, elevation/moving-time/Z1–Z5/TRIMP analytics, `0x2A37` + Watch 4S `0x68` BLE HR protocol, Intervals.icu auth/multipart/JSON framing, XOSS XOR framing, chunked YMODEM reassembly, Block 0 headers, and `workouts.json`/`filelist.txt` parsing.
+- `src/com/yingsheng/hayloufun/hr/MainActivity.java` — Direct BLE pairing/sync UI, Dual Elevation+HR+Zones preview, offset fine-tuning, Intervals.icu setup, and Free Strava Uploader launch.
+- `test/FitHrInjectorTest.java` — Standalone 52-case JVM unit test suite covering binary FIT injection, CRC integrity, elevation/moving-time/Z1–Z5/TRIMP analytics, Intervals.icu auth/multipart/JSON framing, XOSS XOR framing, chunked YMODEM reassembly, Block 0 headers, and `workouts.json`/`filelist.txt` parsing.
 
 ## Building & Testing Locally
 
 Requires JDK 11+ (`JAVA_HOME`) and Android SDK Build-Tools + Platform (`ANDROID_HOME`), with zero Gradle required:
 
 ```bash
-# Runs all 62 JVM unit tests, compiles resources & Java, dexes with d8,
+# Runs all 52 JVM unit tests, compiles resources & Java, dexes with d8,
 # 4KB-aligns & signs with pure-Python v2/v3 signer, and runs SDK apksigner verify:
 python xoss-fit-merger/build_apk.py
 ```

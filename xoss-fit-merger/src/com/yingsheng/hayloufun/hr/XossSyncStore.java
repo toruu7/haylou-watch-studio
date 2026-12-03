@@ -300,8 +300,8 @@ public final class XossSyncStore {
 
     /**
      * Scans any pending XOSS .fit files downloaded over BLE against Watch 4S HR sessions
-     * (or passes them straight through if they already contain >= 70% native live HR recorded
-     * via the S24 Live HR Bridge!). Saves to Downloads/XOSS_Merged/, auto-uploads in the
+     * (or passes them straight through if they already contain >= 70% native HR recorded
+     * by an ANT+ HR sensor). Saves to Downloads/XOSS_Merged/, auto-uploads in the
      * background to Intervals.icu (if configured), stages for Free Strava Web Upload, and
      * notifies the user (or auto-uploads via Strava API if a paid API token is configured).
      */
@@ -339,11 +339,11 @@ public final class XossSyncStore {
                 String outName;
                 double nativeHrPct = (summary.existingHrCount * 100.0) / summary.recordCount;
                 if (nativeHrPct >= AUTO_MERGE_MIN_COVERAGE && summary.existingHrCount > 0) {
-                    // Ride already carries live HR from the S24 BLE HR Bridge (or a chest strap)
+                    // Ride already carries native HR (e.g. from an ANT+ chest strap or armband)
                     finalFitBytes = fitBytes;
-                    outName = base + "_live_hr.fit";
+                    outName = base + "_hr.fit";
                     latestSummary = String.format(Locale.US,
-                            "%.2f km · Live HR %.0f%%",
+                            "%.2f km · Native HR %.0f%%",
                             summary.sessionDistanceM / 1000.0, nativeHrPct);
                 } else {
                     if (sessions.isEmpty()) continue;

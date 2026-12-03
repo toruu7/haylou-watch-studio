@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
-import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanResult;
@@ -58,7 +57,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -75,7 +73,7 @@ public final class MainActivity extends Activity {
     private static final String APP_PREFS = "xoss_merger_prefs";
     private static final String K_AUTO_UPLOAD = "auto_upload_on_share";
     private boolean pendingAutoUpload = false;
-    private int pendingPermAction = 0; // 1=pair xoss, 2=sync xoss, 3=passive scan, 4=start hr bridge, 5=pick watch
+    private int pendingPermAction = 0; // 1=pair xoss, 2=sync xoss, 3=passive scan
 
     private static final int C_BG = Color.parseColor("#0F1115");
     private static final int C_CARD = Color.parseColor("#171C26");
@@ -106,10 +104,6 @@ public final class MainActivity extends Activity {
     // UI views
     private TextView tvStravaBadge;
     private Button btnStravaSetup;
-    private TextView tvBridgeBpm;
-    private TextView tvBridgeStatus;
-    private Button btnToggleBridge;
-    private Switch swAutoPpg;
     private TextView tvXossDevice;
     private TextView tvXossStatus;
     private Button btnSyncXoss;
@@ -154,8 +148,6 @@ public final class MainActivity extends Activity {
                         loadFitFromFile(f);
                     }
                 }
-            } else if (WatchHrBridgeService.ACTION_BRIDGE_STATE.equals(act)) {
-                refreshBridgeCard();
             }
         }
     };
@@ -167,7 +159,6 @@ public final class MainActivity extends Activity {
         buildUi();
         reloadSessions(false);
         refreshStravaHeader();
-        refreshBridgeCard();
         refreshXossBleCard();
         refreshIntervalsCard();
         if (XossSyncStore.isPaired(this) && XossSyncStore.isAutoBleEnabled(this)
@@ -190,7 +181,6 @@ public final class MainActivity extends Activity {
         IntentFilter filter = new IntentFilter();
         filter.addAction(HrExportReceiver.ACTION_SESSIONS_UPDATED);
         filter.addAction(XossBleSyncService.ACTION_SYNC_STATE);
-        filter.addAction(WatchHrBridgeService.ACTION_BRIDGE_STATE);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(sessionUpdateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {
@@ -198,7 +188,6 @@ public final class MainActivity extends Activity {
         }
         reloadSessions(false);
         refreshStravaHeader();
-        refreshBridgeCard();
         refreshXossBleCard();
         refreshIntervalsCard();
     }
@@ -324,82 +313,6 @@ public final class MainActivity extends Activity {
         });
         header.addView(btnStravaSetup);
         root.addView(header);
-
-        // Card A: Live Heart Rate Bridge (Watch 4S -> S24 BLE 0x180D -> XOSS G+ Gen2 Screen)
-        LinearLayout cardBridge = makeCard("Live HR on XOSS Screen (BLE Bridge)");
-        LinearLayout bridgeHeader = new LinearLayout(this);
-        bridgeHeader.setOrientation(LinearLayout.HORIZONTAL);
-        bridgeHeader.setGravity(Gravity.CENTER_VERTICAL);
-
-        tvBridgeBpm = new TextView(this);
-        tvBridgeBpm.setText("-- bpm");
-        tvBridgeBpm.setTextColor(C_MUTED);
-        tvBridgeBpm.setTextSize(26f);
-        tvBridgeBpm.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams bpmlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bpmlp.rightMargin = dp(12);
-        tvBridgeBpm.setLayoutParams(bpmlp);
-        bridgeHeader.addView(tvBridgeBpm);
-
-        tvBridgeStatus = new TextView(this);
-        tvBridgeStatus.setText("Broadcast Watch 4S pulse as a standard BLE HR sensor (0x180D) for XOSS G+ Gen2.");
-        tvBridgeStatus.setTextColor(C_MUTED);
-        tvBridgeStatus.setTextSize(12.5f);
-        tvBridgeStatus.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        bridgeHeader.addView(tvBridgeStatus);
-        cardBridge.addView(bridgeHeader);
-
-        LinearLayout bridgeBtns = new LinearLayout(this);
-        bridgeBtns.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams bblp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bblp.topMargin = dp(10);
-        bridgeBtns.setLayoutParams(bblp);
-
-        btnToggleBridge = makeButton("Start Live HR Broadcast", Color.parseColor("#15803D"), Color.WHITE);
-        btnToggleBridge.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
-        btnToggleBridge.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                onToggleBridgeClicked();
-            }
-        });
-        bridgeBtns.addView(btnToggleBridge);
-
-        View brSp = new View(this);
-        brSp.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1));
-        bridgeBtns.addView(brSp);
-
-        Button btnPickWatch = makeButton("Select Watch", C_BTN_SEC, C_TEXT);
-        btnPickWatch.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
-        btnPickWatch.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!ensureBlePermissions(5)) return;
-                showWatchPickerDialog();
-            }
-        });
-        bridgeBtns.addView(btnPickWatch);
-        cardBridge.addView(bridgeBtns);
-
-        swAutoPpg = new Switch(this);
-        swAutoPpg.setText("Auto-wake Watch 4S PPG sensor if no workout is running");
-        swAutoPpg.setTextColor(C_TEXT);
-        swAutoPpg.setTextSize(12f);
-        swAutoPpg.setChecked(WatchHrBridgeService.isAutoTriggerPpgEnabled(this));
-        LinearLayout.LayoutParams pplp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pplp.topMargin = dp(8);
-        swAutoPpg.setLayoutParams(pplp);
-        swAutoPpg.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                WatchHrBridgeService.setAutoTriggerPpgEnabled(MainActivity.this, isChecked);
-            }
-        });
-        cardBridge.addView(swAutoPpg);
-        root.addView(cardBridge);
 
         // Card 0: XOSS G+ Gen2 Direct BLE Sync (Zero-XOSS-App)
         LinearLayout cardBle = makeCard("XOSS G+ Gen2 Direct BLE Sync");
@@ -1120,7 +1033,7 @@ public final class MainActivity extends Activity {
                         pct, s.existingHrCount, s.recordCount, s.nativeAvgBpm, s.nativeMaxBpm, s.nativeMinBpm));
                 tvMetrics.setTextColor(C_GREEN);
             } else {
-                tvMetrics.setText("XOSS elevation loaded — sync Watch 4S in Haylou Fun to merge HR (or use Live HR Bridge next ride).");
+                tvMetrics.setText("XOSS elevation loaded — sync Watch 4S in Haylou Fun to merge HR.");
                 tvMetrics.setTextColor(C_MUTED);
             }
             updateRideAnalyticsText(s, s.nativeAnalytics);
@@ -1432,9 +1345,6 @@ public final class MainActivity extends Activity {
             if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != PackageManager.PERMISSION_GRANTED) {
                 needed.add("android.permission.BLUETOOTH_CONNECT");
             }
-            if (checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE") != PackageManager.PERMISSION_GRANTED) {
-                needed.add("android.permission.BLUETOOTH_ADVERTISE");
-            }
         }
         if (Build.VERSION.SDK_INT >= 33) {
             if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -1455,18 +1365,6 @@ public final class MainActivity extends Activity {
         if (requestCode != REQ_BLE_PERMS) return;
         int act = pendingPermAction;
         pendingPermAction = 0;
-        if (act == 4) {
-            if (!WatchHrBridgeService.hasBridgePermissions(this)) {
-                showStatus("Nearby Devices (Connect & Advertise) permission is required for Live HR Broadcast.", C_AMBER);
-                return;
-            }
-            onToggleBridgeClicked();
-            return;
-        }
-        if (act == 5) {
-            showWatchPickerDialog();
-            return;
-        }
         if (!XossBleSyncService.hasBlePermissions(this)) {
             showStatus("Bluetooth (Nearby Devices) permission is required for direct XOSS BLE sync.", C_AMBER);
             return;
@@ -1474,119 +1372,6 @@ public final class MainActivity extends Activity {
         if (act == 1) showXossPairScannerDialog();
         else if (act == 2) startSyncXossFlow();
         else if (act == 3) XossBleSyncService.updatePassiveScanRegistration(this);
-    }
-
-    // ── Live HR Bridge (Watch 4S -> S24 0x180D -> XOSS G+ Gen2) ────────────────
-
-    private void refreshBridgeCard() {
-        if (tvBridgeBpm == null) return;
-        boolean running = WatchHrBridgeService.isRunning();
-        int bpm = WatchHrBridgeService.getLastBpm();
-        if (running) {
-            tvBridgeBpm.setText(bpm > 0 ? (bpm + " bpm") : "-- bpm");
-            tvBridgeBpm.setTextColor(bpm > 0 ? C_GREEN : C_AMBER);
-            tvBridgeStatus.setText(WatchHrBridgeService.getStatusText());
-            tvBridgeStatus.setTextColor(C_TEXT);
-            btnToggleBridge.setText("Stop Live HR Broadcast");
-            btnToggleBridge.setBackground(roundedBg(C_RED, 0, 10));
-        } else {
-            tvBridgeBpm.setText("-- bpm");
-            tvBridgeBpm.setTextColor(C_MUTED);
-            String wMac = WatchHrBridgeService.getWatchMac(this);
-            String watchLabel = wMac.isEmpty()
-                    ? "Auto-detects Watch 4S"
-                    : (WatchHrBridgeService.getWatchName(this) + " (" + wMac + ")");
-            tvBridgeStatus.setText("Off · " + watchLabel + "\nPair phone in XOSS -> Sensors -> HR to see live BPM while riding.");
-            tvBridgeStatus.setTextColor(C_MUTED);
-            btnToggleBridge.setText("Start Live HR Broadcast");
-            btnToggleBridge.setBackground(roundedBg(Color.parseColor("#15803D"), 0, 10));
-        }
-    }
-
-    private void onToggleBridgeClicked() {
-        if (WatchHrBridgeService.isRunning()) {
-            WatchHrBridgeService.stopBridge(this);
-            showStatus("Stopped Live HR Bridge.", C_MUTED);
-            mainHandler.postDelayed(this::refreshBridgeCard, 250L);
-            return;
-        }
-        if (!ensureBlePermissions(4)) return;
-        BluetoothDevice watch = WatchHrBridgeService.findDefaultWatchDevice(this);
-        if (watch == null) {
-            showWatchPickerDialog();
-            return;
-        }
-        boolean ok = WatchHrBridgeService.startBridge(this);
-        if (ok) {
-            showStatus("Live HR Bridge started — on XOSS G+ Gen2, scan Sensors -> Heart Rate to pair this phone.", C_GREEN);
-        } else {
-            showStatus("Could not start Live HR Bridge — verify Bluetooth is ON.", C_AMBER);
-        }
-        mainHandler.postDelayed(this::refreshBridgeCard, 300L);
-    }
-
-    private void showWatchPickerDialog() {
-        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-        BluetoothAdapter adapter = bm == null ? null : bm.getAdapter();
-        if (adapter == null || !adapter.isEnabled()) {
-            Toast.makeText(this, "Turn on Bluetooth first.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final LinkedHashMap<String, String> devices = new LinkedHashMap<>();
-        try {
-            for (BluetoothDevice d : bm.getConnectedDevices(BluetoothProfile.GATT)) {
-                if (d != null && d.getAddress() != null) {
-                    String n = d.getName();
-                    devices.put(d.getAddress(), (n == null || n.trim().isEmpty()) ? d.getAddress() : n.trim());
-                }
-            }
-            Set<BluetoothDevice> bonded = adapter.getBondedDevices();
-            if (bonded != null) {
-                for (BluetoothDevice d : bonded) {
-                    if (d != null && d.getAddress() != null && !devices.containsKey(d.getAddress())) {
-                        String n = d.getName();
-                        devices.put(d.getAddress(), (n == null || n.trim().isEmpty()) ? d.getAddress() : n.trim());
-                    }
-                }
-            }
-        } catch (SecurityException se) {
-            Toast.makeText(this, "Bluetooth connect permission required.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        if (devices.isEmpty()) {
-            Toast.makeText(this, "No paired Bluetooth watches found.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final List<String> macs = new ArrayList<>();
-        final List<String> labels = new ArrayList<>();
-        // Put Watch 4S / Haylou devices first
-        for (Map.Entry<String, String> e : devices.entrySet()) {
-            if (BleHrProtocol.looksLikeWatch4S(e.getValue())) {
-                macs.add(e.getKey());
-                labels.add("★ " + e.getValue() + " (" + e.getKey() + ") [Watch 4S]");
-            }
-        }
-        for (Map.Entry<String, String> e : devices.entrySet()) {
-            if (!BleHrProtocol.looksLikeWatch4S(e.getValue())) {
-                macs.add(e.getKey());
-                labels.add(e.getValue() + " (" + e.getKey() + ")");
-            }
-        }
-
-        new AlertDialog.Builder(this)
-                .setTitle("Select Heart Rate Source Watch")
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    if (which >= 0 && which < macs.size()) {
-                        String mac = macs.get(which);
-                        String nm = devices.get(mac);
-                        WatchHrBridgeService.saveWatchDevice(MainActivity.this, mac, nm);
-                        refreshBridgeCard();
-                        showStatus("Selected watch: " + nm + " (" + mac + ").", C_GREEN);
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     // ── Intervals.icu Free Auto-Sync & HR Zone Settings ────────────────────────
