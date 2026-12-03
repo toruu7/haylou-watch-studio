@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep OLED Obsidian Base -->
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="108"
+                android:endY="108"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF090D16" android:offset="0.0" />
+                <item android:color="#FF05060B" android:offset="0.55" />
+                <item android:color="#FF0C0809" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper-Left Alpine Cobalt Atmospheric Orb -->
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="24"
+                android:centerY="20"
+                android:gradientRadius="68"
+                android:type="radial">
+                <item android:color="#A81F66B8" android:offset="0.0" />
+                <item android:color="#4A174D8C" android:offset="0.48" />
+                <item android:color="#0009182C" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower-Right Sunset Coral Atmospheric Orb -->
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="84"
+                android:centerY="84"
+                android:gradientRadius="66"
+                android:type="radial">
+                <item android:color="#B8D44418" android:offset="0.0" />
+                <item android:color="#4D9E2812" android:offset="0.46" />
+                <item android:color="#001A0805" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle Center Heart-Rose Ambient Halo -->
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="58"
+                android:centerY="54"
+                android:gradientRadius="42"
+                android:type="radial">
+                <item android:color="#38FF4571" android:offset="0.0" />
+                <item android:color="#00FF4571" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

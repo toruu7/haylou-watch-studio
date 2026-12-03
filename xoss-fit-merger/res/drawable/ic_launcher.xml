@@ -1,19 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Legacy single-drawable fallback matching the adaptive Liquid Glass icon -->
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="108"
+                android:endY="108"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF0E1B30" android:offset="0.0" />
+                <item android:color="#FF05060B" android:offset="0.52" />
+                <item android:color="#FF240F0A" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M34,20 L74,20 C82,20 88,26 88,34 L88,74 C88,82 82,88 74,88 L34,88 C26,88 20,82 20,74 L20,34 C20,26 26,20 34,20 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="88"
+                android:startX="54"
+                android:startY="20"
+                android:type="linear">
+                <item android:color="#D6242B3D" android:offset="0.0" />
+                <item android:color="#CC0D1019" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#161B24"
-        android:pathData="M0,0h108v108h-108z" />
-    <path
-        android:fillColor="#FC4C02"
-        android:pathData="M54,84 C54,84 22,63 22,41 C22,30 30,22 40,22 C46,22 51,25 54,30 C57,25 62,22 68,22 C78,22 86,30 86,41 C86,63 54,84 54,84 Z" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4.5"
+        android:fillColor="#00000000"
+        android:pathData="M29,56 L40,56 L46,37 L54.5,68 L62,48 L67.5,56 L79,56"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M26,52 L40,52 L47,37 L55,64 L62,46 L68,52 L82,52" />
+        android:strokeWidth="4.6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="79"
+                android:endY="56"
+                android:startX="29"
+                android:startY="56"
+                android:type="linear">
+                <item android:color="#FFFF8442" android:offset="0.0" />
+                <item android:color="#FFFF5A1F" android:offset="0.45" />
+                <item android:color="#FFFF4571" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

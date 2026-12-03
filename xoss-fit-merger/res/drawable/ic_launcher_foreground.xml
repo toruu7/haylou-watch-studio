@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft Drop Shadow Behind Floating Liquid Glass Prism -->
+    <path
+        android:fillColor="#48000000"
+        android:pathData="M42,29 L66,29 C75,29 81,35 81,44 L81,68 C81,77 75,83 66,83 L42,83 C33,83 27,77 27,68 L27,44 C27,35 33,29 42,29 Z" />
+
+    <!-- Frosted Liquid Glass Squircle Prism (Centered in Adaptive 66dp Safe Zone) -->
+    <path android:pathData="M42,27 L66,27 C74.8,27 81,33.2 81,42 L81,66 C81,74.8 74.8,81 66,81 L42,81 C33.2,81 27,74.8 27,66 L27,42 C27,33.2 33.2,27 42,27 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="81"
+                android:startX="54"
+                android:startY="27"
+                android:type="linear">
+                <item android:color="#D6242B3D" android:offset="0.0" />
+                <item android:color="#BF141824" android:offset="0.55" />
+                <item android:color="#CC0D1019" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Curved Top Specular Glass Sheen -->
+    <path android:pathData="M42,28 L66,28 C74.2,28 80,33.8 80,42 L80,47 C71,50.5 62,52 54,52 C46,52 37,50.5 28,47 L28,42 C28,33.8 33.8,28 42,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="52"
+                android:startX="54"
+                android:startY="28"
+                android:type="linear">
+                <item android:color="#36FFFFFF" android:offset="0.0" />
+                <item android:color="#08FFFFFF" android:offset="0.65" />
+                <item android:color="#00FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Translucent Alpine Elevation Terrain Fill inside Glass Prism -->
+    <path android:pathData="M29,67 C35,64 39,58 45,59 C50,60 54,53 60,52 C66,51 71,59 79,57 L79,66 C79,73.7 73.7,79 66,79 L42,79 C34.3,79 29,73.7 29,66 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="79"
+                android:startX="54"
+                android:startY="52"
+                android:type="linear">
+                <item android:color="#4854C7FC" android:offset="0.0" />
+                <item android:color="#0A54C7FC" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Alpine Elevation Contour Ridge Line -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,66.5 C36.5,63.5 40,58.2 45.5,59 C50.5,59.8 54.5,53.2 60,52.2 C65.8,51.2 70.5,58.5 77,57.2"
+        android:strokeColor="#A854C7FC"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Soft Warm Glow Behind Heart-Rate Pulse Waveform -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33.5,55.5 L42.5,55.5 L47.2,40.5 L54.2,65.5 L60.2,48.5 L64.8,55.5 L74.5,55.5"
+        android:strokeColor="#48FF5A1F"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="7.2" />
+
+    <!-- Primary Sunset-Coral to Rose Telemetry Pulse Waveform -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33.5,55.5 L42.5,55.5 L47.2,40.5 L54.2,65.5 L60.2,48.5 L64.8,55.5 L74.5,55.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="74.5"
+                android:endY="55.5"
+                android:startX="33.5"
+                android:startY="55.5"
+                android:type="linear">
+                <item android:color="#FFFF8442" android:offset="0.0" />
+                <item android:color="#FFFF5A1F" android:offset="0.45" />
+                <item android:color="#FFFF4571" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp Luminous Specular Core Highlight Along Pulse -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,55.5 L42.5,55.5 L47.2,40.5 L54.2,65.5 L60.2,48.5 L64.8,55.5 L74,55.5"
+        android:strokeColor="#CCFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.25" />
+
+    <!-- Live Peak Telemetry Dot (Top Peak Specular Pin) -->
+    <path
+        android:fillColor="#48FFFFFF"
+        android:pathData="M47.2,36.2 a4.3,4.3 0 1,0 0,8.6 a4.3,4.3 0 1,0 0,-8.6 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M47.2,38.4 a2.1,2.1 0 1,0 0,4.2 a2.1,2.1 0 1,0 0,-4.2 z" />
+
+    <!-- Minimal Specular Sync Arcs Framing Upper-Right & Lower-Left Corners -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M62,34.5 A19.5,19.5 0 0,1 73.5,46"
+        android:strokeColor="#78FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M71.2,44.2 L73.6,46.2 L74.4,43.1"
+        android:strokeColor="#78FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.5" />
+
+    <!-- Directional Refractive Liquid Glass Rim -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M42,27.5 L66,27.5 C74.5,27.5 80.5,33.5 80.5,42 L80.5,66 C80.5,74.5 74.5,80.5 66,80.5 L42,80.5 C33.5,80.5 27.5,74.5 27.5,66 L27.5,42 C27.5,33.5 33.5,27.5 42,27.5 Z"
+        android:strokeWidth="1.35">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="74"
+                android:endY="81"
+                android:startX="32"
+                android:startY="27"
+                android:type="linear">
+                <item android:color="#8CFFFFFF" android:offset="0.0" />
+                <item android:color="#22FFFFFF" android:offset="0.48" />
+                <item android:color="#4AFFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
