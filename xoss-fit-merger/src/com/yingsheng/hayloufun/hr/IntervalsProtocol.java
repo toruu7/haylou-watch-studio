@@ -27,6 +27,25 @@ public final class IntervalsProtocol {
     private static final Pattern JSON_NUM_MAX_HR = Pattern.compile("\"max_hr\"\\s*:\\s*(\\d+)");
     private static final Pattern JSON_NUM_RESTING_HR = Pattern.compile("\"icu_resting_hr\"\\s*:\\s*(\\d+)");
     private static final Pattern JSON_NUM_RESTING_HR_ALT = Pattern.compile("\"resting_hr\"\\s*:\\s*(\\d+)");
+    private static final Pattern JSON_FLOAT_CTL = Pattern.compile("\"ctl\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)");
+    private static final Pattern JSON_FLOAT_ATL = Pattern.compile("\"atl\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)");
+    private static final Pattern JSON_FLOAT_RAMP = Pattern.compile("\"rampRate\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)");
+
+    public static final class WellnessMetrics {
+        public final double ctl;       // Fitness
+        public final double atl;       // Fatigue
+        public final double tsb;       // Form (ctl - atl)
+        public final double rampRate;
+        public final boolean valid;
+
+        public WellnessMetrics(double ctl, double atl, double rampRate, boolean valid) {
+            this.ctl = ctl;
+            this.atl = atl;
+            this.tsb = ctl - atl;
+            this.rampRate = rampRate;
+            this.valid = valid;
+        }
+    }
 
     public static final class AthleteProfile {
         public final String id;
@@ -141,6 +160,44 @@ public final class IntervalsProtocol {
     public static String parseActivityId(String json) {
         if (json == null || json.isEmpty()) return "";
         return firstGroup(JSON_STR_ID, json);
+    }
+
+    /**
+     * Builds the GET URL for Intervals.icu daily wellness (CTL/ATL/TSB Fitness/Fatigue/Form):
+     *   https://intervals.icu/api/v1/athlete/0/wellness/yyyy-MM-dd
+     */
+    public static String buildWellnessUrl(String isoDate) {
+        String clean = (isoDate == null || isoDate.trim().isEmpty()) ? "today" : isoDate.trim();
+        return BASE_URL + "/wellness/" + clean;
+    }
+
+    /**
+     * Parses CTL (Fitness), ATL (Fatigue), and TSB (Form = CTL - ATL) from Intervals.icu wellness JSON.
+     */
+    public static WellnessMetrics parseWellnessJson(String json) {
+        if (json == null || json.isEmpty()) {
+            return new WellnessMetrics(0.0, 0.0, 0.0, false);
+        }
+        double ctl = firstDouble(JSON_FLOAT_CTL, json, Double.NaN);
+        double atl = firstDouble(JSON_FLOAT_ATL, json, Double.NaN);
+        double ramp = firstDouble(JSON_FLOAT_RAMP, json, 0.0);
+        if (Double.isNaN(ctl) && Double.isNaN(atl)) {
+            return new WellnessMetrics(0.0, 0.0, 0.0, false);
+        }
+        return new WellnessMetrics(
+                Double.isNaN(ctl) ? 0.0 : ctl,
+                Double.isNaN(atl) ? 0.0 : atl,
+                ramp, true);
+    }
+
+    private static double firstDouble(Pattern p, String s, double fallback) {
+        Matcher m = p.matcher(s);
+        if (!m.find()) return fallback;
+        try {
+            return Double.parseDouble(m.group(1));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     private static String firstGroup(Pattern p, String s) {

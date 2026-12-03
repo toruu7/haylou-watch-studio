@@ -1,7 +1,6 @@
 package com.yingsheng.hayloufun.hr;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -33,18 +32,15 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.animation.DecelerateInterpolator;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -56,6 +52,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,9 +62,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Luma iOS / Apple Liquid Glass dark OLED companion app for XOSS G+ Gen2 + Watch 4S.
- * Organized into 3 focused, swipeable tabs (Sync · Ride · Cloud) with a 120Hz
- * velocity-seeded spring pager and a floating frosted capsule bottom tab bar.
+ * XOSS FIT Merger v3.3 — Apple Liquid Glass + Luma Obsidian 3-Tab Companion App:
+ *   - Parallax GPU-blurred AmbientBackdropView behind translucent frosted Liquid Glass cards
+ *   - 120Hz Choreographer spring-driven FluidTabPager (Sync · Ride · Cloud) + Liquid Glass capsule bar
+ *   - Frosted swipe-to-dismiss GlassBottomSheets replacing all stock AlertDialogs & Spinners
+ *   - Interactive chart scrubbing, offline HR/Speed GPS route map, PNG Share Cards,
+ *     Auto-Align HR offset, XOSS BLE battery & live transfer progress, Pull-to-Refresh,
+ *     Recent Rides archive, Weekly/Monthly totals + live Intervals.icu CTL/ATL/TSB,
+ *     Home Privacy Crop, and Smart Ride Titles.
  */
 public final class MainActivity extends Activity {
 
@@ -83,33 +85,14 @@ public final class MainActivity extends Activity {
 
     private static boolean passiveScanArmedOnce = false;
 
-    // Luma iOS / Apple Dark OLED palette (true #000000 canvas, monochrome white primary controls, restrained accents)
-    private static final int C_BG = Color.parseColor("#000000");
-    private static final int C_SURFACE = Color.parseColor("#141416");
-    private static final int C_SURFACE_DEEP = Color.parseColor("#0D0D0F");
-    private static final int C_FILL = Color.parseColor("#222226");
-    private static final int C_FILL_ACTIVE = Color.parseColor("#323238");
-    private static final int C_RIM = Color.parseColor("#1CFFFFFF");
-    private static final int C_SEP = Color.parseColor("#14FFFFFF");
-    private static final int C_TEXT = Color.parseColor("#FFFFFF");
-    private static final int C_SECONDARY = Color.parseColor("#AEAEB2");
-    private static final int C_TERTIARY = Color.parseColor("#8E8E93");
-    private static final int C_ACCENT = Color.parseColor("#FF5A1F"); // Reserved for Strava upload CTA & ready dot
-    private static final int C_BLUE = Color.parseColor("#0A84FF");
-    private static final int C_GREEN = Color.parseColor("#30D158");
-    private static final int C_ORANGE = Color.parseColor("#FF9F0A");
-    private static final int C_PINK = Color.parseColor("#FF375F");   // Heart rate data
-    private static final int C_CYAN = Color.parseColor("#64D2FF");   // Elevation data
-    private static final int C_RED = Color.parseColor("#FF453A");
-
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat fmtDateTime = new SimpleDateFormat("MMM d, HH:mm", Locale.getDefault());
     private final SimpleDateFormat fmtFileDate = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US);
-    private final DecelerateInterpolator appleEaseOut = new DecelerateInterpolator(2.2f);
+    private final DecelerateInterpolator easeOut = new DecelerateInterpolator(2.2f);
 
     private boolean pendingAutoUpload = false;
-    private int pendingPermAction = 0; // 1=pair xoss, 2=sync xoss, 3=arm opportunistic scan
+    private int pendingPermAction = 0;
     private boolean reducedMotion = false;
     private String lastSessionsSignature = "";
 
@@ -121,11 +104,17 @@ public final class MainActivity extends Activity {
     private long manualOffsetSec = 0L;
     private FitHrInjector.MergeResult currentMerge;
     private long lastUploadedActivityId = 0L;
+    private boolean userEditedTitle = false;
 
-    // Tab navigation chrome
+    // Root layers for Liquid Glass backdrop blur & modal sheets
+    private FrameLayout rootHost;
+    private FrameLayout mainContentLayer;
+    private AmbientBackdropView ambientBackdrop;
     private FluidTabPager tabPager;
     private AppleFloatingTabBar floatingTabBar;
+    private PullRefreshScrollView syncScrollView;
     private final LinearLayout[] tabRoots = new LinearLayout[3];
+    private GlassBottomSheet activeSheet;
 
     // Tab 0: Sync views
     private TextView tvSyncSubtitle;
@@ -133,13 +122,24 @@ public final class MainActivity extends Activity {
     private TextView tvHeroReadySub;
     private View dotXossStatus;
     private TextView tvXossDevice;
+    private TextView tvXossBatteryBadge;
     private TextView tvXossStatus;
+    private LinearLayout progressWrap;
+    private View progressFill;
+    private TextView tvProgressPct;
     private TextView btnSyncXoss;
     private Switch swAutoBle;
+    private LinearLayout recentRidesList;
+    private TextView btnSeeAllRides;
     private TextView tvOverviewFit;
     private TextView tvOverviewHr;
 
     // Tab 1: Ride views
+    private TextView btnShareCardTop;
+    private TextView segChartTab;
+    private TextView segRouteTab;
+    private TextView btnRouteColorMode;
+    private boolean showingRouteMap = false;
     private LinearLayout metricGrid;
     private TextView tvMetricDist;
     private TextView tvMetricTime;
@@ -148,34 +148,47 @@ public final class MainActivity extends Activity {
     private TextView tvMetricSpeed;
     private TextView tvMetricLoad;
     private HrSparklineView sparklineView;
+    private RideRouteMapView routeMapView;
     private TextView tvMetrics;
     private TextView tvOffsetInfo;
     private final TextView[] segOffsetButtons = new TextView[5];
+    private TextView btnAutoAlignHr;
     private TextView tvFitInfo;
-    private Spinner spSessions;
+    private TextView tvSelectedHrSession;
     private TextView tvSessionInfo;
     private TextView btnQuickUploadRide;
 
     // Tab 2: Cloud views
+    private TextView segTrain7d;
+    private TextView segTrain30d;
+    private boolean trainingMonthMode = false;
+    private TextView tvTrainKm;
+    private TextView tvTrainTime;
+    private TextView tvTrainAscent;
+    private TextView tvTrainTrimp;
+    private WeeklyBarsView weeklyBarsView;
+    private LinearLayout wellnessRow;
+    private TextView tvCtlVal;
+    private TextView tvAtlVal;
+    private TextView tvTsbVal;
     private EditText etRideTitle;
     private TextView btnUploadStrava;
     private TextView btnViewStrava;
     private TextView tvIntervalsStatus;
     private TextView btnUploadIntervals;
+    private TextView tvPrivacyStatus;
     private TextView btnSaveLocal;
 
-    // Transient floating status capsule
+    // Transient floating Liquid Glass status capsule
     private TextView tvStatusPill;
     private final Runnable hideStatusRunnable = () -> {
         if (tvStatusPill != null) {
             tvStatusPill.animate().alpha(0f).translationY(dp(6)).setDuration(200)
-                    .setInterpolator(appleEaseOut)
+                    .setInterpolator(easeOut)
                     .withEndAction(() -> tvStatusPill.setVisibility(View.GONE))
                     .start();
         }
     };
-
-    private boolean updatingSpinner = false;
 
     private final BroadcastReceiver sessionUpdateReceiver = new BroadcastReceiver() {
         @Override
@@ -186,13 +199,19 @@ public final class MainActivity extends Activity {
                 lastSessionsSignature = "";
                 reloadSessions(true);
                 refreshXossBleCard();
-                showStatus("Received Watch 4S heart rate session.", C_GREEN);
+                refreshRecentRides();
+                refreshTrainingSummary();
+                showStatus("Received Watch 4S heart rate session.", LiquidGlass.C_GREEN);
             } else if (XossBleSyncService.ACTION_SYNC_STATE.equals(act)) {
                 String st = intent.getStringExtra(XossBleSyncService.EXTRA_STATUS);
                 String fitPath = intent.getStringExtra(XossBleSyncService.EXTRA_SYNCED_FIT_PATH);
+                int pct = intent.getIntExtra(XossBleSyncService.EXTRA_PROGRESS_PCT, -1);
+                updateTransferProgressBar(pct);
                 refreshXossBleCard();
-                if (st != null && !st.isEmpty()) {
-                    showStatus(st, C_TEXT);
+                refreshRecentRides();
+                refreshTrainingSummary();
+                if (st != null && !st.isEmpty() && pct < 0) {
+                    showStatus(st, LiquidGlass.C_TEXT);
                 }
                 if (fitPath != null && !fitPath.isEmpty()) {
                     File f = new File(fitPath);
@@ -213,7 +232,11 @@ public final class MainActivity extends Activity {
         reloadSessions(false);
         refreshStravaHeader();
         refreshXossBleCard();
+        refreshRecentRides();
         refreshIntervalsCard();
+        refreshPrivacyCard();
+        refreshTrainingSummary();
+        refreshWellnessAsync(false);
         if (!passiveScanArmedOnce && XossSyncStore.isPaired(this) && XossSyncStore.isAutoBleEnabled(this)
                 && XossBleSyncService.hasBlePermissions(this)) {
             passiveScanArmedOnce = true;
@@ -245,7 +268,11 @@ public final class MainActivity extends Activity {
         reloadSessionsIfChanged();
         refreshStravaHeader();
         refreshXossBleCard();
+        refreshRecentRides();
         refreshIntervalsCard();
+        refreshPrivacyCard();
+        refreshTrainingSummary();
+        refreshWellnessAsync(false);
     }
 
     @Override
@@ -258,6 +285,10 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (activeSheet != null && activeSheet.isShowing()) {
+            activeSheet.dismiss();
+            return;
+        }
         if (tabPager != null && tabPager.getCurrentPage() != TAB_SYNC) {
             tabPager.setCurrentPage(TAB_SYNC, true);
             return;
@@ -281,54 +312,14 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // ── Design System Primitives (Luma iOS + Apple Fluid Interfaces) ──────────
+    // ── Liquid Glass UI Building Helpers ──────────────────────────────────────
 
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
+    private int dp(float v) {
+        return LiquidGlass.dp(this, v);
     }
 
     private int hairlinePx() {
-        return Math.max(1, Math.round(0.6f * getResources().getDisplayMetrics().density));
-    }
-
-    private GradientDrawable roundedBg(int fillColor, int strokeColor, int radiusDp) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(fillColor);
-        gd.setCornerRadius(dp(radiusDp));
-        if (strokeColor != 0) {
-            gd.setStroke(hairlinePx(), strokeColor);
-        }
-        return gd;
-    }
-
-    private void attachApplePressPhysics(final View view, final boolean heavy) {
-        view.setClickable(true);
-        view.setFocusable(true);
-        view.setOnTouchListener((v, ev) -> {
-            if (!v.isEnabled()) return false;
-            int action = ev.getActionMasked();
-            float downScale = heavy ? 0.975f : 0.95f;
-            if (action == MotionEvent.ACTION_DOWN) {
-                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                if (reducedMotion) {
-                    v.animate().alpha(0.75f).setDuration(75).start();
-                } else {
-                    v.animate().scaleX(downScale).scaleY(downScale).alpha(0.86f)
-                            .setDuration(75).setInterpolator(appleEaseOut).start();
-                }
-            } else if (action == MotionEvent.ACTION_MOVE) {
-                float x = ev.getX(), y = ev.getY();
-                int slop = dp(10);
-                if (x < -slop || y < -slop || x > v.getWidth() + slop || y > v.getHeight() + slop) {
-                    v.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                            .setDuration(140).setInterpolator(appleEaseOut).start();
-                }
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                v.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                        .setDuration(160).setInterpolator(appleEaseOut).start();
-            }
-            return false;
-        });
+        return LiquidGlass.hairlinePx(this);
     }
 
     private void setControlEnabled(View v, boolean enabled) {
@@ -337,25 +328,41 @@ public final class MainActivity extends Activity {
         v.setAlpha(enabled ? 1.0f : 0.34f);
     }
 
-    private TextView makePill(String label, int bgColor, int strokeColor, int textColor, boolean primaryLarge) {
+    private TextView makeWhitePill(String label, boolean large) {
+        TextView tv = makeBasePill(label, Color.parseColor("#080A0F"), large);
+        tv.setBackground(LiquidGlass.whitePill(this, large ? 17f : 18f));
+        return tv;
+    }
+
+    private TextView makeFrostedPill(String label, boolean large) {
+        TextView tv = makeBasePill(label, LiquidGlass.C_TEXT, large);
+        tv.setBackground(LiquidGlass.frostedPill(this, large ? 17f : 18f));
+        return tv;
+    }
+
+    private TextView makeCoralPill(String label, boolean large) {
+        TextView tv = makeBasePill(label, Color.WHITE, large);
+        tv.setBackground(LiquidGlass.coralGradient(this, large ? 17f : 18f));
+        return tv;
+    }
+
+    private TextView makeBasePill(String label, int textColor, boolean large) {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(textColor);
-        tv.setTextSize(primaryLarge ? 16f : 13.5f);
+        tv.setTextSize(large ? 16f : 13f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setEllipsize(TextUtils.TruncateAt.END);
-        if (primaryLarge) {
-            tv.setBackground(roundedBg(bgColor, strokeColor, 16));
+        if (large) {
             tv.setPadding(dp(20), dp(15), dp(20), dp(15));
             tv.setMinHeight(dp(52));
         } else {
-            tv.setBackground(roundedBg(bgColor, strokeColor, 18));
-            tv.setPadding(dp(15), dp(8), dp(15), dp(8));
-            tv.setMinHeight(dp(36));
+            tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+            tv.setMinHeight(dp(35));
         }
-        attachApplePressPhysics(tv, primaryLarge);
+        LiquidGlass.attachPressPhysics(tv, large, reducedMotion);
         return tv;
     }
 
@@ -367,27 +374,27 @@ public final class MainActivity extends Activity {
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(8), dp(13), dp(8), dp(13));
-        attachApplePressPhysics(tv, false);
+        LiquidGlass.attachPressPhysics(tv, false, reducedMotion);
         return tv;
     }
 
     private TextView makeSectionHeading(String title, boolean first) {
         TextView tv = new TextView(this);
         tv.setText(title);
-        tv.setTextColor(C_TEXT);
-        tv.setTextSize(18f);
+        tv.setTextColor(LiquidGlass.C_TEXT);
+        tv.setTextSize(17.5f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setLetterSpacing(-0.02f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(first ? 2 : 24);
+        lp.topMargin = dp(first ? 2 : 22);
         lp.bottomMargin = dp(10);
         lp.leftMargin = dp(4);
         tv.setLayoutParams(lp);
         return tv;
     }
 
-    private LinearLayout makePageHeader(String titleText, TextView rightAction, TextView[] subtitleOut) {
+    private LinearLayout makePageHeader(String titleText, View rightView, TextView[] subtitleOut) {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -402,7 +409,7 @@ public final class MainActivity extends Activity {
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText(titleText);
-        tvTitle.setTextColor(C_TEXT);
+        tvTitle.setTextColor(LiquidGlass.C_TEXT);
         tvTitle.setTextSize(34f);
         tvTitle.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         tvTitle.setLetterSpacing(-0.03f);
@@ -410,7 +417,7 @@ public final class MainActivity extends Activity {
 
         if (subtitleOut != null) {
             TextView tvSub = new TextView(this);
-            tvSub.setTextColor(C_TERTIARY);
+            tvSub.setTextColor(LiquidGlass.C_TERTIARY);
             tvSub.setTextSize(13f);
             tvSub.setPadding(0, dp(3), 0, 0);
             col.addView(tvSub);
@@ -418,16 +425,16 @@ public final class MainActivity extends Activity {
         }
         header.addView(col);
 
-        if (rightAction != null) {
-            header.addView(rightAction);
+        if (rightView != null) {
+            header.addView(rightView);
         }
         return header;
     }
 
-    private LinearLayout makeGroupedSurface() {
+    private LinearLayout makeGlassCard() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(roundedBg(C_SURFACE, C_RIM, 22));
+        box.setBackground(LiquidGlass.card(this, 24f));
         box.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return box;
@@ -435,7 +442,7 @@ public final class MainActivity extends Activity {
 
     private View makeInsetDivider() {
         View v = new View(this);
-        v.setBackgroundColor(C_SEP);
+        v.setBackgroundColor(LiquidGlass.C_DIVIDER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, hairlinePx());
         lp.leftMargin = dp(16);
@@ -451,7 +458,7 @@ public final class MainActivity extends Activity {
 
         TextView tvLbl = new TextView(this);
         tvLbl.setText(label);
-        tvLbl.setTextColor(C_TERTIARY);
+        tvLbl.setTextColor(LiquidGlass.C_TERTIARY);
         tvLbl.setTextSize(11.5f);
         cell.addView(tvLbl);
 
@@ -469,58 +476,82 @@ public final class MainActivity extends Activity {
         return cell;
     }
 
-    private ScrollView makeTabScrollContainer(int tabIndex) {
-        ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(C_BG);
-        sv.setFillViewport(true);
-        sv.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
-        sv.setVerticalScrollBarEnabled(false);
+    private ScrollView makeTabScrollContainer(int tabIndex, boolean pullToRefresh) {
+        ScrollView sv;
+        if (pullToRefresh) {
+            PullRefreshScrollView prv = new PullRefreshScrollView(this);
+            prv.setOnRefreshListener(() -> {
+                if (XossSyncStore.isPaired(MainActivity.this)) {
+                    startSyncXossFlow();
+                } else {
+                    showStatus("Pair your XOSS G+ Gen2 first.", LiquidGlass.C_AMBER);
+                    startPairXossFlow();
+                }
+            });
+            syncScrollView = prv;
+            sv = prv;
+        } else {
+            sv = new ScrollView(this);
+            sv.setBackgroundColor(Color.TRANSPARENT);
+            sv.setFillViewport(true);
+            sv.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
+            sv.setVerticalScrollBarEnabled(false);
+        }
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(14), dp(18), dp(122));
+        content.setPadding(dp(18), dp(14), dp(18), dp(116));
         sv.addView(content);
         tabRoots[tabIndex] = content;
         return sv;
     }
 
-    // ── Main Frame + 3 Swipeable Tabs + Floating Liquid Glass Tab Bar ────────
+    // ── Main Frame + Ambient Gradient Mesh + 3 Swipeable Tabs + Liquid Glass Bar ─
 
     private void buildUi() {
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(C_BG);
+        rootHost = new FrameLayout(this);
+        rootHost.setBackgroundColor(LiquidGlass.C_BG_OLED);
 
-        // 1. 120Hz Apple Fluid Swipe Pager hosting 3 independent tab ScrollViews
+        mainContentLayer = new FrameLayout(this);
+        rootHost.addView(mainContentLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 1. Parallax GPU-blurred Atmospheric Gradient Mesh behind translucent glass surfaces
+        ambientBackdrop = new AmbientBackdropView(this);
+        mainContentLayer.addView(ambientBackdrop, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 2. 120Hz Apple Fluid Swipe Pager hosting 3 transparent ScrollViews
         tabPager = new FluidTabPager(this);
         tabPager.setReducedMotion(reducedMotion);
         tabPager.addView(buildSyncTab());
         tabPager.addView(buildRideTab());
         tabPager.addView(buildCloudTab());
-        frame.addView(tabPager, new FrameLayout.LayoutParams(
+        mainContentLayer.addView(tabPager, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 2. Top status-bar scroll-edge fade scrim (smoothly masks scrolled content behind clock)
+        // 3. Top status-bar scroll-edge fade scrim
         final View topEdgeScrim = new View(this);
         topEdgeScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.parseColor("#FF000000"), Color.parseColor("#E6000000"), Color.parseColor("#00000000")}));
+                new int[]{Color.parseColor("#F5040508"), Color.parseColor("#CC040508"), Color.parseColor("#00040508")}));
         final FrameLayout.LayoutParams topScrimLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(46), Gravity.TOP);
-        frame.addView(topEdgeScrim, topScrimLp);
+        mainContentLayer.addView(topEdgeScrim, topScrimLp);
 
-        // 3. Bottom scroll-edge fade scrim behind floating tab bar
+        // 4. Bottom scroll-edge fade scrim behind floating Liquid Glass tab bar
         final View bottomEdgeScrim = new View(this);
         bottomEdgeScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{Color.parseColor("#F5000000"), Color.parseColor("#CC000000"), Color.parseColor("#00000000")}));
+                new int[]{Color.parseColor("#FF040508"), Color.parseColor("#E6040508"), Color.parseColor("#00040508")}));
         final FrameLayout.LayoutParams botScrimLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(114), Gravity.BOTTOM);
-        frame.addView(bottomEdgeScrim, botScrimLp);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(116), Gravity.BOTTOM);
+        mainContentLayer.addView(bottomEdgeScrim, botScrimLp);
 
-        // 4. Floating transient status pill right above the tab bar
+        // 5. Floating transient Liquid Glass status capsule
         tvStatusPill = new TextView(this);
-        tvStatusPill.setBackground(roundedBg(Color.parseColor("#F01F1F24"), C_RIM, 20));
-        tvStatusPill.setTextColor(C_TEXT);
+        tvStatusPill.setBackground(LiquidGlass.statusCapsule(this));
+        tvStatusPill.setTextColor(LiquidGlass.C_TEXT);
         tvStatusPill.setTextSize(12.5f);
         tvStatusPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvStatusPill.setGravity(Gravity.CENTER);
@@ -529,47 +560,51 @@ public final class MainActivity extends Activity {
         final FrameLayout.LayoutParams statusLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        statusLp.bottomMargin = dp(92);
+        statusLp.bottomMargin = dp(86);
         statusLp.leftMargin = dp(24);
         statusLp.rightMargin = dp(24);
-        frame.addView(tvStatusPill, statusLp);
+        mainContentLayer.addView(tvStatusPill, statusLp);
 
-        // 5. Luma iOS / Apple Liquid Glass Floating Bottom Capsule Tab Bar
+        // 6. Floating Liquid Glass Bottom Capsule Tab Bar
         floatingTabBar = new AppleFloatingTabBar(this);
         final FrameLayout.LayoutParams tabBarLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         tabBarLp.leftMargin = dp(12);
         tabBarLp.rightMargin = dp(12);
-        tabBarLp.bottomMargin = dp(10);
-        frame.addView(floatingTabBar, tabBarLp);
+        tabBarLp.bottomMargin = dp(12);
+        mainContentLayer.addView(floatingTabBar, tabBarLp);
 
-        // Single source of truth: pager continuous scroll -> floating tab bar 1:1 pill + color blend
+        // Single source of truth: pager scroll drives both floating glass tab bar & ambient gradient parallax
         tabPager.setOnProgressListener(new FluidTabPager.OnProgressListener() {
             @Override
             public void onScrollProgress(float progress, int settledPage) {
                 floatingTabBar.setScrollProgress(progress);
+                ambientBackdrop.setScrollProgress(progress);
             }
 
             @Override
             public void onPageSettled(int page) {
                 floatingTabBar.setScrollProgress(page);
+                ambientBackdrop.setScrollProgress(page);
             }
         });
         floatingTabBar.setOnTabSelectedListener(index -> tabPager.setCurrentPage(index, true));
 
         // Edge-to-edge WindowInsets for status bar + gesture nav pill
         if (Build.VERSION.SDK_INT >= 30) {
-            frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            rootHost.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
                 int topPad = sys.top + dp(12);
-                int botPad = sys.bottom + dp(106);
+                int botPad = sys.bottom + dp(108);
                 for (LinearLayout root : tabRoots) {
                     if (root != null) root.setPadding(dp(18), topPad, dp(18), botPad);
                 }
-                topScrimLp.height = sys.top + dp(16);
+                if (syncScrollView != null) syncScrollView.setTopInsetPx(sys.top + dp(8));
+
+                topScrimLp.height = sys.top + dp(18);
                 topEdgeScrim.setLayoutParams(topScrimLp);
 
-                botScrimLp.height = sys.bottom + dp(102);
+                botScrimLp.height = sys.bottom + dp(116);
                 bottomEdgeScrim.setLayoutParams(botScrimLp);
 
                 tabBarLp.bottomMargin = sys.bottom + dp(12);
@@ -581,34 +616,34 @@ public final class MainActivity extends Activity {
             });
         }
 
-        setContentView(frame);
+        setContentView(rootHost);
     }
 
-    // ── Tab 0: Sync (Bike Computer + Queue Overview) ──────────────────────────
+    // ── Tab 0: Sync (Pull-to-Refresh, XOSS Battery, Live Progress, Recent Rides) ─
 
     private View buildSyncTab() {
-        ScrollView sv = makeTabScrollContainer(TAB_SYNC);
+        ScrollView sv = makeTabScrollContainer(TAB_SYNC, true);
         LinearLayout root = tabRoots[TAB_SYNC];
 
-        TextView btnStravaQuick = makePill("Strava Web", C_FILL, C_RIM, C_TEXT, false);
+        TextView btnStravaQuick = makeFrostedPill("Strava Web", false);
         btnStravaQuick.setOnClickListener(v -> openFreeStravaWebUploader(null, null));
 
         TextView[] subHolder = new TextView[1];
         root.addView(makePageHeader("Sync", btnStravaQuick, subHolder));
         tvSyncSubtitle = subHolder[0];
 
-        // Conditional Merged Ride Ready Banner
+        // Conditional Merged Ride Ready Banner (Sunset Coral Liquid Glass)
         heroReadyBanner = new LinearLayout(this);
         heroReadyBanner.setOrientation(LinearLayout.HORIZONTAL);
         heroReadyBanner.setGravity(Gravity.CENTER_VERTICAL);
-        heroReadyBanner.setBackground(roundedBg(C_ACCENT, 0, 20));
+        heroReadyBanner.setBackground(LiquidGlass.coralGradient(this, 22f));
         heroReadyBanner.setPadding(dp(18), dp(15), dp(18), dp(15));
         LinearLayout.LayoutParams hrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hrlp.bottomMargin = dp(18);
         heroReadyBanner.setLayoutParams(hrlp);
         heroReadyBanner.setVisibility(View.GONE);
-        attachApplePressPhysics(heroReadyBanner, true);
+        LiquidGlass.attachPressPhysics(heroReadyBanner, true, reducedMotion);
 
         LinearLayout heroCol = new LinearLayout(this);
         heroCol.setOrientation(LinearLayout.VERTICAL);
@@ -643,17 +678,20 @@ public final class MainActivity extends Activity {
         });
         root.addView(heroReadyBanner);
 
-        // Bike Computer Surface
+        // Bike Computer Glass Surface
         root.addView(makeSectionHeading("Bike Computer", true));
-        LinearLayout cardBle = makeGroupedSurface();
+        LinearLayout cardBle = makeGlassCard();
 
         LinearLayout bleTopRow = new LinearLayout(this);
         bleTopRow.setOrientation(LinearLayout.HORIZONTAL);
         bleTopRow.setGravity(Gravity.CENTER_VERTICAL);
-        bleTopRow.setPadding(dp(16), dp(16), dp(14), dp(16));
+        bleTopRow.setPadding(dp(16), dp(16), dp(14), dp(14));
 
         dotXossStatus = new View(this);
-        dotXossStatus.setBackground(roundedBg(C_TERTIARY, 0, 5));
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(LiquidGlass.C_TERTIARY);
+        dotXossStatus.setBackground(dotBg);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(9), dp(9));
         dlp.rightMargin = dp(11);
         dotXossStatus.setLayoutParams(dlp);
@@ -664,25 +702,71 @@ public final class MainActivity extends Activity {
         xossTextCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         xossTextCol.setPadding(0, 0, dp(10), 0);
 
+        LinearLayout nameLine = new LinearLayout(this);
+        nameLine.setOrientation(LinearLayout.HORIZONTAL);
+        nameLine.setGravity(Gravity.CENTER_VERTICAL);
+
         tvXossDevice = new TextView(this);
-        tvXossDevice.setTextColor(C_TEXT);
+        tvXossDevice.setTextColor(LiquidGlass.C_TEXT);
         tvXossDevice.setTextSize(16.5f);
         tvXossDevice.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        xossTextCol.addView(tvXossDevice);
+        nameLine.addView(tvXossDevice);
+
+        tvXossBatteryBadge = new TextView(this);
+        tvXossBatteryBadge.setTextSize(11f);
+        tvXossBatteryBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvXossBatteryBadge.setFontFeatureSettings("tnum");
+        tvXossBatteryBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
+        tvXossBatteryBadge.setVisibility(View.GONE);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.leftMargin = dp(8);
+        tvXossBatteryBadge.setLayoutParams(blp);
+        nameLine.addView(tvXossBatteryBadge);
+        xossTextCol.addView(nameLine);
 
         tvXossStatus = new TextView(this);
-        tvXossStatus.setTextColor(C_TERTIARY);
+        tvXossStatus.setTextColor(LiquidGlass.C_TERTIARY);
         tvXossStatus.setTextSize(12.5f);
         tvXossStatus.setLineSpacing(dp(2), 1.0f);
         tvXossStatus.setPadding(0, dp(3), 0, 0);
         xossTextCol.addView(tvXossStatus);
         bleTopRow.addView(xossTextCol);
 
-        // Luma signature high-contrast monochrome white primary pill
-        btnSyncXoss = makePill("Sync", C_TEXT, 0, Color.BLACK, false);
+        btnSyncXoss = makeWhitePill("Sync", false);
         btnSyncXoss.setOnClickListener(v -> startSyncXossFlow());
         bleTopRow.addView(btnSyncXoss);
         cardBle.addView(bleTopRow);
+
+        // Live Inline YMODEM Download Progress Bar (hidden until active transfer)
+        progressWrap = new LinearLayout(this);
+        progressWrap.setOrientation(LinearLayout.HORIZONTAL);
+        progressWrap.setGravity(Gravity.CENTER_VERTICAL);
+        progressWrap.setPadding(dp(16), 0, dp(16), dp(14));
+        progressWrap.setVisibility(View.GONE);
+
+        FrameLayout progressTrack = new FrameLayout(this);
+        progressTrack.setBackground(LiquidGlass.well(this, 4f));
+        LinearLayout.LayoutParams ptlp = new LinearLayout.LayoutParams(0, dp(7), 1f);
+        ptlp.rightMargin = dp(10);
+        progressTrack.setLayoutParams(ptlp);
+
+        progressFill = new View(this);
+        GradientDrawable progGrad = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{LiquidGlass.C_ALPINE, LiquidGlass.C_CORAL_START});
+        progGrad.setCornerRadius(dp(4));
+        progressFill.setBackground(progGrad);
+        progressTrack.addView(progressFill, new FrameLayout.LayoutParams(dp(12), ViewGroup.LayoutParams.MATCH_PARENT));
+        progressWrap.addView(progressTrack);
+
+        tvProgressPct = new TextView(this);
+        tvProgressPct.setTextColor(LiquidGlass.C_ALPINE);
+        tvProgressPct.setTextSize(11.5f);
+        tvProgressPct.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvProgressPct.setFontFeatureSettings("tnum");
+        progressWrap.addView(tvProgressPct);
+        cardBle.addView(progressWrap);
 
         cardBle.addView(makeInsetDivider());
 
@@ -698,13 +782,13 @@ public final class MainActivity extends Activity {
 
         TextView tvAutoTitle = new TextView(this);
         tvAutoTitle.setText("Background Auto-Sync");
-        tvAutoTitle.setTextColor(C_TEXT);
+        tvAutoTitle.setTextColor(LiquidGlass.C_TEXT);
         tvAutoTitle.setTextSize(15f);
         autoCol.addView(tvAutoTitle);
 
         TextView tvAutoSub = new TextView(this);
-        tvAutoSub.setText("Opportunistic BLE · zero active radio scan drain");
-        tvAutoSub.setTextColor(C_TERTIARY);
+        tvAutoSub.setText("Opportunistic BLE · pull down to refresh anytime");
+        tvAutoSub.setTextColor(LiquidGlass.C_TERTIARY);
         tvAutoSub.setTextSize(12f);
         tvAutoSub.setPadding(0, dp(2), 0, 0);
         autoCol.addView(tvAutoSub);
@@ -732,25 +816,25 @@ public final class MainActivity extends Activity {
         bleUtilRow.setOrientation(LinearLayout.HORIZONTAL);
         bleUtilRow.setPadding(dp(8), dp(4), dp(8), dp(4));
 
-        TextView btnPair = makeTextAction("Pair Unit", C_TEXT);
+        TextView btnPair = makeTextAction("Pair Unit", LiquidGlass.C_TEXT);
         btnPair.setOnClickListener(v -> startPairXossFlow());
         bleUtilRow.addView(btnPair, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         View vDiv = new View(this);
-        vDiv.setBackgroundColor(C_SEP);
+        vDiv.setBackgroundColor(LiquidGlass.C_DIVIDER);
         LinearLayout.LayoutParams vdlp = new LinearLayout.LayoutParams(hairlinePx(), dp(20));
         vdlp.gravity = Gravity.CENTER_VERTICAL;
         bleUtilRow.addView(vDiv, vdlp);
 
-        TextView btnSkipOld = makeTextAction("Skip Old Rides", C_TERTIARY);
-        btnSkipOld.setOnClickListener(v -> confirmSkipOldRides());
+        TextView btnSkipOld = makeTextAction("Skip Old Rides", LiquidGlass.C_TERTIARY);
+        btnSkipOld.setOnClickListener(v -> showSkipOldRidesSheet());
         bleUtilRow.addView(btnSkipOld, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         cardBle.addView(bleUtilRow);
         root.addView(cardBle);
 
-        // Quick Current Session Overview (links smoothly into Ride tab)
+        // Workspace Glass Surface (Quick Pick + Watch 4S HR status)
         root.addView(makeSectionHeading("Workspace", false));
-        LinearLayout cardOverview = makeGroupedSurface();
+        LinearLayout cardOverview = makeGlassCard();
 
         LinearLayout ovFitRow = new LinearLayout(this);
         ovFitRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -764,19 +848,19 @@ public final class MainActivity extends Activity {
 
         TextView tvOvFitTitle = new TextView(this);
         tvOvFitTitle.setText("XOSS Ride File");
-        tvOvFitTitle.setTextColor(C_TEXT);
+        tvOvFitTitle.setTextColor(LiquidGlass.C_TEXT);
         tvOvFitTitle.setTextSize(15f);
         ovFitCol.addView(tvOvFitTitle);
 
         tvOverviewFit = new TextView(this);
         tvOverviewFit.setText("No .fit loaded — sync or pick a ride");
-        tvOverviewFit.setTextColor(C_TERTIARY);
+        tvOverviewFit.setTextColor(LiquidGlass.C_TERTIARY);
         tvOverviewFit.setTextSize(12.5f);
         tvOverviewFit.setPadding(0, dp(2), 0, 0);
         ovFitCol.addView(tvOverviewFit);
         ovFitRow.addView(ovFitCol);
 
-        TextView btnOvPick = makePill("Pick .fit", C_FILL, C_RIM, C_TEXT, false);
+        TextView btnOvPick = makeFrostedPill("Pick .fit", false);
         btnOvPick.setOnClickListener(v -> openFitPicker());
         ovFitRow.addView(btnOvPick);
         cardOverview.addView(ovFitRow);
@@ -787,7 +871,7 @@ public final class MainActivity extends Activity {
         ovHrRow.setOrientation(LinearLayout.HORIZONTAL);
         ovHrRow.setGravity(Gravity.CENTER_VERTICAL);
         ovHrRow.setPadding(dp(16), dp(14), dp(14), dp(14));
-        attachApplePressPhysics(ovHrRow, false);
+        LiquidGlass.attachPressPhysics(ovHrRow, false, reducedMotion);
         ovHrRow.setOnClickListener(v -> tabPager.setCurrentPage(TAB_RIDE, true));
 
         LinearLayout ovHrCol = new LinearLayout(this);
@@ -796,13 +880,13 @@ public final class MainActivity extends Activity {
 
         TextView tvOvHrTitle = new TextView(this);
         tvOvHrTitle.setText("Watch 4S Heart Rate");
-        tvOvHrTitle.setTextColor(C_TEXT);
+        tvOvHrTitle.setTextColor(LiquidGlass.C_TEXT);
         tvOvHrTitle.setTextSize(15f);
         ovHrCol.addView(tvOvHrTitle);
 
         tvOverviewHr = new TextView(this);
         tvOverviewHr.setText("Checking saved Watch 4S sessions...");
-        tvOverviewHr.setTextColor(C_TERTIARY);
+        tvOverviewHr.setTextColor(LiquidGlass.C_TERTIARY);
         tvOverviewHr.setTextSize(12.5f);
         tvOverviewHr.setPadding(0, dp(2), 0, 0);
         ovHrCol.addView(tvOverviewHr);
@@ -810,30 +894,111 @@ public final class MainActivity extends Activity {
 
         TextView tvGoRide = new TextView(this);
         tvGoRide.setText("Ride ›");
-        tvGoRide.setTextColor(C_SECONDARY);
+        tvGoRide.setTextColor(LiquidGlass.C_SECONDARY);
         tvGoRide.setTextSize(14f);
         tvGoRide.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         ovHrRow.addView(tvGoRide);
         cardOverview.addView(ovHrRow);
         root.addView(cardOverview);
 
+        // Recent Rides Local Archive Card
+        LinearLayout recentHdr = new LinearLayout(this);
+        recentHdr.setOrientation(LinearLayout.HORIZONTAL);
+        recentHdr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rhlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rhlp.topMargin = dp(22);
+        rhlp.bottomMargin = dp(10);
+        recentHdr.setLayoutParams(rhlp);
+
+        TextView tvRecTitle = new TextView(this);
+        tvRecTitle.setText("Recent Rides");
+        tvRecTitle.setTextColor(LiquidGlass.C_TEXT);
+        tvRecTitle.setTextSize(17.5f);
+        tvRecTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvRecTitle.setLetterSpacing(-0.02f);
+        tvRecTitle.setPadding(dp(4), 0, 0, 0);
+        recentHdr.addView(tvRecTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        btnSeeAllRides = makeFrostedPill("See All", false);
+        btnSeeAllRides.setVisibility(View.GONE);
+        btnSeeAllRides.setOnClickListener(v -> showAllRecentRidesSheet());
+        recentHdr.addView(btnSeeAllRides);
+        root.addView(recentHdr);
+
+        recentRidesList = makeGlassCard();
+        root.addView(recentRidesList);
+
         return sv;
     }
 
-    // ── Tab 1: Ride (Telemetry, Bezier Chart, Zones, Offset & HR Sources) ────
+    // ── Tab 1: Ride (Interactive Scrub Chart, GPS Map, Auto-Align, Share Card) ──
 
     private View buildRideTab() {
-        ScrollView sv = makeTabScrollContainer(TAB_RIDE);
+        ScrollView sv = makeTabScrollContainer(TAB_RIDE, false);
         LinearLayout root = tabRoots[TAB_RIDE];
 
-        TextView btnPickTop = makePill("Pick .fit", C_TEXT, 0, Color.BLACK, false);
-        btnPickTop.setOnClickListener(v -> openFitPicker());
-        root.addView(makePageHeader("Ride", btnPickTop, null));
+        LinearLayout topBtns = new LinearLayout(this);
+        topBtns.setOrientation(LinearLayout.HORIZONTAL);
+        topBtns.setGravity(Gravity.CENTER_VERTICAL);
 
-        // Telemetry Surface
-        LinearLayout cardPreview = makeGroupedSurface();
+        btnShareCardTop = makeFrostedPill("Share", false);
+        setControlEnabled(btnShareCardTop, false);
+        btnShareCardTop.setOnClickListener(v -> showShareCardSheet());
+        LinearLayout.LayoutParams shlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shlp.rightMargin = dp(8);
+        btnShareCardTop.setLayoutParams(shlp);
+        topBtns.addView(btnShareCardTop);
+
+        TextView btnPickTop = makeWhitePill("Pick .fit", false);
+        btnPickTop.setOnClickListener(v -> openFitPicker());
+        topBtns.addView(btnPickTop);
+
+        root.addView(makePageHeader("Ride", topBtns, null));
+
+        // Telemetry Liquid Glass Surface
+        LinearLayout cardPreview = makeGlassCard();
         cardPreview.setPadding(dp(14), dp(14), dp(14), dp(14));
 
+        // View switcher: Chart | Route + color mode pill
+        LinearLayout vizBar = new LinearLayout(this);
+        vizBar.setOrientation(LinearLayout.HORIZONTAL);
+        vizBar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams vblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vblp.bottomMargin = dp(10);
+        vizBar.setLayoutParams(vblp);
+
+        LinearLayout modeSeg = new LinearLayout(this);
+        modeSeg.setOrientation(LinearLayout.HORIZONTAL);
+        modeSeg.setBackground(LiquidGlass.well(this, 12f));
+        modeSeg.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        segChartTab = makeMiniSegment("Chart", true);
+        segRouteTab = makeMiniSegment("Route", false);
+        segChartTab.setOnClickListener(v -> setRideVisualMode(false));
+        segRouteTab.setOnClickListener(v -> setRideVisualMode(true));
+        modeSeg.addView(segChartTab);
+        modeSeg.addView(segRouteTab);
+        vizBar.addView(modeSeg);
+
+        View spacer = new View(this);
+        vizBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        btnRouteColorMode = makeFrostedPill("HR Zones", false);
+        btnRouteColorMode.setVisibility(View.GONE);
+        btnRouteColorMode.setOnClickListener(v -> {
+            if (routeMapView == null) return;
+            int next = routeMapView.getColorMode() == RideRouteMapView.MODE_HR
+                    ? RideRouteMapView.MODE_SPEED : RideRouteMapView.MODE_HR;
+            routeMapView.setColorMode(next);
+            btnRouteColorMode.setText(next == RideRouteMapView.MODE_HR ? "HR Zones" : "Speed");
+        });
+        vizBar.addView(btnRouteColorMode);
+        cardPreview.addView(vizBar);
+
+        // 3x2 Tabular Metric Grid
         metricGrid = new LinearLayout(this);
         metricGrid.setOrientation(LinearLayout.VERTICAL);
         metricGrid.setVisibility(View.GONE);
@@ -845,17 +1010,17 @@ public final class MainActivity extends Activity {
         TextView[] refs = new TextView[6];
         LinearLayout rowA = new LinearLayout(this);
         rowA.setOrientation(LinearLayout.HORIZONTAL);
-        rowA.addView(makeMetricCell("Distance", C_TEXT, refs, 0));
-        rowA.addView(makeMetricCell("Moving", C_TEXT, refs, 1));
-        rowA.addView(makeMetricCell("Avg HR", C_PINK, refs, 2));
+        rowA.addView(makeMetricCell("Distance", LiquidGlass.C_TEXT, refs, 0));
+        rowA.addView(makeMetricCell("Moving", LiquidGlass.C_TEXT, refs, 1));
+        rowA.addView(makeMetricCell("Avg HR", LiquidGlass.C_PINK, refs, 2));
         metricGrid.addView(rowA);
 
         LinearLayout rowB = new LinearLayout(this);
         rowB.setOrientation(LinearLayout.HORIZONTAL);
         rowB.setPadding(0, dp(8), 0, 0);
-        rowB.addView(makeMetricCell("Elevation", C_CYAN, refs, 3));
-        rowB.addView(makeMetricCell("Avg Speed", C_TEXT, refs, 4));
-        rowB.addView(makeMetricCell("Load", C_GREEN, refs, 5));
+        rowB.addView(makeMetricCell("Elevation", LiquidGlass.C_ALPINE, refs, 3));
+        rowB.addView(makeMetricCell("Avg Speed", LiquidGlass.C_TEXT, refs, 4));
+        rowB.addView(makeMetricCell("Load", LiquidGlass.C_GREEN, refs, 5));
         metricGrid.addView(rowB);
 
         tvMetricDist = refs[0];
@@ -866,33 +1031,50 @@ public final class MainActivity extends Activity {
         tvMetricLoad = refs[5];
         cardPreview.addView(metricGrid);
 
+        // Stacked Chart / Offline Route Map Container (Recessed Liquid Glass Well)
+        FrameLayout vizFrame = new FrameLayout(this);
+        vizFrame.setBackground(LiquidGlass.well(this, 16f));
+        LinearLayout.LayoutParams vflp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(210));
+        vflp.bottomMargin = dp(10);
+        vizFrame.setLayoutParams(vflp);
+
         sparklineView = new HrSparklineView(this);
-        sparklineView.setBackground(roundedBg(C_SURFACE_DEEP, C_SEP, 14));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(196));
-        slp.bottomMargin = dp(10);
-        sparklineView.setLayoutParams(slp);
-        cardPreview.addView(sparklineView);
+        vizFrame.addView(sparklineView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        routeMapView = new RideRouteMapView(this);
+        routeMapView.setVisibility(View.GONE);
+        vizFrame.addView(routeMapView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        cardPreview.addView(vizFrame);
 
         tvMetrics = new TextView(this);
-        tvMetrics.setText("Pick a .fit file or sync XOSS to inspect elevation and heart rate.");
-        tvMetrics.setTextColor(C_SECONDARY);
+        tvMetrics.setText("Pick a .fit file or sync XOSS to inspect elevation, route, and heart rate.");
+        tvMetrics.setTextColor(LiquidGlass.C_SECONDARY);
         tvMetrics.setTextSize(13f);
         tvMetrics.setFontFeatureSettings("tnum");
         cardPreview.addView(tvMetrics);
 
         tvOffsetInfo = new TextView(this);
-        tvOffsetInfo.setTextColor(C_TERTIARY);
+        tvOffsetInfo.setTextColor(LiquidGlass.C_TERTIARY);
         tvOffsetInfo.setTextSize(12f);
         tvOffsetInfo.setFontFeatureSettings("tnum");
         tvOffsetInfo.setPadding(0, dp(3), 0, dp(10));
         cardPreview.addView(tvOffsetInfo);
 
-        // Apple iOS Segmented Control for Clock Alignment
+        // Clock Offset Segmented Control + One-Tap Auto-Align HR
+        LinearLayout alignRow = new LinearLayout(this);
+        alignRow.setOrientation(LinearLayout.HORIZONTAL);
+        alignRow.setGravity(Gravity.CENTER_VERTICAL);
+
         LinearLayout segTrack = new LinearLayout(this);
         segTrack.setOrientation(LinearLayout.HORIZONTAL);
-        segTrack.setBackground(roundedBg(C_SURFACE_DEEP, C_SEP, 12));
+        segTrack.setBackground(LiquidGlass.well(this, 12f));
         segTrack.setPadding(dp(3), dp(3), dp(3), dp(3));
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        stlp.rightMargin = dp(8);
+        segTrack.setLayoutParams(stlp);
 
         String[] segLabels = {"−10s", "−1s", "Auto", "+1s", "+10s"};
         final long[] segDeltas = {-10L, -1L, 0L, 1L, 10L};
@@ -900,14 +1082,14 @@ public final class MainActivity extends Activity {
             final long delta = segDeltas[i];
             TextView seg = new TextView(this);
             seg.setText(segLabels[i]);
-            seg.setTextColor(C_TEXT);
-            seg.setTextSize(13f);
+            seg.setTextColor(LiquidGlass.C_TEXT);
+            seg.setTextSize(12.5f);
             seg.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             seg.setFontFeatureSettings("tnum");
             seg.setGravity(Gravity.CENTER);
-            seg.setPadding(dp(4), dp(8), dp(4), dp(8));
+            seg.setPadding(dp(2), dp(8), dp(2), dp(8));
             seg.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            attachApplePressPhysics(seg, false);
+            LiquidGlass.attachPressPhysics(seg, false, reducedMotion);
             seg.setOnClickListener(v -> {
                 if (delta == 0L) manualOffsetSec = 0L;
                 else manualOffsetSec += delta;
@@ -918,12 +1100,18 @@ public final class MainActivity extends Activity {
             segTrack.addView(seg);
         }
         updateSegmentedOffsetVisual();
-        cardPreview.addView(segTrack);
+        alignRow.addView(segTrack);
+
+        btnAutoAlignHr = makeFrostedPill("Snap HR", false);
+        setControlEnabled(btnAutoAlignHr, false);
+        btnAutoAlignHr.setOnClickListener(v -> runAutoAlignOffset());
+        alignRow.addView(btnAutoAlignHr);
+        cardPreview.addView(alignRow);
         root.addView(cardPreview);
 
-        // Sources Card inside Ride Tab
+        // Sources Liquid Glass Card (with custom Frosted Bottom Sheet Session Selector — zero stock Spinner!)
         root.addView(makeSectionHeading("Sources", false));
-        LinearLayout cardSources = makeGroupedSurface();
+        LinearLayout cardSources = makeGlassCard();
 
         LinearLayout fitMetaBox = new LinearLayout(this);
         fitMetaBox.setOrientation(LinearLayout.VERTICAL);
@@ -931,14 +1119,14 @@ public final class MainActivity extends Activity {
 
         TextView tvFitLbl = new TextView(this);
         tvFitLbl.setText("Loaded FIT File");
-        tvFitLbl.setTextColor(C_TEXT);
+        tvFitLbl.setTextColor(LiquidGlass.C_TEXT);
         tvFitLbl.setTextSize(15f);
         tvFitLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         fitMetaBox.addView(tvFitLbl);
 
         tvFitInfo = new TextView(this);
         tvFitInfo.setText("No .fit file loaded yet.");
-        tvFitInfo.setTextColor(C_TERTIARY);
+        tvFitInfo.setTextColor(LiquidGlass.C_TERTIARY);
         tvFitInfo.setTextSize(12.5f);
         tvFitInfo.setLineSpacing(dp(2), 1.0f);
         tvFitInfo.setPadding(0, dp(3), 0, 0);
@@ -949,7 +1137,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout hrBox = new LinearLayout(this);
         hrBox.setOrientation(LinearLayout.VERTICAL);
-        hrBox.setPadding(dp(16), dp(14), dp(14), dp(10));
+        hrBox.setPadding(dp(16), dp(14), dp(14), dp(12));
 
         LinearLayout hrHeader = new LinearLayout(this);
         hrHeader.setOrientation(LinearLayout.HORIZONTAL);
@@ -957,12 +1145,12 @@ public final class MainActivity extends Activity {
 
         TextView tvHrLabel = new TextView(this);
         tvHrLabel.setText("Watch 4S Heart Rate");
-        tvHrLabel.setTextColor(C_TEXT);
+        tvHrLabel.setTextColor(LiquidGlass.C_TEXT);
         tvHrLabel.setTextSize(15f);
         tvHrLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         hrHeader.addView(tvHrLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView btnRefreshHr = makePill("Refresh", C_FILL, C_RIM, C_TEXT, false);
+        TextView btnRefreshHr = makeFrostedPill("Refresh", false);
         btnRefreshHr.setOnClickListener(v -> {
             lastSessionsSignature = "";
             reloadSessions(true);
@@ -970,35 +1158,41 @@ public final class MainActivity extends Activity {
         hrHeader.addView(btnRefreshHr);
         hrBox.addView(hrHeader);
 
-        spSessions = new Spinner(this);
-        spSessions.setBackground(roundedBg(C_FILL, C_SEP, 12));
-        spSessions.setPadding(dp(10), dp(6), dp(10), dp(6));
+        // Frosted Glass Session Selector Trigger (opens GlassBottomSheet picker)
+        LinearLayout sessionPickerRow = new LinearLayout(this);
+        sessionPickerRow.setOrientation(LinearLayout.HORIZONTAL);
+        sessionPickerRow.setGravity(Gravity.CENTER_VERTICAL);
+        sessionPickerRow.setBackground(LiquidGlass.well(this, 13f));
+        sessionPickerRow.setPadding(dp(14), dp(12), dp(14), dp(12));
         LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         splp.topMargin = dp(10);
-        spSessions.setLayoutParams(splp);
-        spSessions.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                if (updatingSpinner) return;
-                if (pos >= 0 && pos < hrSessions.size()) {
-                    selectedSessionIdx = pos;
-                    manualOffsetSec = 0L;
-                    updateSegmentedOffsetVisual();
-                    recomputeMerge();
-                }
-            }
+        sessionPickerRow.setLayoutParams(splp);
+        LiquidGlass.attachPressPhysics(sessionPickerRow, false, reducedMotion);
+        sessionPickerRow.setOnClickListener(v -> showHrSessionPickerSheet());
 
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {}
-        });
-        hrBox.addView(spSessions);
+        tvSelectedHrSession = new TextView(this);
+        tvSelectedHrSession.setText("No Watch 4S HR sessions yet");
+        tvSelectedHrSession.setTextColor(LiquidGlass.C_TEXT);
+        tvSelectedHrSession.setTextSize(13.5f);
+        tvSelectedHrSession.setFontFeatureSettings("tnum");
+        tvSelectedHrSession.setSingleLine(true);
+        tvSelectedHrSession.setEllipsize(TextUtils.TruncateAt.END);
+        sessionPickerRow.addView(tvSelectedHrSession, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvChev = new TextView(this);
+        tvChev.setText("▾");
+        tvChev.setTextColor(LiquidGlass.C_SECONDARY);
+        tvChev.setTextSize(14f);
+        tvChev.setPadding(dp(8), 0, 0, 0);
+        sessionPickerRow.addView(tvChev);
+        hrBox.addView(sessionPickerRow);
 
         tvSessionInfo = new TextView(this);
-        tvSessionInfo.setTextColor(C_TERTIARY);
+        tvSessionInfo.setTextColor(LiquidGlass.C_TERTIARY);
         tvSessionInfo.setTextSize(12f);
         tvSessionInfo.setFontFeatureSettings("tnum");
-        tvSessionInfo.setPadding(dp(2), dp(8), dp(2), dp(4));
+        tvSessionInfo.setPadding(dp(2), dp(8), dp(2), dp(2));
         hrBox.addView(tvSessionInfo);
         cardSources.addView(hrBox);
 
@@ -1008,7 +1202,7 @@ public final class MainActivity extends Activity {
         hrLinks.setOrientation(LinearLayout.HORIZONTAL);
         hrLinks.setPadding(dp(8), dp(4), dp(8), dp(4));
 
-        TextView btnOpenHaylou = makeTextAction("Open Haylou Fun", C_TEXT);
+        TextView btnOpenHaylou = makeTextAction("Open Haylou Fun", LiquidGlass.C_TEXT);
         btnOpenHaylou.setOnClickListener(v -> {
             Intent launch = getPackageManager().getLaunchIntentForPackage("com.yingsheng.hayloufun");
             if (launch != null) startActivity(launch);
@@ -1017,19 +1211,18 @@ public final class MainActivity extends Activity {
         hrLinks.addView(btnOpenHaylou, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         View vDiv = new View(this);
-        vDiv.setBackgroundColor(C_SEP);
+        vDiv.setBackgroundColor(LiquidGlass.C_DIVIDER);
         LinearLayout.LayoutParams vdlp = new LinearLayout.LayoutParams(hairlinePx(), dp(20));
         vdlp.gravity = Gravity.CENTER_VERTICAL;
         hrLinks.addView(vDiv, vdlp);
 
-        TextView btnRestore = makeTextAction("Restore Backup", C_TERTIARY);
+        TextView btnRestore = makeTextAction("Restore Backup", LiquidGlass.C_TERTIARY);
         btnRestore.setOnClickListener(v -> openBackupPicker());
         hrLinks.addView(btnRestore, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         cardSources.addView(hrLinks);
         root.addView(cardSources);
 
-        // Quick Export CTA right below preview when a merged ride is active
-        btnQuickUploadRide = makePill("Upload to Strava (Free)", C_ACCENT, 0, Color.WHITE, true);
+        btnQuickUploadRide = makeCoralPill("Upload to Strava (Free)", true);
         LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         qlp.topMargin = dp(18);
@@ -1041,17 +1234,115 @@ public final class MainActivity extends Activity {
         return sv;
     }
 
-    // ── Tab 2: Cloud (Strava, Intervals.icu, Local Archive) ──────────────────
+    private TextView makeMiniSegment(String label, boolean active) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(active ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
+        tv.setTextSize(12.5f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setPadding(dp(14), dp(6), dp(14), dp(6));
+        if (active) tv.setBackground(LiquidGlass.activeChip(this, 9f));
+        LiquidGlass.attachPressPhysics(tv, false, reducedMotion);
+        return tv;
+    }
+
+    private void setRideVisualMode(boolean showRoute) {
+        showingRouteMap = showRoute;
+        if (sparklineView != null) sparklineView.setVisibility(showRoute ? View.GONE : View.VISIBLE);
+        if (routeMapView != null) routeMapView.setVisibility(showRoute ? View.VISIBLE : View.GONE);
+        if (btnRouteColorMode != null) btnRouteColorMode.setVisibility(showRoute ? View.VISIBLE : View.GONE);
+        if (segChartTab != null && segRouteTab != null) {
+            segChartTab.setBackground(showRoute ? null : LiquidGlass.activeChip(this, 9f));
+            segChartTab.setTextColor(showRoute ? LiquidGlass.C_TERTIARY : LiquidGlass.C_TEXT);
+            segRouteTab.setBackground(showRoute ? LiquidGlass.activeChip(this, 9f) : null);
+            segRouteTab.setTextColor(showRoute ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
+        }
+    }
+
+    // ── Tab 2: Cloud (Weekly/Monthly Totals, CTL/ATL/TSB, Smart Titles, Privacy) ─
 
     private View buildCloudTab() {
-        ScrollView sv = makeTabScrollContainer(TAB_CLOUD);
+        ScrollView sv = makeTabScrollContainer(TAB_CLOUD, false);
         LinearLayout root = tabRoots[TAB_CLOUD];
 
         root.addView(makePageHeader("Cloud", null, null));
 
-        // 1. Strava Export Surface
-        root.addView(makeSectionHeading("Strava", true));
-        LinearLayout cardStrava = makeGroupedSurface();
+        // 1. Weekly / Monthly Training Summary + Intervals.icu CTL/ATL/TSB
+        LinearLayout trHdr = new LinearLayout(this);
+        trHdr.setOrientation(LinearLayout.HORIZONTAL);
+        trHdr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams thlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        thlp.topMargin = dp(2);
+        thlp.bottomMargin = dp(10);
+        trHdr.setLayoutParams(thlp);
+
+        TextView tvTrTitle = new TextView(this);
+        tvTrTitle.setText("Training");
+        tvTrTitle.setTextColor(LiquidGlass.C_TEXT);
+        tvTrTitle.setTextSize(17.5f);
+        tvTrTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTrTitle.setPadding(dp(4), 0, 0, 0);
+        trHdr.addView(tvTrTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout periodSeg = new LinearLayout(this);
+        periodSeg.setOrientation(LinearLayout.HORIZONTAL);
+        periodSeg.setBackground(LiquidGlass.well(this, 12f));
+        periodSeg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        segTrain7d = makeMiniSegment("7 Days", true);
+        segTrain30d = makeMiniSegment("30 Days", false);
+        segTrain7d.setOnClickListener(v -> { trainingMonthMode = false; updateTrainingPeriodTabs(); refreshTrainingSummary(); });
+        segTrain30d.setOnClickListener(v -> { trainingMonthMode = true; updateTrainingPeriodTabs(); refreshTrainingSummary(); });
+        periodSeg.addView(segTrain7d);
+        periodSeg.addView(segTrain30d);
+        trHdr.addView(periodSeg);
+        root.addView(trHdr);
+
+        LinearLayout cardTrain = makeGlassCard();
+        cardTrain.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+        TextView[] trRefs = new TextView[4];
+        LinearLayout trStatsRow = new LinearLayout(this);
+        trStatsRow.setOrientation(LinearLayout.HORIZONTAL);
+        trStatsRow.addView(makeMetricCell("Distance", LiquidGlass.C_TEXT, trRefs, 0));
+        trStatsRow.addView(makeMetricCell("Hours", LiquidGlass.C_TEXT, trRefs, 1));
+        trStatsRow.addView(makeMetricCell("Ascent", LiquidGlass.C_ALPINE, trRefs, 2));
+        trStatsRow.addView(makeMetricCell("TRIMP", LiquidGlass.C_GREEN, trRefs, 3));
+        tvTrainKm = trRefs[0];
+        tvTrainTime = trRefs[1];
+        tvTrainAscent = trRefs[2];
+        tvTrainTrimp = trRefs[3];
+        cardTrain.addView(trStatsRow);
+
+        weeklyBarsView = new WeeklyBarsView(this);
+        LinearLayout.LayoutParams wblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wblp.topMargin = dp(8);
+        weeklyBarsView.setLayoutParams(wblp);
+        cardTrain.addView(weeklyBarsView);
+
+        // Live Intervals.icu CTL / ATL / TSB Fitness Strip (visible when Intervals.icu connected)
+        wellnessRow = new LinearLayout(this);
+        wellnessRow.setOrientation(LinearLayout.HORIZONTAL);
+        wellnessRow.setVisibility(View.GONE);
+        LinearLayout.LayoutParams welp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        welp.topMargin = dp(10);
+        wellnessRow.setLayoutParams(welp);
+
+        TextView[] wRefs = new TextView[3];
+        wellnessRow.addView(makeWellnessChip("Fitness CTL", LiquidGlass.C_ALPINE, wRefs, 0));
+        wellnessRow.addView(makeWellnessChip("Fatigue ATL", LiquidGlass.C_PINK, wRefs, 1));
+        wellnessRow.addView(makeWellnessChip("Form TSB", LiquidGlass.C_GREEN, wRefs, 2));
+        tvCtlVal = wRefs[0];
+        tvAtlVal = wRefs[1];
+        tvTsbVal = wRefs[2];
+        cardTrain.addView(wellnessRow);
+        root.addView(cardTrain);
+
+        // 2. Strava Export Surface with One-Tap Smart Ride Title Chips
+        root.addView(makeSectionHeading("Strava", false));
+        LinearLayout cardStrava = makeGlassCard();
 
         LinearLayout ctaBox = new LinearLayout(this);
         ctaBox.setOrientation(LinearLayout.VERTICAL);
@@ -1059,24 +1350,62 @@ public final class MainActivity extends Activity {
 
         etRideTitle = new EditText(this);
         etRideTitle.setHint("Ride title (optional)");
-        etRideTitle.setHintTextColor(C_TERTIARY);
-        etRideTitle.setTextColor(C_TEXT);
+        etRideTitle.setHintTextColor(LiquidGlass.C_TERTIARY);
+        etRideTitle.setTextColor(LiquidGlass.C_TEXT);
         etRideTitle.setTextSize(14.5f);
         etRideTitle.setSingleLine(true);
-        etRideTitle.setBackground(roundedBg(C_FILL, C_SEP, 12));
+        etRideTitle.setBackground(LiquidGlass.well(this, 13f));
         etRideTitle.setPadding(dp(14), dp(11), dp(14), dp(11));
-        LinearLayout.LayoutParams etlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        etlp.bottomMargin = dp(12);
-        etRideTitle.setLayoutParams(etlp);
-        ctaBox.addView(etRideTitle);
+        etRideTitle.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) userEditedTitle = true;
+        });
+        ctaBox.addView(etRideTitle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        btnUploadStrava = makePill("Upload to Strava (Free)", C_ACCENT, 0, Color.WHITE, true);
+        // One-Tap Smart Title Preset Chips (locks out parent tab pager while scrolling chips horizontally)
+        HorizontalScrollView chipScroll = new HorizontalScrollView(this) {
+            @Override
+            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+                if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                return super.onInterceptTouchEvent(ev);
+            }
+        };
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cslp.topMargin = dp(9);
+        cslp.bottomMargin = dp(13);
+        chipScroll.setLayoutParams(cslp);
+
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] presets = {"Auto", "Zone 2", "Commute", "Climb", "Intervals", "Group Ride"};
+        for (int i = 0; i < presets.length; i++) {
+            final String preset = presets[i];
+            TextView chip = makeFrostedPill(preset, false);
+            chip.setTextSize(12f);
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setMinHeight(dp(30));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) clp.leftMargin = dp(7);
+            chip.setLayoutParams(clp);
+            chip.setOnClickListener(v -> applyTitlePreset(preset));
+            chipRow.addView(chip);
+        }
+        chipScroll.addView(chipRow);
+        ctaBox.addView(chipScroll);
+
+        btnUploadStrava = makeCoralPill("Upload to Strava (Free)", true);
         setControlEnabled(btnUploadStrava, false);
         btnUploadStrava.setOnClickListener(v -> onUploadStravaClicked());
         ctaBox.addView(btnUploadStrava);
 
-        btnViewStrava = makePill("Open Uploaded Ride on Strava", C_GREEN, 0, Color.BLACK, true);
+        btnViewStrava = makeBasePill("Open Uploaded Ride on Strava", Color.parseColor("#04120C"), true);
+        btnViewStrava.setBackground(LiquidGlass.tintedGlass(this,
+                Color.parseColor("#4ADE80"), Color.parseColor("#22C55E"), Color.parseColor("#80FFFFFF"), 17f));
         btnViewStrava.setVisibility(View.GONE);
         LinearLayout.LayoutParams vslp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1105,13 +1434,13 @@ public final class MainActivity extends Activity {
 
         TextView tvAuTitle = new TextView(this);
         tvAuTitle.setText("Auto-Open Uploader on Share");
-        tvAuTitle.setTextColor(C_TEXT);
+        tvAuTitle.setTextColor(LiquidGlass.C_TEXT);
         tvAuTitle.setTextSize(15f);
         autoUpCol.addView(tvAuTitle);
 
         TextView tvAuSub = new TextView(this);
         tvAuSub.setText("Opens Strava Web when HR overlap ≥ 70%");
-        tvAuSub.setTextColor(C_TERTIARY);
+        tvAuSub.setTextColor(LiquidGlass.C_TERTIARY);
         tvAuSub.setTextSize(12f);
         tvAuSub.setPadding(0, dp(2), 0, 0);
         autoUpCol.addView(tvAuSub);
@@ -1133,26 +1462,26 @@ public final class MainActivity extends Activity {
         extraRow.setOrientation(LinearLayout.HORIZONTAL);
         extraRow.setPadding(dp(8), dp(4), dp(8), dp(4));
 
-        TextView btnWebUpload = makeTextAction("Open in Chrome", C_SECONDARY);
+        TextView btnWebUpload = makeTextAction("Open in Chrome", LiquidGlass.C_SECONDARY);
         btnWebUpload.setOnClickListener(v ->
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/upload/select"))));
         extraRow.addView(btnWebUpload, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         View vDiv = new View(this);
-        vDiv.setBackgroundColor(C_SEP);
+        vDiv.setBackgroundColor(LiquidGlass.C_DIVIDER);
         LinearLayout.LayoutParams vdlp = new LinearLayout.LayoutParams(hairlinePx(), dp(20));
         vdlp.gravity = Gravity.CENTER_VERTICAL;
         extraRow.addView(vDiv, vdlp);
 
-        TextView btnApiOpt = makeTextAction("Strava API (Paid)", C_TERTIARY);
-        btnApiOpt.setOnClickListener(v -> showStravaSetupDialog());
+        TextView btnApiOpt = makeTextAction("Strava API (Paid)", LiquidGlass.C_TERTIARY);
+        btnApiOpt.setOnClickListener(v -> showStravaSetupSheet());
         extraRow.addView(btnApiOpt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         cardStrava.addView(extraRow);
         root.addView(cardStrava);
 
-        // 2. Intervals.icu Free Cloud Surface
+        // 3. Intervals.icu Free Cloud Surface
         root.addView(makeSectionHeading("Intervals.icu", false));
-        LinearLayout cardIcu = makeGroupedSurface();
+        LinearLayout cardIcu = makeGlassCard();
 
         LinearLayout icuRow = new LinearLayout(this);
         icuRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1166,22 +1495,22 @@ public final class MainActivity extends Activity {
 
         TextView tvIcuTitle = new TextView(this);
         tvIcuTitle.setText("Free Analytics & Backup");
-        tvIcuTitle.setTextColor(C_TEXT);
+        tvIcuTitle.setTextColor(LiquidGlass.C_TEXT);
         tvIcuTitle.setTextSize(15f);
         icuCol.addView(tvIcuTitle);
 
         tvIntervalsStatus = new TextView(this);
-        tvIntervalsStatus.setTextColor(C_TERTIARY);
+        tvIntervalsStatus.setTextColor(LiquidGlass.C_TERTIARY);
         tvIntervalsStatus.setTextSize(12f);
         tvIntervalsStatus.setPadding(0, dp(2), 0, 0);
         icuCol.addView(tvIntervalsStatus);
         icuRow.addView(icuCol);
 
-        TextView btnIcuSetup = makePill("Setup", C_FILL, C_RIM, C_TEXT, false);
-        btnIcuSetup.setOnClickListener(v -> showIntervalsSetupDialog());
+        TextView btnIcuSetup = makeFrostedPill("Setup", false);
+        btnIcuSetup.setOnClickListener(v -> showIntervalsSetupSheet());
         icuRow.addView(btnIcuSetup);
 
-        btnUploadIntervals = makePill("Upload", C_TEXT, 0, Color.BLACK, false);
+        btnUploadIntervals = makeWhitePill("Upload", false);
         setControlEnabled(btnUploadIntervals, false);
         LinearLayout.LayoutParams uilp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1192,9 +1521,40 @@ public final class MainActivity extends Activity {
         cardIcu.addView(icuRow);
         root.addView(cardIcu);
 
-        // 3. Local Files & Backups Surface
-        root.addView(makeSectionHeading("Local Archive", false));
-        LinearLayout cardLocal = makeGroupedSurface();
+        // 4. Privacy & Local Archive Surface
+        root.addView(makeSectionHeading("Privacy & Archive", false));
+        LinearLayout cardLocal = makeGlassCard();
+
+        // Home Privacy Crop row
+        LinearLayout privRow = new LinearLayout(this);
+        privRow.setOrientation(LinearLayout.HORIZONTAL);
+        privRow.setGravity(Gravity.CENTER_VERTICAL);
+        privRow.setPadding(dp(16), dp(14), dp(14), dp(14));
+
+        LinearLayout privCol = new LinearLayout(this);
+        privCol.setOrientation(LinearLayout.VERTICAL);
+        privCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        privCol.setPadding(0, 0, dp(8), 0);
+
+        TextView tvPrivTitle = new TextView(this);
+        tvPrivTitle.setText("Home Privacy Crop");
+        tvPrivTitle.setTextColor(LiquidGlass.C_TEXT);
+        tvPrivTitle.setTextSize(15f);
+        privCol.addView(tvPrivTitle);
+
+        tvPrivacyStatus = new TextView(this);
+        tvPrivacyStatus.setTextColor(LiquidGlass.C_TERTIARY);
+        tvPrivacyStatus.setTextSize(12f);
+        tvPrivacyStatus.setPadding(0, dp(2), 0, 0);
+        privCol.addView(tvPrivacyStatus);
+        privRow.addView(privCol);
+
+        TextView btnPrivCfg = makeFrostedPill("Configure", false);
+        btnPrivCfg.setOnClickListener(v -> showPrivacyCropSheet());
+        privRow.addView(btnPrivCfg);
+        cardLocal.addView(privRow);
+
+        cardLocal.addView(makeInsetDivider());
 
         LinearLayout saveRow = new LinearLayout(this);
         saveRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1207,19 +1567,19 @@ public final class MainActivity extends Activity {
 
         TextView tvSaveTitle = new TextView(this);
         tvSaveTitle.setText("Save Merged .fit");
-        tvSaveTitle.setTextColor(C_TEXT);
+        tvSaveTitle.setTextColor(LiquidGlass.C_TEXT);
         tvSaveTitle.setTextSize(15f);
         saveCol.addView(tvSaveTitle);
 
         TextView tvSaveSub = new TextView(this);
         tvSaveSub.setText("Downloads/XOSS_Merged/");
-        tvSaveSub.setTextColor(C_TERTIARY);
+        tvSaveSub.setTextColor(LiquidGlass.C_TERTIARY);
         tvSaveSub.setTextSize(12f);
         tvSaveSub.setPadding(0, dp(2), 0, 0);
         saveCol.addView(tvSaveSub);
         saveRow.addView(saveCol);
 
-        btnSaveLocal = makePill("Save", C_FILL, C_RIM, C_TEXT, false);
+        btnSaveLocal = makeFrostedPill("Save", false);
         setControlEnabled(btnSaveLocal, false);
         btnSaveLocal.setOnClickListener(v -> onSaveLocalClicked());
         saveRow.addView(btnSaveLocal);
@@ -1238,19 +1598,19 @@ public final class MainActivity extends Activity {
 
         TextView tvRestTitle = new TextView(this);
         tvRestTitle.setText("Restore HR Backup");
-        tvRestTitle.setTextColor(C_TEXT);
+        tvRestTitle.setTextColor(LiquidGlass.C_TEXT);
         tvRestTitle.setTextSize(15f);
         restCol.addView(tvRestTitle);
 
         TextView tvRestSub = new TextView(this);
         tvRestSub.setText("Downloads/XOSS_Merged/hr_backups/");
-        tvRestSub.setTextColor(C_TERTIARY);
+        tvRestSub.setTextColor(LiquidGlass.C_TERTIARY);
         tvRestSub.setTextSize(12f);
         tvRestSub.setPadding(0, dp(2), 0, 0);
         restCol.addView(tvRestSub);
         restRow.addView(restCol);
 
-        TextView btnRest = makePill("Restore", C_FILL, C_RIM, C_TEXT, false);
+        TextView btnRest = makeFrostedPill("Restore", false);
         btnRest.setOnClickListener(v -> openBackupPicker());
         restRow.addView(btnRest);
         cardLocal.addView(restRow);
@@ -1259,7 +1619,797 @@ public final class MainActivity extends Activity {
         return sv;
     }
 
-    // ── Shared UI Helpers ─────────────────────────────────────────────────────
+    private LinearLayout makeWellnessChip(String label, int valColor, TextView[] out, int idx) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackground(LiquidGlass.well(this, 13f));
+        box.setPadding(dp(8), dp(8), dp(8), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (idx > 0) lp.leftMargin = dp(8);
+        box.setLayoutParams(lp);
+
+        TextView tvL = new TextView(this);
+        tvL.setText(label);
+        tvL.setTextColor(LiquidGlass.C_TERTIARY);
+        tvL.setTextSize(10.5f);
+        box.addView(tvL);
+
+        TextView tvV = new TextView(this);
+        tvV.setText("—");
+        tvV.setTextColor(valColor);
+        tvV.setTextSize(16f);
+        tvV.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvV.setFontFeatureSettings("tnum");
+        tvV.setPadding(0, dp(2), 0, 0);
+        box.addView(tvV);
+
+        out[idx] = tvV;
+        return box;
+    }
+
+    private void updateTrainingPeriodTabs() {
+        if (segTrain7d == null || segTrain30d == null) return;
+        segTrain7d.setBackground(trainingMonthMode ? null : LiquidGlass.activeChip(this, 9f));
+        segTrain7d.setTextColor(trainingMonthMode ? LiquidGlass.C_TERTIARY : LiquidGlass.C_TEXT);
+        segTrain30d.setBackground(trainingMonthMode ? LiquidGlass.activeChip(this, 9f) : null);
+        segTrain30d.setTextColor(trainingMonthMode ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
+    }
+
+    // ── Frosted Bottom Sheet Factory & All Modal Flows ────────────────────────
+
+    private GlassBottomSheet openSheet(String title, String subtitle) {
+        if (activeSheet != null && activeSheet.isShowing()) {
+            activeSheet.dismiss();
+        }
+        GlassBottomSheet sheet = new GlassBottomSheet(
+                this, rootHost, mainContentLayer, title, subtitle, reducedMotion);
+        activeSheet = sheet;
+        sheet.setOnDismissListener(() -> {
+            if (activeSheet == sheet) activeSheet = null;
+        });
+        return sheet;
+    }
+
+    private void showHrSessionPickerSheet() {
+        GlassBottomSheet sheet = openSheet("Watch 4S Heart Rate",
+                hrSessions.isEmpty() ? "Record Spinning on Watch 4S and sync Haylou Fun" : hrSessions.size() + " saved workout session(s)");
+        LinearLayout box = sheet.getContentContainer();
+
+        if (hrSessions.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("No Watch 4S HR sessions saved yet. Open Haylou Fun to sync your watch, or restore a JSON backup.");
+            empty.setTextColor(LiquidGlass.C_SECONDARY);
+            empty.setTextSize(14f);
+            empty.setPadding(dp(4), dp(8), dp(4), dp(16));
+            box.addView(empty);
+        } else {
+            LinearLayout listCard = makeGlassCard();
+            for (int i = 0; i < hrSessions.size(); i++) {
+                final int idx = i;
+                HrAligner.HrSession s = hrSessions.get(i);
+                if (i > 0) listCard.addView(makeInsetDivider());
+
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(16), dp(13), dp(16), dp(13));
+                LiquidGlass.attachPressPhysics(row, false, reducedMotion);
+                row.setOnClickListener(v -> {
+                    selectedSessionIdx = idx;
+                    manualOffsetSec = 0L;
+                    updateSegmentedOffsetVisual();
+                    updateSelectedSessionDetails();
+                    recomputeMerge();
+                    sheet.dismiss();
+                });
+
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView t1 = new TextView(this);
+                t1.setText(fmtDateTime.format(new Date(s.startTimeMs)) + " · " + s.sportTypeName());
+                t1.setTextColor(LiquidGlass.C_TEXT);
+                t1.setTextSize(14.5f);
+                t1.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                col.addView(t1);
+
+                TextView t2 = new TextView(this);
+                t2.setText(String.format(Locale.US, "Avg %d bpm · %d–%d bpm · %d pts",
+                        s.avgValidBpm(), s.minValidBpm(), s.maxValidBpm(), s.validSampleCount()));
+                t2.setTextColor(LiquidGlass.C_TERTIARY);
+                t2.setTextSize(12f);
+                t2.setFontFeatureSettings("tnum");
+                t2.setPadding(0, dp(2), 0, 0);
+                col.addView(t2);
+                row.addView(col);
+
+                if (idx == selectedSessionIdx) {
+                    TextView chk = new TextView(this);
+                    chk.setText("✓");
+                    chk.setTextColor(LiquidGlass.C_GREEN);
+                    chk.setTextSize(17f);
+                    chk.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                    row.addView(chk);
+                }
+                listCard.addView(row);
+            }
+            box.addView(listCard);
+        }
+        sheet.show();
+    }
+
+    private void showShareCardSheet() {
+        if (currentFitSummary == null) return;
+        GlassBottomSheet sheet = openSheet("Share Ride Card", "High-res 1080×1350 PNG via Share Sheet");
+        LinearLayout box = sheet.getContentContainer();
+
+        TextView desc = new TextView(this);
+        desc.setText("Choose Dark Liquid Glass for chat/feeds or Transparent Sticker to drop directly over a ride photo in Stories.");
+        desc.setTextColor(LiquidGlass.C_SECONDARY);
+        desc.setTextSize(13.5f);
+        desc.setPadding(dp(4), 0, dp(4), dp(16));
+        box.addView(desc);
+
+        TextView btnGlass = makeCoralPill("Dark Liquid Glass Card", true);
+        btnGlass.setOnClickListener(v -> {
+            sheet.dismiss();
+            exportAndShareCard(false);
+        });
+        box.addView(btnGlass);
+
+        TextView btnSticker = makeWhitePill("Transparent Story Sticker", true);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(10);
+        btnSticker.setLayoutParams(slp);
+        btnSticker.setOnClickListener(v -> {
+            sheet.dismiss();
+            exportAndShareCard(true);
+        });
+        box.addView(btnSticker);
+
+        sheet.show();
+    }
+
+    private void exportAndShareCard(final boolean transparentSticker) {
+        if (currentFitSummary == null) return;
+        final FitHrInjector.FitSummary sum = currentFitSummary;
+        final FitHrInjector.MergeResult mr = currentMerge;
+        final String title = etRideTitle != null && etRideTitle.getText() != null
+                ? etRideTitle.getText().toString().trim() : "";
+        final int avg = mr != null ? mr.avgBpm : sum.nativeAvgBpm;
+        final int max = mr != null ? mr.maxBpm : sum.nativeMaxBpm;
+        final int[] hrSpark = mr != null ? mr.sparklineBpm : sum.nativeHrSparklineBpm;
+        final int[] routeHr = mr != null ? mr.routeMergedHr : sum.routeNativeHr;
+        final FitHrInjector.RideAnalytics an = mr != null ? mr.analytics : sum.nativeAnalytics;
+
+        showStatus("Rendering ride card...", LiquidGlass.C_TEXT);
+        executor.execute(() -> {
+            try {
+                final Uri uri = RideCardExporter.exportRideCard(
+                        MainActivity.this, title, sum, avg, max, hrSpark, routeHr, an, transparentSticker);
+                runOnUiThread(() -> {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("image/png");
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(send, "Share Ride Card"));
+                    showStatus("Ride card ready to share.", LiquidGlass.C_GREEN);
+                });
+            } catch (final Exception e) {
+                runOnUiThread(() -> showStatus("Card export failed: " + e.getMessage(), LiquidGlass.C_RED));
+            }
+        });
+    }
+
+    private void showAllRecentRidesSheet() {
+        List<RideArchiveStore.RideRecord> all = RideArchiveStore.loadAll(this);
+        GlassBottomSheet sheet = openSheet("Recent Rides", all.size() + " archived ride(s)");
+        LinearLayout box = sheet.getContentContainer();
+
+        LinearLayout listCard = makeGlassCard();
+        for (int i = 0; i < all.size(); i++) {
+            if (i > 0) listCard.addView(makeInsetDivider());
+            listCard.addView(buildRecentRideRow(all.get(i), sheet));
+        }
+        box.addView(listCard);
+        sheet.show();
+    }
+
+    private void showSkipOldRidesSheet() {
+        GlassBottomSheet sheet = openSheet("Skip Old Rides on XOSS?",
+                "Marks existing rides on your head unit as already synced");
+        LinearLayout box = sheet.getContentContainer();
+
+        TextView msg = new TextView(this);
+        msg.setText("Clears pending files and updates your XOSS baseline to right now. Only new rides recorded after now will sync automatically.");
+        msg.setTextColor(LiquidGlass.C_SECONDARY);
+        msg.setTextSize(14f);
+        msg.setPadding(dp(4), 0, dp(4), dp(18));
+        box.addView(msg);
+
+        TextView btnConfirm = makeCoralPill("Skip Old Rides", true);
+        btnConfirm.setOnClickListener(v -> {
+            int cleared = XossSyncStore.clearPendingFits(MainActivity.this);
+            File latestReady = XossSyncStore.getLatestReadyFit(MainActivity.this);
+            if (latestReady != null) {
+                XossSyncStore.markUploadedReadyFile(MainActivity.this, latestReady.getName());
+            }
+            XossSyncStore.resetBaselineToNow(MainActivity.this);
+            XossSyncStore.setLastStatus(MainActivity.this,
+                    "Cleared " + cleared + " cached ride(s). Existing XOSS rides will be skipped.", false);
+            refreshXossBleCard();
+            if (XossSyncStore.isPaired(MainActivity.this)
+                    && XossBleSyncService.hasBlePermissions(MainActivity.this)) {
+                XossBleSyncService.requestSync(MainActivity.this, false);
+            }
+            sheet.dismiss();
+        });
+        box.addView(btnConfirm);
+        sheet.show();
+    }
+
+    private void showPrivacyCropSheet() {
+        GlassBottomSheet sheet = openSheet("Home Privacy Crop",
+                "Trims start & end GPS points on export without altering originals");
+        LinearLayout box = sheet.getContentContainer();
+
+        LinearLayout card = makeGlassCard();
+        LinearLayout toggleRow = new LinearLayout(this);
+        toggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        toggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        toggleRow.setPadding(dp(16), dp(14), dp(14), dp(14));
+
+        TextView tvEn = new TextView(this);
+        tvEn.setText("Enable Privacy Crop");
+        tvEn.setTextColor(LiquidGlass.C_TEXT);
+        tvEn.setTextSize(15f);
+        tvEn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        toggleRow.addView(tvEn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final Switch sw = new Switch(this);
+        sw.setChecked(PrivacyCropStore.isEnabled(this));
+        sw.setOnCheckedChangeListener((b, c) -> {
+            b.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            PrivacyCropStore.setEnabled(MainActivity.this, c);
+            refreshPrivacyCard();
+        });
+        toggleRow.addView(sw);
+        card.addView(toggleRow);
+
+        card.addView(makeInsetDivider());
+
+        // Home point info + 1-tap "Use Current Ride Start"
+        LinearLayout homeRow = new LinearLayout(this);
+        homeRow.setOrientation(LinearLayout.VERTICAL);
+        homeRow.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        final TextView tvHomeVal = new TextView(this);
+        tvHomeVal.setText("Home point: " + PrivacyCropStore.formatHomeCoords(this));
+        tvHomeVal.setTextColor(LiquidGlass.C_SECONDARY);
+        tvHomeVal.setTextSize(13f);
+        tvHomeVal.setFontFeatureSettings("tnum");
+        homeRow.addView(tvHomeVal);
+
+        LinearLayout homeBtns = new LinearLayout(this);
+        homeBtns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams hblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hblp.topMargin = dp(10);
+        homeBtns.setLayoutParams(hblp);
+
+        TextView btnSetFromRide = makeWhitePill("Use Loaded Ride Start", false);
+        boolean hasRideGps = currentFitSummary != null && !Double.isNaN(currentFitSummary.startLatDeg);
+        setControlEnabled(btnSetFromRide, hasRideGps);
+        btnSetFromRide.setOnClickListener(v -> {
+            if (currentFitSummary != null && !Double.isNaN(currentFitSummary.startLatDeg)) {
+                PrivacyCropStore.saveHomeLocation(MainActivity.this,
+                        currentFitSummary.startLatDeg, currentFitSummary.startLonDeg);
+                PrivacyCropStore.setEnabled(MainActivity.this, true);
+                sw.setChecked(true);
+                tvHomeVal.setText("Home point: " + PrivacyCropStore.formatHomeCoords(MainActivity.this));
+                refreshPrivacyCard();
+                showStatus("Saved home privacy zone from ride start.", LiquidGlass.C_GREEN);
+            }
+        });
+        homeBtns.addView(btnSetFromRide, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnClearHome = makeFrostedPill("Clear", false);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = dp(8);
+        btnClearHome.setLayoutParams(clp);
+        btnClearHome.setOnClickListener(v -> {
+            PrivacyCropStore.clearHomeLocation(MainActivity.this);
+            tvHomeVal.setText("Home point: Not set");
+            refreshPrivacyCard();
+        });
+        homeBtns.addView(btnClearHome);
+        homeRow.addView(homeBtns);
+        card.addView(homeRow);
+
+        card.addView(makeInsetDivider());
+
+        // Radius chips: 200m | 350m | 500m
+        LinearLayout radBox = new LinearLayout(this);
+        radBox.setOrientation(LinearLayout.VERTICAL);
+        radBox.setPadding(dp(16), dp(12), dp(16), dp(12));
+        TextView tvRad = new TextView(this);
+        tvRad.setText("Home Radius");
+        tvRad.setTextColor(LiquidGlass.C_TERTIARY);
+        tvRad.setTextSize(12f);
+        radBox.addView(tvRad);
+
+        final int[] radOptions = {200, 350, 500};
+        final TextView[] radViews = new TextView[radOptions.length];
+        LinearLayout radTrack = new LinearLayout(this);
+        radTrack.setOrientation(LinearLayout.HORIZONTAL);
+        radTrack.setBackground(LiquidGlass.well(this, 12f));
+        radTrack.setPadding(dp(3), dp(3), dp(3), dp(3));
+        LinearLayout.LayoutParams rtlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rtlp.topMargin = dp(8);
+        radTrack.setLayoutParams(rtlp);
+        int curRad = PrivacyCropStore.getRadiusMeters(this);
+        for (int i = 0; i < radOptions.length; i++) {
+            final int rv = radOptions[i];
+            TextView tv = makeMiniSegment(rv + "m", Math.abs(curRad - rv) <= 60);
+            tv.setGravity(Gravity.CENTER);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tv.setOnClickListener(v -> {
+                PrivacyCropStore.setRadiusMeters(MainActivity.this, rv);
+                for (int j = 0; j < radViews.length; j++) {
+                    boolean sel = (radOptions[j] == rv);
+                    radViews[j].setBackground(sel ? LiquidGlass.activeChip(MainActivity.this, 9f) : null);
+                    radViews[j].setTextColor(sel ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
+                }
+                refreshPrivacyCard();
+            });
+            radViews[i] = tv;
+            radTrack.addView(tv);
+        }
+        radBox.addView(radTrack);
+        card.addView(radBox);
+
+        card.addView(makeInsetDivider());
+
+        // Start/End Time Trim chips: 0s | 30s | 60s
+        LinearLayout trimBox = new LinearLayout(this);
+        trimBox.setOrientation(LinearLayout.VERTICAL);
+        trimBox.setPadding(dp(16), dp(12), dp(16), dp(14));
+        TextView tvTr = new TextView(this);
+        tvTr.setText("Start & End Time Trim");
+        tvTr.setTextColor(LiquidGlass.C_TERTIARY);
+        tvTr.setTextSize(12f);
+        trimBox.addView(tvTr);
+
+        final int[] trimOptions = {0, 30, 60};
+        final TextView[] trimViews = new TextView[trimOptions.length];
+        LinearLayout trimTrack = new LinearLayout(this);
+        trimTrack.setOrientation(LinearLayout.HORIZONTAL);
+        trimTrack.setBackground(LiquidGlass.well(this, 12f));
+        trimTrack.setPadding(dp(3), dp(3), dp(3), dp(3));
+        LinearLayout.LayoutParams ttlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ttlp.topMargin = dp(8);
+        trimTrack.setLayoutParams(ttlp);
+        int curTrim = PrivacyCropStore.getTrimSeconds(this);
+        for (int i = 0; i < trimOptions.length; i++) {
+            final int tvSec = trimOptions[i];
+            TextView tv = makeMiniSegment(tvSec == 0 ? "Off" : (tvSec + "s"), curTrim == tvSec);
+            tv.setGravity(Gravity.CENTER);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tv.setOnClickListener(v -> {
+                PrivacyCropStore.setTrimSeconds(MainActivity.this, tvSec);
+                for (int j = 0; j < trimViews.length; j++) {
+                    boolean sel = (trimOptions[j] == tvSec);
+                    trimViews[j].setBackground(sel ? LiquidGlass.activeChip(MainActivity.this, 9f) : null);
+                    trimViews[j].setTextColor(sel ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
+                }
+                refreshPrivacyCard();
+            });
+            trimViews[i] = tv;
+            trimTrack.addView(tv);
+        }
+        trimBox.addView(trimTrack);
+        card.addView(trimBox);
+
+        box.addView(card);
+        sheet.show();
+    }
+
+    private EditText makeSheetInput(String hint, String value, int inputType) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setHintTextColor(LiquidGlass.C_TERTIARY);
+        et.setTextColor(LiquidGlass.C_TEXT);
+        et.setTextSize(14.5f);
+        et.setSingleLine(true);
+        et.setInputType(inputType);
+        et.setText(value);
+        et.setBackground(LiquidGlass.well(this, 13f));
+        et.setPadding(dp(14), dp(12), dp(14), dp(12));
+        return et;
+    }
+
+    private void showIntervalsSetupSheet() {
+        GlassBottomSheet sheet = openSheet("Intervals.icu & HR Zones",
+                "$0 cloud analytics, Fitness CTL/ATL/TSB & .fit archive");
+        LinearLayout box = sheet.getContentContainer();
+
+        TextView help = new TextView(this);
+        help.setText("1. Sign in free at intervals.icu\n2. Open Settings → Developer Settings → API Key\n3. Paste your key below and tap Save & Verify.");
+        help.setTextColor(LiquidGlass.C_SECONDARY);
+        help.setTextSize(13f);
+        help.setLineSpacing(dp(3), 1.0f);
+        help.setPadding(dp(4), 0, dp(4), dp(14));
+        box.addView(help);
+
+        final EditText etKey = makeSheetInput("Personal API Key", IntervalsClient.getApiKey(this),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        box.addView(etKey, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout autoRow = new LinearLayout(this);
+        autoRow.setOrientation(LinearLayout.HORIZONTAL);
+        autoRow.setGravity(Gravity.CENTER_VERTICAL);
+        autoRow.setPadding(dp(4), dp(14), dp(4), dp(14));
+        TextView tvAu = new TextView(this);
+        tvAu.setText("Auto-upload every merged ride (0 taps)");
+        tvAu.setTextColor(LiquidGlass.C_TEXT);
+        tvAu.setTextSize(14f);
+        autoRow.addView(tvAu, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final Switch swAuto = new Switch(this);
+        swAuto.setChecked(IntervalsClient.isAutoUploadEnabled(this));
+        autoRow.addView(swAuto);
+        box.addView(autoRow);
+
+        LinearLayout hrRow = new LinearLayout(this);
+        hrRow.setOrientation(LinearLayout.HORIZONTAL);
+        final EditText etMaxHr = makeSheetInput("Max HR (190)", String.valueOf(IntervalsClient.getMaxHr(this)),
+                InputType.TYPE_CLASS_NUMBER);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mlp.rightMargin = dp(8);
+        hrRow.addView(etMaxHr, mlp);
+
+        final EditText etRestHr = makeSheetInput("Rest HR (60)", String.valueOf(IntervalsClient.getRestingHr(this)),
+                InputType.TYPE_CLASS_NUMBER);
+        hrRow.addView(etRestHr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(hrRow);
+
+        TextView btnSave = makeWhitePill("Save & Verify", true);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(16);
+        btnSave.setLayoutParams(slp);
+        btnSave.setOnClickListener(v -> {
+            IntervalsClient.setAutoUploadEnabled(MainActivity.this, swAuto.isChecked());
+            try {
+                int mx = Integer.parseInt(etMaxHr.getText().toString().trim());
+                int rs = Integer.parseInt(etRestHr.getText().toString().trim());
+                IntervalsClient.saveHrSettings(MainActivity.this, mx, rs);
+            } catch (NumberFormatException ignored) {}
+
+            final String key = etKey.getText().toString().trim();
+            sheet.dismiss();
+            if (key.isEmpty()) {
+                refreshIntervalsCard();
+                recomputeMerge();
+                showStatus("Saved HR Zones (" + IntervalsClient.getMaxHr(MainActivity.this)
+                        + "/" + IntervalsClient.getRestingHr(MainActivity.this) + " bpm).", LiquidGlass.C_GREEN);
+                return;
+            }
+            showStatus("Verifying Intervals.icu key...", LiquidGlass.C_TEXT);
+            executor.execute(() -> {
+                try {
+                    final IntervalsProtocol.AthleteProfile prof = IntervalsClient.verifyAndSaveKey(MainActivity.this, key);
+                    IntervalsClient.fetchWellnessIfStale(MainActivity.this, true);
+                    runOnUiThread(() -> {
+                        refreshIntervalsCard();
+                        refreshTrainingSummary();
+                        recomputeMerge();
+                        String who = prof.name.isEmpty() ? prof.id : prof.name;
+                        showStatus("Intervals.icu connected" + (who.isEmpty() ? "." : " as " + who + "."), LiquidGlass.C_GREEN);
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(() -> showStatus("Intervals.icu error: " + e.getMessage(), LiquidGlass.C_RED));
+                }
+            });
+        });
+        box.addView(btnSave);
+
+        if (IntervalsClient.isConfigured(this)) {
+            TextView btnDisc = makeTextAction("Disconnect Intervals.icu", LiquidGlass.C_RED);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.topMargin = dp(6);
+            btnDisc.setLayoutParams(dlp);
+            btnDisc.setOnClickListener(v -> {
+                IntervalsClient.disconnect(MainActivity.this);
+                refreshIntervalsCard();
+                refreshTrainingSummary();
+                showStatus("Disconnected Intervals.icu.", LiquidGlass.C_SECONDARY);
+                sheet.dismiss();
+            });
+            box.addView(btnDisc);
+        }
+        sheet.show();
+    }
+
+    private void showStravaSetupSheet() {
+        GlassBottomSheet sheet = openSheet("Strava API (Paid Sub)",
+                "Optional OAuth2 upload — free accounts use Upload to Strava (Free)");
+        LinearLayout box = sheet.getContentContainer();
+
+        TextView help = new TextView(this);
+        help.setText("1. Visit strava.com/settings/api\n2. Set Authorization Callback Domain to: localhost\n3. Paste your Client ID & Client Secret below.");
+        help.setTextColor(LiquidGlass.C_SECONDARY);
+        help.setTextSize(13f);
+        help.setLineSpacing(dp(3), 1.0f);
+        help.setPadding(dp(4), 0, dp(4), dp(14));
+        box.addView(help);
+
+        final EditText etId = makeSheetInput("Strava Client ID", StravaClient.getClientId(this), InputType.TYPE_CLASS_NUMBER);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.bottomMargin = dp(10);
+        box.addView(etId, ilp);
+
+        final EditText etSecret = makeSheetInput("Strava Client Secret", StravaClient.getClientSecret(this),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(etSecret, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView btnConn = makeCoralPill("Connect Strava API", true);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(16);
+        btnConn.setLayoutParams(clp);
+        btnConn.setOnClickListener(v -> {
+            String cid = etId.getText().toString().trim();
+            String csec = etSecret.getText().toString().trim();
+            if (cid.isEmpty() || csec.isEmpty()) {
+                showStatus("Enter both Client ID and Client Secret.", LiquidGlass.C_AMBER);
+                return;
+            }
+            StravaClient.saveCredentials(MainActivity.this, cid, csec);
+            sheet.dismiss();
+            Intent auth = new Intent(Intent.ACTION_VIEW, StravaClient.buildAuthorizeUri(cid));
+            Bundle extras = new Bundle();
+            extras.putBinder("android.support.customtabs.extra.SESSION", null);
+            auth.putExtras(extras);
+            startActivity(auth);
+        });
+        box.addView(btnConn);
+
+        if (StravaClient.isConnected(this)) {
+            TextView btnDisc = makeTextAction("Disconnect Strava API", LiquidGlass.C_RED);
+            btnDisc.setOnClickListener(v -> {
+                StravaClient.disconnect(MainActivity.this);
+                refreshStravaHeader();
+                showStatus("Disconnected Strava API.", LiquidGlass.C_SECONDARY);
+                sheet.dismiss();
+            });
+            box.addView(btnDisc);
+        }
+        sheet.show();
+    }
+
+    private void showXossPairScannerSheet() {
+        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter adapter = bm == null ? null : bm.getAdapter();
+        if (adapter == null || !adapter.isEnabled()) {
+            showStatus("Turn on Bluetooth and power on your XOSS G+ Gen2.", LiquidGlass.C_AMBER);
+            return;
+        }
+        final BluetoothLeScanner scanner = adapter.getBluetoothLeScanner();
+        if (scanner == null) {
+            showStatus("BLE scanner unavailable.", LiquidGlass.C_RED);
+            return;
+        }
+
+        final GlassBottomSheet sheet = openSheet("Pair XOSS Bike Computer", "Power on your XOSS G+ Gen2 nearby");
+        LinearLayout box = sheet.getContentContainer();
+
+        final LinearLayout listCard = makeGlassCard();
+        final TextView scanningRow = new TextView(this);
+        scanningRow.setText("Scanning for nearby BLE devices...");
+        scanningRow.setTextColor(LiquidGlass.C_SECONDARY);
+        scanningRow.setTextSize(13.5f);
+        scanningRow.setPadding(dp(16), dp(16), dp(16), dp(16));
+        listCard.addView(scanningRow);
+        box.addView(listCard);
+
+        final LinkedHashMap<String, String> foundNames = new LinkedHashMap<>();
+        final LinkedHashMap<String, Boolean> foundIsXoss = new LinkedHashMap<>();
+        final boolean[] scanning = {true};
+
+        final ScanCallback cb = new ScanCallback() {
+            @Override
+            public void onScanResult(int callbackType, ScanResult res) {
+                if (res == null || res.getDevice() == null) return;
+                BluetoothDevice dev = res.getDevice();
+                String mac = dev.getAddress();
+                if (mac == null) return;
+                String name = null;
+                try { name = dev.getName(); } catch (SecurityException ignored) {}
+                if ((name == null || name.trim().isEmpty()) && res.getScanRecord() != null) {
+                    name = res.getScanRecord().getDeviceName();
+                }
+                boolean hasXossSvc = false;
+                if (res.getScanRecord() != null && res.getScanRecord().getServiceUuids() != null) {
+                    for (ParcelUuid pu : res.getScanRecord().getServiceUuids()) {
+                        if (pu != null && XossProtocol.SERVICE_XOSS.equals(pu.getUuid())) {
+                            hasXossSvc = true;
+                            break;
+                        }
+                    }
+                }
+                boolean looksXoss = hasXossSvc || XossProtocol.looksLikeXossDevice(name);
+                if (!looksXoss && (name == null || name.trim().isEmpty())) return;
+                String labelName = (name == null || name.trim().isEmpty()) ? "XOSS Device" : name.trim();
+                boolean changed = !foundNames.containsKey(mac) || (!Boolean.TRUE.equals(foundIsXoss.get(mac)) && looksXoss);
+                foundNames.put(mac, labelName);
+                foundIsXoss.put(mac, looksXoss);
+                if (!changed) return;
+
+                mainHandler.post(() -> {
+                    listCard.removeAllViews();
+                    List<String> ordered = new ArrayList<>();
+                    for (Map.Entry<String, String> e : foundNames.entrySet()) {
+                        if (Boolean.TRUE.equals(foundIsXoss.get(e.getKey()))) ordered.add(e.getKey());
+                    }
+                    for (Map.Entry<String, String> e : foundNames.entrySet()) {
+                        if (!Boolean.TRUE.equals(foundIsXoss.get(e.getKey()))) ordered.add(e.getKey());
+                    }
+                    for (int i = 0; i < ordered.size(); i++) {
+                        final String devMac = ordered.get(i);
+                        final String devNm = foundNames.get(devMac);
+                        boolean isX = Boolean.TRUE.equals(foundIsXoss.get(devMac));
+                        if (i > 0) listCard.addView(makeInsetDivider());
+
+                        LinearLayout r = new LinearLayout(MainActivity.this);
+                        r.setOrientation(LinearLayout.HORIZONTAL);
+                        r.setGravity(Gravity.CENTER_VERTICAL);
+                        r.setPadding(dp(16), dp(13), dp(16), dp(13));
+                        LiquidGlass.attachPressPhysics(r, false, reducedMotion);
+                        r.setOnClickListener(v -> {
+                            XossSyncStore.savePairedDevice(MainActivity.this, devMac, devNm);
+                            XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
+                            XossSyncTileService.requestTileRefresh(MainActivity.this);
+                            refreshXossBleCard();
+                            showStatus("Paired " + devNm + ". Tap Sync to baseline.", LiquidGlass.C_GREEN);
+                            sheet.dismiss();
+                        });
+
+                        LinearLayout c = new LinearLayout(MainActivity.this);
+                        c.setOrientation(LinearLayout.VERTICAL);
+                        c.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        TextView t1 = new TextView(MainActivity.this);
+                        t1.setText(devNm);
+                        t1.setTextColor(LiquidGlass.C_TEXT);
+                        t1.setTextSize(15f);
+                        t1.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                        c.addView(t1);
+                        TextView t2 = new TextView(MainActivity.this);
+                        t2.setText(devMac);
+                        t2.setTextColor(LiquidGlass.C_TERTIARY);
+                        t2.setTextSize(12f);
+                        t2.setFontFeatureSettings("tnum");
+                        c.addView(t2);
+                        r.addView(c);
+
+                        if (isX) {
+                            TextView tag = makeFrostedPill("XOSS", false);
+                            tag.setTextColor(LiquidGlass.C_GREEN);
+                            tag.setTextSize(11f);
+                            tag.setMinHeight(dp(26));
+                            tag.setPadding(dp(10), dp(4), dp(10), dp(4));
+                            r.addView(tag);
+                        }
+                        listCard.addView(r);
+                    }
+                });
+            }
+        };
+
+        Runnable stopScan = () -> {
+            if (scanning[0]) {
+                scanning[0] = false;
+                try { scanner.stopScan(cb); } catch (Throwable ignored) {}
+            }
+        };
+
+        if (XossSyncStore.isPaired(this)) {
+            TextView btnForget = makeTextAction("Forget Paired Unit", LiquidGlass.C_RED);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flp.topMargin = dp(10);
+            btnForget.setLayoutParams(flp);
+            btnForget.setOnClickListener(v -> {
+                stopScan.run();
+                XossSyncStore.clearPairedDevice(MainActivity.this);
+                XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
+                XossSyncTileService.requestTileRefresh(MainActivity.this);
+                refreshXossBleCard();
+                sheet.dismiss();
+            });
+            box.addView(btnForget);
+        }
+
+        sheet.setOnDismissListener(() -> {
+            stopScan.run();
+            if (activeSheet == sheet) activeSheet = null;
+        });
+
+        try {
+            ScanSettings settings = new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_BALANCED).build();
+            scanner.startScan(null, settings, cb);
+            mainHandler.postDelayed(stopScan, 10_000L);
+        } catch (SecurityException se) {
+            showStatus("Bluetooth scan permission denied.", LiquidGlass.C_RED);
+            return;
+        }
+        sheet.show();
+    }
+
+    // ── Shared Actions & Telemetry Updates ────────────────────────────────────
+
+    private void applyTitlePreset(String preset) {
+        if (etRideTitle == null) return;
+        if ("Auto".equals(preset)) {
+            userEditedTitle = false;
+            populateAutoTitle();
+            return;
+        }
+        userEditedTitle = true;
+        String prefix = "";
+        if (currentFitSummary != null && currentFitSummary.firstTimestampUnixSec > 0L) {
+            Calendar cal = Calendar.getInstance();
+            cal.setTimeInMillis(currentFitSummary.firstTimestampUnixSec * 1000L);
+            int h = cal.get(Calendar.HOUR_OF_DAY);
+            if (h >= 5 && h < 11) prefix = "Morning ";
+            else if (h >= 11 && h < 14) prefix = "Midday ";
+            else if (h >= 14 && h < 17) prefix = "Afternoon ";
+            else if (h >= 17 && h < 21) prefix = "Evening ";
+            else prefix = "Night ";
+        }
+        etRideTitle.setText(prefix + preset);
+    }
+
+    private void populateAutoTitle() {
+        if (etRideTitle == null || userEditedTitle || currentFitSummary == null) return;
+        Calendar cal = Calendar.getInstance();
+        if (currentFitSummary.firstTimestampUnixSec > 0L) {
+            cal.setTimeInMillis(currentFitSummary.firstTimestampUnixSec * 1000L);
+        }
+        FitHrInjector.RideAnalytics an = currentMerge != null ? currentMerge.analytics : currentFitSummary.nativeAnalytics;
+        etRideTitle.setText(FitHrInjector.suggestRideTitle(currentFitSummary, an, cal.get(Calendar.HOUR_OF_DAY)));
+    }
+
+    private void runAutoAlignOffset() {
+        if (currentRawFit == null || selectedSessionIdx < 0 || selectedSessionIdx >= hrSessions.size()) return;
+        final byte[] fitSnap = currentRawFit;
+        final HrAligner.HrSession sess = hrSessions.get(selectedSessionIdx);
+        setControlEnabled(btnAutoAlignHr, false);
+        showStatus("Aligning Watch 4S HR to ride effort...", LiquidGlass.C_TEXT);
+        executor.execute(() -> {
+            final FitHrInjector.AutoAlignResult res = FitHrInjector.estimateBestOffsetSec(fitSnap, sess);
+            runOnUiThread(() -> {
+                setControlEnabled(btnAutoAlignHr, true);
+                manualOffsetSec = res.bestOffsetSec;
+                updateSegmentedOffsetVisual();
+                recomputeMerge();
+                String msg = res.bestOffsetSec == 0L
+                        ? String.format(Locale.US, "Already aligned (0s · %.0f%% overlap)", res.coveragePct)
+                        : String.format(Locale.US, "Snapped HR offset to %+ds (%.0f%% overlap)", res.bestOffsetSec, res.coveragePct);
+                showStatus(msg, LiquidGlass.C_GREEN);
+            });
+        });
+    }
 
     private void openFitPicker() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1280,39 +2430,33 @@ public final class MainActivity extends Activity {
             TextView seg = segOffsetButtons[i];
             if (seg == null) continue;
             if (i == 2 && manualOffsetSec == 0L) {
-                seg.setBackground(roundedBg(C_FILL_ACTIVE, C_RIM, 9));
-                seg.setTextColor(C_TEXT);
+                seg.setBackground(LiquidGlass.activeChip(this, 9f));
+                seg.setTextColor(LiquidGlass.C_TEXT);
             } else if (i == 2) {
                 seg.setBackground(null);
-                seg.setTextColor(C_BLUE);
+                seg.setTextColor(LiquidGlass.C_ALPINE);
             } else {
                 seg.setBackground(null);
-                seg.setTextColor(C_SECONDARY);
+                seg.setTextColor(LiquidGlass.C_SECONDARY);
             }
         }
     }
 
-    private void confirmSkipOldRides() {
-        new AlertDialog.Builder(this)
-                .setTitle("Skip Old Rides on XOSS?")
-                .setMessage("Clears queued files and marks all rides currently stored on your XOSS G+ Gen2 as skipped. Only new rides recorded after now will sync.")
-                .setPositiveButton("Skip Old Rides", (d, w) -> {
-                    int cleared = XossSyncStore.clearPendingFits(MainActivity.this);
-                    File latestReady = XossSyncStore.getLatestReadyFit(MainActivity.this);
-                    if (latestReady != null) {
-                        XossSyncStore.markUploadedReadyFile(MainActivity.this, latestReady.getName());
-                    }
-                    XossSyncStore.resetBaselineToNow(MainActivity.this);
-                    XossSyncStore.setLastStatus(MainActivity.this,
-                            "Cleared " + cleared + " cached ride(s). Existing XOSS rides will be skipped.", false);
-                    refreshXossBleCard();
-                    if (XossSyncStore.isPaired(MainActivity.this)
-                            && XossBleSyncService.hasBlePermissions(MainActivity.this)) {
-                        XossBleSyncService.requestSync(MainActivity.this, false);
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+    private void updateTransferProgressBar(int pct) {
+        if (progressWrap == null || progressFill == null || tvProgressPct == null) return;
+        if (pct < 0 || pct > 100) {
+            progressWrap.setVisibility(View.GONE);
+            return;
+        }
+        progressWrap.setVisibility(View.VISIBLE);
+        tvProgressPct.setText(pct + "%");
+        View parent = (View) progressFill.getParent();
+        int trackW = parent != null ? parent.getWidth() : dp(220);
+        if (trackW > 0) {
+            ViewGroup.LayoutParams lp = progressFill.getLayoutParams();
+            lp.width = Math.max(dp(10), Math.round(trackW * (pct / 100f)));
+            progressFill.setLayoutParams(lp);
+        }
     }
 
     // ── Intent Handling & Data Loading ────────────────────────────────────────
@@ -1326,20 +2470,20 @@ public final class MainActivity extends Activity {
             String err = data.getQueryParameter("error");
             final String code = data.getQueryParameter("code");
             if (err != null && !err.isEmpty()) {
-                showStatus("Strava authorization cancelled: " + err, C_ORANGE);
+                showStatus("Strava authorization cancelled: " + err, LiquidGlass.C_AMBER);
                 return;
             }
             if (code != null && !code.isEmpty()) {
-                showStatus("Finishing Strava sign-in...", C_TEXT);
+                showStatus("Finishing Strava sign-in...", LiquidGlass.C_TEXT);
                 executor.execute(() -> {
                     try {
                         final String name = StravaClient.exchangeCode(MainActivity.this, code);
                         runOnUiThread(() -> {
                             refreshStravaHeader();
-                            showStatus("Connected to Strava" + (name.isEmpty() ? "." : " as " + name + "."), C_GREEN);
+                            showStatus("Connected to Strava" + (name.isEmpty() ? "." : " as " + name + "."), LiquidGlass.C_GREEN);
                         });
                     } catch (final Exception e) {
-                        runOnUiThread(() -> showStatus("Strava sign-in failed: " + e.getMessage(), C_RED));
+                        runOnUiThread(() -> showStatus("Strava sign-in failed: " + e.getMessage(), LiquidGlass.C_RED));
                     }
                 });
             }
@@ -1381,7 +2525,7 @@ public final class MainActivity extends Activity {
     }
 
     private void importHrBackupFromUri(final Uri uri) {
-        showStatus("Importing HR backup JSON...", C_TEXT);
+        showStatus("Importing HR backup JSON...", LiquidGlass.C_TEXT);
         executor.execute(() -> {
             try {
                 byte[] raw = readAllBytes(uri);
@@ -1392,16 +2536,16 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     lastSessionsSignature = "";
                     reloadSessions(true);
-                    showStatus("Restored HR backup (" + s.heartrate.length + " samples).", C_GREEN);
+                    showStatus("Restored HR backup (" + s.heartrate.length + " samples).", LiquidGlass.C_GREEN);
                 });
             } catch (final Exception e) {
-                runOnUiThread(() -> showStatus("HR backup restore failed: " + e.getMessage(), C_RED));
+                runOnUiThread(() -> showStatus("HR backup restore failed: " + e.getMessage(), LiquidGlass.C_RED));
             }
         });
     }
 
     private void loadFitFromUri(final Uri uri) {
-        showStatus("Reading .fit file...", C_TEXT);
+        showStatus("Reading .fit file...", LiquidGlass.C_TEXT);
         executor.execute(() -> {
             try {
                 final String name = queryDisplayName(uri);
@@ -1411,7 +2555,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> applyLoadedFit(bytes, name, summary,
                         "Loaded " + name + " (" + summary.recordCount + " records)."));
             } catch (final Exception e) {
-                runOnUiThread(() -> showStatus("Could not parse .fit: " + e.getMessage(), C_RED));
+                runOnUiThread(() -> showStatus("Could not parse .fit: " + e.getMessage(), LiquidGlass.C_RED));
             }
         });
     }
@@ -1423,9 +2567,9 @@ public final class MainActivity extends Activity {
                 final FitHrInjector.FitSummary summary = FitHrInjector.inspect(
                         bytes, IntervalsClient.getMaxHr(MainActivity.this), IntervalsClient.getRestingHr(MainActivity.this));
                 runOnUiThread(() -> applyLoadedFit(bytes, f.getName(), summary,
-                        "Loaded synced ride: " + f.getName() + "."));
+                        "Loaded " + f.getName() + "."));
             } catch (final Exception e) {
-                runOnUiThread(() -> showStatus("Could not parse synced .fit: " + e.getMessage(), C_RED));
+                runOnUiThread(() -> showStatus("Could not parse .fit: " + e.getMessage(), LiquidGlass.C_RED));
             }
         });
     }
@@ -1436,13 +2580,15 @@ public final class MainActivity extends Activity {
         currentFitSummary = summary;
         manualOffsetSec = 0L;
         lastUploadedActivityId = 0L;
+        userEditedTitle = false;
         updateSegmentedOffsetVisual();
         btnViewStrava.setVisibility(View.GONE);
+        setControlEnabled(btnShareCardTop, true);
         updateFitCard();
         autoSelectMatchingSession();
         recomputeMerge();
-        showStatus(msg, C_GREEN);
-        // Glide smoothly into the Ride tab so the telemetry chart is immediately in view
+        populateAutoTitle();
+        showStatus(msg, LiquidGlass.C_GREEN);
         if (tabPager != null && tabPager.getCurrentPage() != TAB_RIDE) {
             tabPager.setCurrentPage(TAB_RIDE, true);
         }
@@ -1455,14 +2601,14 @@ public final class MainActivity extends Activity {
                 ? fmtDateTime.format(new Date(s.firstTimestampUnixSec * 1000L))
                 : "Unknown time";
         String crcNote = (s.headerCrcValid && s.fileCrcValid) ? "CRC OK" : "CRC warning";
-        tvFitInfo.setText(String.format(Locale.US, "%s  ·  %s\n%s  ·  %d recs  ·  %s",
+        tvFitInfo.setText(String.format(Locale.US, "%s · %s\n%s · %d recs · %s",
                 currentFitFilename, startStr, s.describeDevice(), s.recordCount, crcNote));
-        tvFitInfo.setTextColor(C_SECONDARY);
+        tvFitInfo.setTextColor(LiquidGlass.C_SECONDARY);
 
         if (tvOverviewFit != null) {
             tvOverviewFit.setText(String.format(Locale.US, "%s · %.2f km",
                     currentFitFilename, s.sessionDistanceM / 1000.0));
-            tvOverviewFit.setTextColor(C_SECONDARY);
+            tvOverviewFit.setTextColor(LiquidGlass.C_SECONDARY);
         }
     }
 
@@ -1492,18 +2638,12 @@ public final class MainActivity extends Activity {
         lastSessionsSignature = loaded.isEmpty() ? "empty"
                 : (loaded.size() + ":" + loaded.get(0).startTimeMs + ":" + loaded.get(0).heartrate.length);
 
-        List<String> labels = new ArrayList<>();
         if (hrSessions.isEmpty()) {
-            labels.add("No Watch 4S HR sessions yet");
             selectedSessionIdx = -1;
+            tvSelectedHrSession.setText("No Watch 4S HR sessions yet");
             tvSessionInfo.setText("Record Spinning on Watch 4S and sync in Haylou Fun.");
             if (tvOverviewHr != null) tvOverviewHr.setText("No Watch 4S HR sessions saved yet");
         } else {
-            for (HrAligner.HrSession s : hrSessions) {
-                String dt = fmtDateTime.format(new Date(s.startTimeMs));
-                labels.add(String.format(Locale.US, "%s — %s (%d pts · %d bpm)",
-                        dt, s.sportTypeName(), s.heartrate.length, s.avgValidBpm()));
-            }
             if (selectedSessionIdx < 0 || selectedSessionIdx >= hrSessions.size()) {
                 selectedSessionIdx = 0;
             }
@@ -1513,40 +2653,6 @@ public final class MainActivity extends Activity {
                         hrSessions.size(), fmtDateTime.format(new Date(first.startTimeMs)), first.avgValidBpm()));
             }
         }
-
-        updatingSpinner = true;
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                View v = super.getView(position, convertView, parent);
-                if (v instanceof TextView) {
-                    TextView tv = (TextView) v;
-                    tv.setTextColor(C_TEXT);
-                    tv.setTextSize(13.5f);
-                    tv.setFontFeatureSettings("tnum");
-                }
-                return v;
-            }
-
-            @Override
-            public View getDropDownView(int position, View convertView, ViewGroup parent) {
-                View v = super.getDropDownView(position, convertView, parent);
-                v.setBackgroundColor(C_SURFACE);
-                if (v instanceof TextView) {
-                    TextView tv = (TextView) v;
-                    tv.setTextColor(C_TEXT);
-                    tv.setTextSize(14f);
-                    tv.setPadding(dp(14), dp(12), dp(14), dp(12));
-                }
-                return v;
-            }
-        };
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spSessions.setAdapter(adapter);
-        if (selectedSessionIdx >= 0 && selectedSessionIdx < labels.size()) {
-            spSessions.setSelection(selectedSessionIdx);
-        }
-        updatingSpinner = false;
 
         if (autoMatch && currentFitSummary != null) {
             autoSelectMatchingSession();
@@ -1562,18 +2668,20 @@ public final class MainActivity extends Activity {
         int idx = hrSessions.indexOf(best);
         if (idx >= 0) {
             selectedSessionIdx = idx;
-            updatingSpinner = true;
-            spSessions.setSelection(idx);
-            updatingSpinner = false;
             updateSelectedSessionDetails();
         }
     }
 
     private void updateSelectedSessionDetails() {
-        if (selectedSessionIdx < 0 || selectedSessionIdx >= hrSessions.size()) return;
+        if (selectedSessionIdx < 0 || selectedSessionIdx >= hrSessions.size()) {
+            tvSelectedHrSession.setText("No Watch 4S HR sessions yet");
+            return;
+        }
         HrAligner.HrSession s = hrSessions.get(selectedSessionIdx);
+        tvSelectedHrSession.setText(String.format(Locale.US, "%s — %s (%d bpm)",
+                fmtDateTime.format(new Date(s.startTimeMs)), s.sportTypeName(), s.avgValidBpm()));
         tvSessionInfo.setText(String.format(Locale.US,
-                "%d samples  ·  dt %.1fs  ·  %d–%d bpm",
+                "%d samples · dt %.1fs · %d–%d bpm",
                 s.validSampleCount(), s.effectiveIntervalSec(), s.minValidBpm(), s.maxValidBpm()));
     }
 
@@ -1581,30 +2689,39 @@ public final class MainActivity extends Activity {
         if (currentRawFit == null || currentFitSummary == null) {
             currentMerge = null;
             metricGrid.setVisibility(View.GONE);
-            sparklineView.setRideData(new int[0], new float[0], Float.NaN, Float.NaN, null);
-            tvMetrics.setText("Pick a .fit file or sync XOSS to preview elevation & HR.");
-            tvMetrics.setTextColor(C_TERTIARY);
+            sparklineView.setTelemetry(new int[0], new float[0], null, null, null, Float.NaN, Float.NaN, null);
+            routeMapView.setRouteData(null, null, null, null, IntervalsClient.getMaxHr(this));
+            tvMetrics.setText("Pick a .fit file or sync XOSS to preview telemetry & GPS route.");
+            tvMetrics.setTextColor(LiquidGlass.C_TERTIARY);
             tvOffsetInfo.setText("Clock offset: Auto");
+            setControlEnabled(btnAutoAlignHr, false);
+            setControlEnabled(btnShareCardTop, false);
             updateExportButtonsEnabled(false);
             return;
         }
+        setControlEnabled(btnShareCardTop, true);
         if (selectedSessionIdx < 0 || selectedSessionIdx >= hrSessions.size()) {
             currentMerge = null;
             FitHrInjector.FitSummary s = currentFitSummary;
             populateMetricGrid(s, s.nativeAvgBpm, s.nativeAnalytics);
-            sparklineView.setRideData(
-                    s.nativeHrSparklineBpm, s.elevationSparklineM, s.minElevationM, s.maxElevationM, s.nativeAnalytics);
+            sparklineView.setTelemetry(
+                    s.nativeHrSparklineBpm, s.elevationSparklineM,
+                    s.speedSparklineKmh, s.distSparklineKm, s.elapsedSparklineSec,
+                    s.minElevationM, s.maxElevationM, s.nativeAnalytics);
+            routeMapView.setRouteData(s.routeLatDeg, s.routeLonDeg, s.routeSpeedKmh,
+                    s.routeNativeHr, IntervalsClient.getMaxHr(this));
+            setControlEnabled(btnAutoAlignHr, false);
             if (s.existingHrCount > 0) {
                 double pct = s.recordCount > 0 ? (s.existingHrCount * 100.0 / s.recordCount) : 0.0;
                 tvMetrics.setText(String.format(Locale.US,
-                        "Native HR %.1f%%  ·  Avg %d  ·  Max %d  ·  Min %d bpm",
+                        "Native HR %.1f%% · Avg %d · Max %d · Min %d bpm",
                         pct, s.nativeAvgBpm, s.nativeMaxBpm, s.nativeMinBpm));
-                tvMetrics.setTextColor(C_GREEN);
+                tvMetrics.setTextColor(LiquidGlass.C_GREEN);
             } else {
-                tvMetrics.setText("Elevation & speed ready — sync Watch 4S in Haylou Fun for HR.");
-                tvMetrics.setTextColor(C_SECONDARY);
+                tvMetrics.setText("Elevation & route ready — sync Watch 4S in Haylou Fun for HR.");
+                tvMetrics.setTextColor(LiquidGlass.C_SECONDARY);
             }
-            tvOffsetInfo.setText(String.format(Locale.US, "Elapsed %s  ·  Waiting for Watch 4S session",
+            tvOffsetInfo.setText(String.format(Locale.US, "Elapsed %s · Waiting for Watch 4S session",
                     formatDurationSec(s.effectiveElapsedSec())));
             updateExportButtonsEnabled(s.existingHrCount > 0);
             return;
@@ -1616,6 +2733,7 @@ public final class MainActivity extends Activity {
         final int maxHr = IntervalsClient.getMaxHr(this);
         final int restHr = IntervalsClient.getRestingHr(this);
         updateSelectedSessionDetails();
+        setControlEnabled(btnAutoAlignHr, true);
 
         executor.execute(() -> {
             try {
@@ -1625,25 +2743,30 @@ public final class MainActivity extends Activity {
                     currentMerge = mr;
                     FitHrInjector.FitSummary s = mr.originalSummary;
                     populateMetricGrid(s, mr.avgBpm, mr.analytics);
-                    sparklineView.setRideData(
-                            mr.sparklineBpm, s.elevationSparklineM, s.minElevationM, s.maxElevationM, mr.analytics);
+                    sparklineView.setTelemetry(
+                            mr.sparklineBpm, s.elevationSparklineM,
+                            s.speedSparklineKmh, s.distSparklineKm, s.elapsedSparklineSec,
+                            s.minElevationM, s.maxElevationM, mr.analytics);
+                    routeMapView.setRouteData(s.routeLatDeg, s.routeLonDeg, s.routeSpeedKmh,
+                            mr.routeMergedHr, mr.analytics.maxHrUsed);
 
                     double cov = mr.coveragePct();
-                    int covColor = cov >= 85.0 ? C_GREEN : (cov >= 50.0 ? C_ORANGE : C_RED);
+                    int covColor = cov >= 85.0 ? LiquidGlass.C_GREEN : (cov >= 50.0 ? LiquidGlass.C_AMBER : LiquidGlass.C_RED);
                     tvMetrics.setText(String.format(Locale.US,
-                            "HR Overlap %.1f%% (%d/%d)  ·  Avg %d  ·  Max %d  ·  Min %d bpm",
+                            "HR Overlap %.1f%% (%d/%d) · Avg %d · Max %d · Min %d bpm",
                             cov, mr.matchedRecords, mr.totalRecords, mr.avgBpm, mr.maxBpm, mr.minBpm));
                     tvMetrics.setTextColor(covColor);
 
                     long tzH = mr.alignment.autoTzShiftSec / 3600L;
-                    String warn = cov < 80.0 ? "  ·  Low overlap" : "";
+                    String warn = cov < 80.0 ? " · Low overlap" : "";
                     tvOffsetInfo.setText(String.format(Locale.US,
-                            "Elapsed %s  ·  TZ %+dh  ·  Offset %+ds  ·  Zones %d/%d%s",
+                            "Elapsed %s · TZ %+dh · Offset %+ds · Zones %d/%d%s",
                             formatDurationSec(s.effectiveElapsedSec()), tzH, mr.alignment.manualOffsetSec,
                             mr.analytics.maxHrUsed, mr.analytics.restingHrUsed, warn));
 
                     boolean ready = mr.mergedFit != null && mr.mergedFit.length > 16;
                     updateExportButtonsEnabled(ready);
+                    populateAutoTitle();
 
                     if (pendingAutoUpload) {
                         pendingAutoUpload = false;
@@ -1651,14 +2774,14 @@ public final class MainActivity extends Activity {
                             onUploadStravaClicked();
                         } else {
                             showStatus("Auto-upload paused (" + String.format(Locale.US, "%.0f%%", cov)
-                                    + " overlap). Adjust offset or check Watch 4S session.", C_ORANGE);
+                                    + " overlap). Tap Snap HR or check Watch 4S session.", LiquidGlass.C_AMBER);
                         }
                     }
                 });
             } catch (final Exception e) {
                 runOnUiThread(() -> {
                     currentMerge = null;
-                    showStatus("Merge failed: " + e.getMessage(), C_RED);
+                    showStatus("Merge failed: " + e.getMessage(), LiquidGlass.C_RED);
                 });
             }
         });
@@ -1687,13 +2810,15 @@ public final class MainActivity extends Activity {
     }
 
     private byte[] getActiveFitBytesForExport() {
+        byte[] raw = null;
         if (currentMerge != null && currentMerge.mergedFit != null && currentMerge.mergedFit.length > 16) {
-            return currentMerge.mergedFit;
+            raw = currentMerge.mergedFit;
+        } else if (currentRawFit != null && currentFitSummary != null && currentFitSummary.existingHrCount > 0) {
+            raw = currentRawFit;
         }
-        if (currentRawFit != null && currentFitSummary != null && currentFitSummary.existingHrCount > 0) {
-            return currentRawFit;
-        }
-        return null;
+        if (raw == null) return null;
+        FitHrInjector.PrivacyCropResult crop = PrivacyCropStore.applyIfEnabled(this, raw);
+        return (crop.wasModified() && crop.croppedFit != null) ? crop.croppedFit : raw;
     }
 
     private String buildOutputFilename() {
@@ -1731,13 +2856,24 @@ public final class MainActivity extends Activity {
         final byte[] fitBytes = getActiveFitBytesForExport();
         if (fitBytes == null) return;
         final String filename = buildOutputFilename();
-        showStatus("Saving " + filename + "...", C_TEXT);
+        final String title = etRideTitle.getText() != null ? etRideTitle.getText().toString().trim() : "";
+        final FitHrInjector.FitSummary sumSnap = currentFitSummary;
+        final FitHrInjector.MergeResult mrSnap = currentMerge;
+        showStatus("Saving " + filename + "...", LiquidGlass.C_TEXT);
         executor.execute(() -> {
             try {
                 final String path = saveFitToDownloads(fitBytes, filename);
-                runOnUiThread(() -> showStatus("Saved " + path, C_GREEN));
+                RideArchiveStore.recordRide(MainActivity.this, filename, title, fitBytes,
+                        sumSnap, mrSnap != null ? mrSnap.avgBpm : (sumSnap != null ? sumSnap.nativeAvgBpm : 0),
+                        mrSnap != null ? mrSnap.analytics : (sumSnap != null ? sumSnap.nativeAnalytics : null),
+                        false, false);
+                runOnUiThread(() -> {
+                    refreshRecentRides();
+                    refreshTrainingSummary();
+                    showStatus("Saved " + path, LiquidGlass.C_GREEN);
+                });
             } catch (final Exception e) {
-                runOnUiThread(() -> showStatus("Save failed: " + e.getMessage(), C_RED));
+                runOnUiThread(() -> showStatus("Save failed: " + e.getMessage(), LiquidGlass.C_RED));
             }
         });
     }
@@ -1746,41 +2882,47 @@ public final class MainActivity extends Activity {
         final byte[] fitBytes = getActiveFitBytesForExport();
         if (fitBytes == null) return;
         final FitHrInjector.MergeResult mr = currentMerge;
+        final FitHrInjector.FitSummary sumSnap = currentFitSummary;
         final String filename = buildOutputFilename();
+        final String title = etRideTitle.getText() != null ? etRideTitle.getText().toString().trim() : "";
 
         if (StravaClient.isConnected(this)) {
-            final String title = etRideTitle.getText() != null ? etRideTitle.getText().toString() : "";
             setControlEnabled(btnUploadStrava, false);
             setControlEnabled(btnQuickUploadRide, false);
-            showStatus("Uploading via Strava API...", C_TEXT);
+            showStatus("Uploading via Strava API...", LiquidGlass.C_TEXT);
             executor.execute(() -> {
                 String localPath = "";
-                try {
-                    localPath = saveFitToDownloads(fitBytes, filename);
-                } catch (Exception ignored) {}
+                try { localPath = saveFitToDownloads(fitBytes, filename); } catch (Exception ignored) {}
                 final String savedPath = localPath;
                 try {
                     final StravaClient.UploadOutcome out = StravaClient.uploadFit(
                             MainActivity.this, fitBytes, filename, title);
+                    boolean ok = (out.error == null || out.error.isEmpty());
+                    RideArchiveStore.recordRide(MainActivity.this, filename, title, fitBytes,
+                            sumSnap, mr != null ? mr.avgBpm : (sumSnap != null ? sumSnap.nativeAvgBpm : 0),
+                            mr != null ? mr.analytics : (sumSnap != null ? sumSnap.nativeAnalytics : null),
+                            ok, false);
                     runOnUiThread(() -> {
                         setControlEnabled(btnUploadStrava, true);
                         setControlEnabled(btnQuickUploadRide, true);
-                        if (out.error != null && !out.error.isEmpty()) {
-                            showStatus("Strava rejected: " + out.error, C_RED);
+                        refreshRecentRides();
+                        refreshTrainingSummary();
+                        if (!ok) {
+                            showStatus("Strava rejected: " + out.error, LiquidGlass.C_RED);
                         } else if (out.activityId > 0L) {
                             lastUploadedActivityId = out.activityId;
                             btnViewStrava.setVisibility(View.VISIBLE);
                             showStatus("Uploaded to Strava (#" + out.activityId + ")."
-                                    + (savedPath.isEmpty() ? "" : " Backup saved."), C_GREEN);
+                                    + (savedPath.isEmpty() ? "" : " Backup saved."), LiquidGlass.C_GREEN);
                         } else {
-                            showStatus("Upload queued (#" + out.uploadId + ")", C_GREEN);
+                            showStatus("Upload queued (#" + out.uploadId + ")", LiquidGlass.C_GREEN);
                         }
                     });
                 } catch (final Exception e) {
                     runOnUiThread(() -> {
                         setControlEnabled(btnUploadStrava, true);
                         setControlEnabled(btnQuickUploadRide, true);
-                        showStatus("Strava API error: " + e.getMessage(), C_RED);
+                        showStatus("Strava API error: " + e.getMessage(), LiquidGlass.C_RED);
                     });
                 }
             });
@@ -1789,35 +2931,75 @@ public final class MainActivity extends Activity {
 
         setControlEnabled(btnUploadStrava, false);
         setControlEnabled(btnQuickUploadRide, false);
-        showStatus("Staging " + filename + "...", C_TEXT);
+        showStatus("Staging " + filename + "...", LiquidGlass.C_TEXT);
         final String summaryStr = mr != null
                 ? String.format(Locale.US, "Avg %d bpm · Max %d bpm · %.0f%% HR", mr.avgBpm, mr.maxBpm, mr.coveragePct())
                 : String.format(Locale.US, "Avg %d bpm · Max %d bpm",
-                        currentFitSummary.nativeAvgBpm, currentFitSummary.nativeMaxBpm);
+                        sumSnap.nativeAvgBpm, sumSnap.nativeMaxBpm);
         executor.execute(() -> {
             try {
                 final File staged = XossSyncStore.stageMergedFit(MainActivity.this, filename, fitBytes);
+                boolean icuOk = false;
                 String icuNote = "";
                 if (IntervalsClient.isConfigured(MainActivity.this) && IntervalsClient.isAutoUploadEnabled(MainActivity.this)) {
                     try {
-                        String title = etRideTitle.getText() != null ? etRideTitle.getText().toString() : "";
                         IntervalsClient.UploadResult icu = IntervalsClient.uploadFit(MainActivity.this, fitBytes, filename, title);
-                        if (icu.ok) icuNote = " · Intervals.icu synced";
+                        if (icu.ok) { icuOk = true; icuNote = " · Intervals.icu synced"; }
                     } catch (Exception ignored) {}
                 }
+                RideArchiveStore.recordRide(MainActivity.this, filename, title, fitBytes,
+                        sumSnap, mr != null ? mr.avgBpm : (sumSnap != null ? sumSnap.nativeAvgBpm : 0),
+                        mr != null ? mr.analytics : (sumSnap != null ? sumSnap.nativeAnalytics : null),
+                        true, icuOk);
                 final String finalIcuNote = icuNote;
                 runOnUiThread(() -> {
                     setControlEnabled(btnUploadStrava, true);
                     setControlEnabled(btnQuickUploadRide, true);
                     refreshXossBleCard();
-                    showStatus("Staged " + staged.getName() + finalIcuNote, C_GREEN);
+                    refreshRecentRides();
+                    refreshTrainingSummary();
+                    showStatus("Staged " + staged.getName() + finalIcuNote, LiquidGlass.C_GREEN);
                     openFreeStravaWebUploader(staged.getName(), summaryStr);
                 });
             } catch (final Exception e) {
                 runOnUiThread(() -> {
                     setControlEnabled(btnUploadStrava, true);
                     setControlEnabled(btnQuickUploadRide, true);
-                    showStatus("Stage failed: " + e.getMessage(), C_RED);
+                    showStatus("Stage failed: " + e.getMessage(), LiquidGlass.C_RED);
+                });
+            }
+        });
+    }
+
+    private void onUploadIntervalsClicked() {
+        final byte[] fitBytes = getActiveFitBytesForExport();
+        if (fitBytes == null) return;
+        if (!IntervalsClient.isConfigured(this)) {
+            showIntervalsSetupSheet();
+            return;
+        }
+        final String filename = buildOutputFilename();
+        final String title = etRideTitle.getText() != null ? etRideTitle.getText().toString().trim() : "";
+        setControlEnabled(btnUploadIntervals, false);
+        showStatus("Uploading to Intervals.icu...", LiquidGlass.C_TEXT);
+        executor.execute(() -> {
+            try {
+                final IntervalsClient.UploadResult res = IntervalsClient.uploadFit(
+                        MainActivity.this, fitBytes, filename, title);
+                if (res.ok) {
+                    RideArchiveStore.markUploaded(MainActivity.this, filename, false, true);
+                    IntervalsClient.fetchWellnessIfStale(MainActivity.this, true);
+                }
+                runOnUiThread(() -> {
+                    setControlEnabled(btnUploadIntervals, true);
+                    refreshRecentRides();
+                    refreshTrainingSummary();
+                    showStatus(res.message, res.ok ? LiquidGlass.C_GREEN : LiquidGlass.C_AMBER);
+                });
+            } catch (final Exception e) {
+                runOnUiThread(() -> {
+                    setControlEnabled(btnUploadIntervals, true);
+                    showStatus("Intervals.icu upload failed: " + e.getMessage(), LiquidGlass.C_RED);
                 });
             }
         });
@@ -1830,31 +3012,47 @@ public final class MainActivity extends Activity {
         startActivity(i);
     }
 
-    // ── Header, XOSS BLE & Intervals Refresh ──────────────────────────────────
+    // ── Header, XOSS BLE, Recent Rides, Training & Privacy Refreshes ─────────
 
     private void refreshStravaHeader() {
         if (tvSyncSubtitle == null) return;
         if (StravaClient.isConnected(this)) {
             String name = StravaClient.getAthleteName(this);
             tvSyncSubtitle.setText("Strava API connected" + (name.isEmpty() ? "" : " · " + name));
-            tvSyncSubtitle.setTextColor(C_GREEN);
+            tvSyncSubtitle.setTextColor(LiquidGlass.C_GREEN);
         } else {
             tvSyncSubtitle.setText("XOSS G+ Gen2 · Watch 4S");
-            tvSyncSubtitle.setTextColor(C_TERTIARY);
+            tvSyncSubtitle.setTextColor(LiquidGlass.C_TERTIARY);
         }
     }
 
     private void refreshXossBleCard() {
         if (tvXossDevice == null) return;
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
         if (XossSyncStore.isPaired(this)) {
             tvXossDevice.setText(XossSyncStore.getPairedName(this));
-            dotXossStatus.setBackground(roundedBg(C_GREEN, 0, 5));
+            dotBg.setColor(LiquidGlass.C_GREEN);
             setControlEnabled(btnSyncXoss, true);
         } else {
             tvXossDevice.setText("No XOSS Paired");
-            dotXossStatus.setBackground(roundedBg(C_TERTIARY, 0, 5));
+            dotBg.setColor(LiquidGlass.C_TERTIARY);
             setControlEnabled(btnSyncXoss, false);
         }
+        dotXossStatus.setBackground(dotBg);
+
+        // Battery badge from last BLE 0x180F read
+        int bat = XossSyncStore.getDeviceBatteryPct(this);
+        if (XossSyncStore.isPaired(this) && bat >= 0) {
+            tvXossBatteryBadge.setText(bat + "%");
+            int batCol = bat <= 20 ? LiquidGlass.C_RED : (bat <= 45 ? LiquidGlass.C_AMBER : LiquidGlass.C_GREEN);
+            tvXossBatteryBadge.setTextColor(batCol);
+            tvXossBatteryBadge.setBackground(LiquidGlass.frostedPill(this, 10f));
+            tvXossBatteryBadge.setVisibility(View.VISIBLE);
+        } else {
+            tvXossBatteryBadge.setVisibility(View.GONE);
+        }
+
         long lastMs = XossSyncStore.getLastSyncMs(this);
         String when = lastMs > 0L ? (" · " + fmtDateTime.format(new Date(lastMs))) : "";
         int pendingCount = XossSyncStore.listPendingFits(this).size();
@@ -1872,6 +3070,129 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void refreshRecentRides() {
+        if (recentRidesList == null) return;
+        recentRidesList.removeAllViews();
+        List<RideArchiveStore.RideRecord> all = RideArchiveStore.loadAll(this);
+        if (btnSeeAllRides != null) {
+            btnSeeAllRides.setVisibility(all.size() > 3 ? View.VISIBLE : View.GONE);
+        }
+        if (all.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Merged rides appear here for one-tap inspection and weekly totals.");
+            empty.setTextColor(LiquidGlass.C_TERTIARY);
+            empty.setTextSize(13f);
+            empty.setPadding(dp(16), dp(15), dp(16), dp(15));
+            recentRidesList.addView(empty);
+            return;
+        }
+        int show = Math.min(3, all.size());
+        for (int i = 0; i < show; i++) {
+            if (i > 0) recentRidesList.addView(makeInsetDivider());
+            recentRidesList.addView(buildRecentRideRow(all.get(i), null));
+        }
+    }
+
+    private LinearLayout buildRecentRideRow(final RideArchiveStore.RideRecord rec, final GlassBottomSheet sheetToClose) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(13), dp(14), dp(13));
+        LiquidGlass.attachPressPhysics(row, false, reducedMotion);
+        row.setOnClickListener(v -> {
+            File f = RideArchiveStore.getArchivedFile(MainActivity.this, rec.fileName);
+            if (f != null && f.isFile()) {
+                if (sheetToClose != null) sheetToClose.dismiss();
+                loadFitFromFile(f);
+            } else {
+                showStatus("Archived file moved — use Pick .fit in Downloads/XOSS_Merged/.", LiquidGlass.C_AMBER);
+            }
+        });
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView t1 = new TextView(this);
+        String name = !rec.title.isEmpty() ? rec.title : rec.fileName;
+        t1.setText(name);
+        t1.setTextColor(LiquidGlass.C_TEXT);
+        t1.setTextSize(14.5f);
+        t1.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t1.setSingleLine(true);
+        t1.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(t1);
+
+        StringBuilder meta = new StringBuilder();
+        meta.append(fmtDateTime.format(new Date(rec.rideStartMs)));
+        if (rec.distanceKm > 0.05) meta.append(String.format(Locale.US, " · %.1f km", rec.distanceKm));
+        if (rec.avgBpm > 0) meta.append(" · ").append(rec.avgBpm).append(" bpm");
+        if (rec.trimp >= 1.0) meta.append(String.format(Locale.US, " · %.0f load", rec.trimp));
+
+        TextView t2 = new TextView(this);
+        t2.setText(meta.toString());
+        t2.setTextColor(LiquidGlass.C_TERTIARY);
+        t2.setTextSize(12f);
+        t2.setFontFeatureSettings("tnum");
+        t2.setPadding(0, dp(2), 0, 0);
+        col.addView(t2);
+        row.addView(col);
+
+        if (rec.stravaUploaded || rec.intervalsUploaded) {
+            TextView badge = new TextView(this);
+            badge.setText(rec.stravaUploaded && rec.intervalsUploaded ? "STR · ICU"
+                    : (rec.stravaUploaded ? "STR" : "ICU"));
+            badge.setTextColor(rec.stravaUploaded ? LiquidGlass.C_CORAL_START : LiquidGlass.C_GREEN);
+            badge.setTextSize(10.5f);
+            badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            badge.setPadding(dp(8), 0, dp(4), 0);
+            row.addView(badge);
+        }
+
+        TextView chev = new TextView(this);
+        chev.setText("›");
+        chev.setTextColor(LiquidGlass.C_TERTIARY);
+        chev.setTextSize(16f);
+        chev.setPadding(dp(4), 0, 0, 0);
+        row.addView(chev);
+        return row;
+    }
+
+    private void refreshTrainingSummary() {
+        if (tvTrainKm == null) return;
+        RideArchiveStore.PeriodSummary sum = RideArchiveStore.summarizeDays(this, trainingMonthMode ? 30 : 7);
+        tvTrainKm.setText(String.format(Locale.US, "%.1f km", sum.totalKm));
+        tvTrainTime.setText(String.format(Locale.US, "%.1f h", sum.totalMovingSec / 3600.0));
+        tvTrainAscent.setText("+" + sum.totalAscentM + " m");
+        tvTrainTrimp.setText(String.format(Locale.US, "%.0f", sum.totalTrimp));
+        if (weeklyBarsView != null) {
+            weeklyBarsView.setDailyKm(sum.dailyKm7);
+        }
+
+        IntervalsProtocol.WellnessMetrics wm = IntervalsClient.getCachedWellness(this);
+        if (wellnessRow != null) {
+            if (IntervalsClient.isConfigured(this) && wm.valid) {
+                wellnessRow.setVisibility(View.VISIBLE);
+                tvCtlVal.setText(String.format(Locale.US, "%.0f", wm.ctl));
+                tvAtlVal.setText(String.format(Locale.US, "%.0f", wm.atl));
+                tvTsbVal.setText(String.format(Locale.US, "%+.0f", wm.tsb));
+                tvTsbVal.setTextColor(wm.tsb >= -10 ? LiquidGlass.C_GREEN : (wm.tsb >= -25 ? LiquidGlass.C_AMBER : LiquidGlass.C_RED));
+            } else {
+                wellnessRow.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void refreshWellnessAsync(final boolean force) {
+        if (!IntervalsClient.isConfigured(this)) return;
+        executor.execute(() -> {
+            final IntervalsProtocol.WellnessMetrics wm = IntervalsClient.fetchWellnessIfStale(MainActivity.this, force);
+            if (wm.valid) {
+                runOnUiThread(this::refreshTrainingSummary);
+            }
+        });
+    }
+
     private void refreshIntervalsCard() {
         if (tvIntervalsStatus == null) return;
         int maxHr = IntervalsClient.getMaxHr(this);
@@ -1880,15 +3201,21 @@ public final class MainActivity extends Activity {
             String nm = IntervalsClient.getAthleteName(this);
             String autoStr = IntervalsClient.isAutoUploadEnabled(this) ? "Auto-sync ON" : "Manual";
             tvIntervalsStatus.setText((nm.isEmpty() ? "Connected" : nm) + " · " + autoStr + " · " + maxHr + "/" + restHr + " bpm");
-            tvIntervalsStatus.setTextColor(C_GREEN);
+            tvIntervalsStatus.setTextColor(LiquidGlass.C_GREEN);
         } else {
             tvIntervalsStatus.setText("$0 cloud archive & analytics · Zones " + maxHr + "/" + restHr + " bpm");
-            tvIntervalsStatus.setTextColor(C_TERTIARY);
+            tvIntervalsStatus.setTextColor(LiquidGlass.C_TERTIARY);
         }
         setControlEnabled(btnUploadIntervals, getActiveFitBytesForExport() != null && IntervalsClient.isConfigured(this));
     }
 
-    // ── BLE Permissions & XOSS Scanner ────────────────────────────────────────
+    private void refreshPrivacyCard() {
+        if (tvPrivacyStatus == null) return;
+        tvPrivacyStatus.setText(PrivacyCropStore.describe(this));
+        tvPrivacyStatus.setTextColor(PrivacyCropStore.isEnabled(this) ? LiquidGlass.C_ALPINE : LiquidGlass.C_TERTIARY);
+    }
+
+    // ── BLE Permissions & Sync Triggers ───────────────────────────────────────
 
     private boolean ensureBlePermissions(int actionIfNeeded) {
         List<String> needed = new ArrayList<>();
@@ -1920,17 +3247,17 @@ public final class MainActivity extends Activity {
         int act = pendingPermAction;
         pendingPermAction = 0;
         if (!XossBleSyncService.hasBlePermissions(this)) {
-            showStatus("Nearby Devices permission required for XOSS BLE sync.", C_ORANGE);
+            showStatus("Nearby Devices permission required for XOSS BLE sync.", LiquidGlass.C_AMBER);
             return;
         }
-        if (act == 1) showXossPairScannerDialog();
+        if (act == 1) showXossPairScannerSheet();
         else if (act == 2) startSyncXossFlow();
         else if (act == 3) XossBleSyncService.updatePassiveScanRegistration(this);
     }
 
     private void startPairXossFlow() {
         if (!ensureBlePermissions(1)) return;
-        showXossPairScannerDialog();
+        showXossPairScannerSheet();
     }
 
     private void startSyncXossFlow() {
@@ -1939,306 +3266,10 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!ensureBlePermissions(2)) return;
-        showStatus("Connecting to " + XossSyncStore.getPairedName(this) + "...", C_TEXT);
+        showStatus("Connecting to " + XossSyncStore.getPairedName(this) + "...", LiquidGlass.C_TEXT);
         if (!XossBleSyncService.requestSync(this, false)) {
-            showStatus("Could not start BLE sync — check Bluetooth.", C_ORANGE);
+            showStatus("Could not start BLE sync — check Bluetooth.", LiquidGlass.C_AMBER);
         }
-    }
-
-    private void showXossPairScannerDialog() {
-        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-        BluetoothAdapter adapter = bm == null ? null : bm.getAdapter();
-        if (adapter == null || !adapter.isEnabled()) {
-            Toast.makeText(this, "Turn on Bluetooth and power on your XOSS G+ Gen2.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        final BluetoothLeScanner scanner = adapter.getBluetoothLeScanner();
-        if (scanner == null) {
-            Toast.makeText(this, "BLE scanner unavailable.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        final LinkedHashMap<String, String> foundNames = new LinkedHashMap<>();
-        final LinkedHashMap<String, Boolean> foundIsXoss = new LinkedHashMap<>();
-        final List<String> macOrder = new ArrayList<>();
-        final List<String> displayList = new ArrayList<>();
-        final ArrayAdapter<String> listAdapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_list_item_1, displayList);
-
-        displayList.add("Scanning for XOSS G+ Gen2 (power unit on)...");
-
-        final boolean[] scanning = {true};
-        final ScanCallback cb = new ScanCallback() {
-            @Override
-            public void onScanResult(int callbackType, ScanResult res) {
-                if (res == null || res.getDevice() == null) return;
-                BluetoothDevice dev = res.getDevice();
-                String mac = dev.getAddress();
-                if (mac == null) return;
-                String name = null;
-                try {
-                    name = dev.getName();
-                } catch (SecurityException ignored) {}
-                if ((name == null || name.trim().isEmpty()) && res.getScanRecord() != null) {
-                    name = res.getScanRecord().getDeviceName();
-                }
-                boolean hasXossSvc = false;
-                if (res.getScanRecord() != null && res.getScanRecord().getServiceUuids() != null) {
-                    for (ParcelUuid pu : res.getScanRecord().getServiceUuids()) {
-                        if (pu != null && XossProtocol.SERVICE_XOSS.equals(pu.getUuid())) {
-                            hasXossSvc = true;
-                            break;
-                        }
-                    }
-                }
-                boolean looksXoss = hasXossSvc || XossProtocol.looksLikeXossDevice(name);
-                if (!looksXoss && (name == null || name.trim().isEmpty())) return;
-
-                String labelName = (name == null || name.trim().isEmpty()) ? "XOSS Device" : name.trim();
-                boolean changed = !foundNames.containsKey(mac) || (!Boolean.TRUE.equals(foundIsXoss.get(mac)) && looksXoss);
-                foundNames.put(mac, labelName);
-                foundIsXoss.put(mac, looksXoss);
-                if (!changed) return;
-
-                mainHandler.post(() -> {
-                    macOrder.clear();
-                    displayList.clear();
-                    for (Map.Entry<String, String> e : foundNames.entrySet()) {
-                        if (Boolean.TRUE.equals(foundIsXoss.get(e.getKey()))) {
-                            macOrder.add(e.getKey());
-                            displayList.add(e.getValue() + "  (" + e.getKey() + ")  [XOSS]");
-                        }
-                    }
-                    for (Map.Entry<String, String> e : foundNames.entrySet()) {
-                        if (!Boolean.TRUE.equals(foundIsXoss.get(e.getKey()))) {
-                            macOrder.add(e.getKey());
-                            displayList.add(e.getValue() + "  (" + e.getKey() + ")");
-                        }
-                    }
-                    listAdapter.notifyDataSetChanged();
-                });
-            }
-        };
-
-        Runnable stopScan = () -> {
-            if (scanning[0]) {
-                scanning[0] = false;
-                try {
-                    scanner.stopScan(cb);
-                } catch (Throwable ignored) {}
-            }
-        };
-
-        try {
-            ScanSettings settings = new ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
-                    .build();
-            scanner.startScan(null, settings, cb);
-            mainHandler.postDelayed(stopScan, 10_000L);
-        } catch (SecurityException se) {
-            Toast.makeText(this, "Bluetooth scan permission denied.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        AlertDialog.Builder dlg = new AlertDialog.Builder(this)
-                .setTitle("Select XOSS Bike Computer")
-                .setAdapter(listAdapter, (d, which) -> {
-                    stopScan.run();
-                    if (which >= 0 && which < macOrder.size()) {
-                        String mac = macOrder.get(which);
-                        String nm = foundNames.get(mac);
-                        XossSyncStore.savePairedDevice(MainActivity.this, mac, nm);
-                        XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
-                        refreshXossBleCard();
-                        showStatus("Paired " + nm + ". Tap Sync to baseline.", C_GREEN);
-                    }
-                })
-                .setNegativeButton("Cancel", (d, w) -> stopScan.run())
-                .setOnDismissListener(d -> stopScan.run());
-
-        if (XossSyncStore.isPaired(this)) {
-            dlg.setNeutralButton("Forget Unit", (d, w) -> {
-                stopScan.run();
-                XossSyncStore.clearPairedDevice(MainActivity.this);
-                XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
-                refreshXossBleCard();
-            });
-        }
-        dlg.show();
-    }
-
-    // ── Intervals.icu & Strava API Dialogs ────────────────────────────────────
-
-    private void showIntervalsSetupDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(12), dp(20), dp(8));
-
-        TextView help = new TextView(this);
-        help.setText("Intervals.icu provides $0 automatic background uploads, CTL/ATL/TSB Fitness charts, HR Zones, and permanent .fit archiving:\n\n"
-                + "1. Sign in free at intervals.icu\n"
-                + "2. Open Settings → Developer Settings → API Key\n"
-                + "3. Paste your API Key below and tap Save & Verify.");
-        help.setTextSize(12.5f);
-        help.setPadding(0, 0, 0, dp(10));
-        box.addView(help);
-
-        final EditText etKey = new EditText(this);
-        etKey.setHint("Intervals.icu Personal API Key");
-        etKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        etKey.setText(IntervalsClient.getApiKey(this));
-        box.addView(etKey);
-
-        final Switch swAuto = new Switch(this);
-        swAuto.setText("Auto-upload every merged ride (0 taps)");
-        swAuto.setChecked(IntervalsClient.isAutoUploadEnabled(this));
-        swAuto.setPadding(0, dp(8), 0, dp(8));
-        box.addView(swAuto);
-
-        LinearLayout hrRow = new LinearLayout(this);
-        hrRow.setOrientation(LinearLayout.HORIZONTAL);
-        final EditText etMaxHr = new EditText(this);
-        etMaxHr.setHint("Max HR (190)");
-        etMaxHr.setInputType(InputType.TYPE_CLASS_NUMBER);
-        etMaxHr.setText(String.valueOf(IntervalsClient.getMaxHr(this)));
-        etMaxHr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        hrRow.addView(etMaxHr);
-
-        final EditText etRestHr = new EditText(this);
-        etRestHr.setHint("Rest HR (60)");
-        etRestHr.setInputType(InputType.TYPE_CLASS_NUMBER);
-        etRestHr.setText(String.valueOf(IntervalsClient.getRestingHr(this)));
-        etRestHr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        hrRow.addView(etRestHr);
-        box.addView(hrRow);
-
-        AlertDialog.Builder dlg = new AlertDialog.Builder(this)
-                .setTitle("Intervals.icu & HR Zones")
-                .setView(box)
-                .setPositiveButton("Save & Verify", (d, which) -> {
-                    IntervalsClient.setAutoUploadEnabled(MainActivity.this, swAuto.isChecked());
-                    try {
-                        int mx = Integer.parseInt(etMaxHr.getText().toString().trim());
-                        int rs = Integer.parseInt(etRestHr.getText().toString().trim());
-                        IntervalsClient.saveHrSettings(MainActivity.this, mx, rs);
-                    } catch (NumberFormatException ignored) {}
-
-                    final String key = etKey.getText().toString().trim();
-                    if (key.isEmpty()) {
-                        refreshIntervalsCard();
-                        recomputeMerge();
-                        showStatus("Saved HR Zones (" + IntervalsClient.getMaxHr(MainActivity.this)
-                                + "/" + IntervalsClient.getRestingHr(MainActivity.this) + " bpm).", C_GREEN);
-                        return;
-                    }
-                    showStatus("Verifying Intervals.icu key...", C_TEXT);
-                    executor.execute(() -> {
-                        try {
-                            final IntervalsProtocol.AthleteProfile prof = IntervalsClient.verifyAndSaveKey(MainActivity.this, key);
-                            runOnUiThread(() -> {
-                                refreshIntervalsCard();
-                                recomputeMerge();
-                                String who = prof.name.isEmpty() ? prof.id : prof.name;
-                                showStatus("Intervals.icu connected" + (who.isEmpty() ? "." : " as " + who + "."), C_GREEN);
-                            });
-                        } catch (final Exception e) {
-                            runOnUiThread(() -> showStatus("Intervals.icu error: " + e.getMessage(), C_RED));
-                        }
-                    });
-                })
-                .setNegativeButton("Cancel", null);
-
-        if (IntervalsClient.isConfigured(this)) {
-            dlg.setNeutralButton("Disconnect", (d, w) -> {
-                IntervalsClient.disconnect(MainActivity.this);
-                refreshIntervalsCard();
-                showStatus("Disconnected Intervals.icu.", C_SECONDARY);
-            });
-        }
-        dlg.show();
-    }
-
-    private void onUploadIntervalsClicked() {
-        final byte[] fitBytes = getActiveFitBytesForExport();
-        if (fitBytes == null) return;
-        if (!IntervalsClient.isConfigured(this)) {
-            showIntervalsSetupDialog();
-            return;
-        }
-        final String filename = buildOutputFilename();
-        final String title = etRideTitle.getText() != null ? etRideTitle.getText().toString() : "";
-        setControlEnabled(btnUploadIntervals, false);
-        showStatus("Uploading to Intervals.icu...", C_TEXT);
-        executor.execute(() -> {
-            try {
-                final IntervalsClient.UploadResult res = IntervalsClient.uploadFit(
-                        MainActivity.this, fitBytes, filename, title);
-                runOnUiThread(() -> {
-                    setControlEnabled(btnUploadIntervals, true);
-                    showStatus(res.message, res.ok ? C_GREEN : C_ORANGE);
-                });
-            } catch (final Exception e) {
-                runOnUiThread(() -> {
-                    setControlEnabled(btnUploadIntervals, true);
-                    showStatus("Intervals.icu upload failed: " + e.getMessage(), C_RED);
-                });
-            }
-        });
-    }
-
-    private void showStravaSetupDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(12), dp(20), dp(8));
-
-        TextView help = new TextView(this);
-        help.setText("Optional Strava API setup (requires a paid Strava Subscription — free accounts should use Upload to Strava (Free)):\n\n"
-                + "1. Visit strava.com/settings/api\n"
-                + "2. Set Authorization Callback Domain to: localhost\n"
-                + "3. Paste your Client ID and Client Secret below.");
-        help.setTextSize(12.5f);
-        help.setPadding(0, 0, 0, dp(10));
-        box.addView(help);
-
-        final EditText etId = new EditText(this);
-        etId.setHint("Strava Client ID");
-        etId.setInputType(InputType.TYPE_CLASS_NUMBER);
-        etId.setText(StravaClient.getClientId(this));
-        box.addView(etId);
-
-        final EditText etSecret = new EditText(this);
-        etSecret.setHint("Strava Client Secret");
-        etSecret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        etSecret.setText(StravaClient.getClientSecret(this));
-        box.addView(etSecret);
-
-        AlertDialog.Builder dlg = new AlertDialog.Builder(this)
-                .setTitle("Strava API (Paid Sub)")
-                .setView(box)
-                .setPositiveButton("Connect", (d, which) -> {
-                    String cid = etId.getText().toString().trim();
-                    String csec = etSecret.getText().toString().trim();
-                    if (cid.isEmpty() || csec.isEmpty()) {
-                        showStatus("Enter both Client ID and Client Secret.", C_ORANGE);
-                        return;
-                    }
-                    StravaClient.saveCredentials(MainActivity.this, cid, csec);
-                    Intent auth = new Intent(Intent.ACTION_VIEW, StravaClient.buildAuthorizeUri(cid));
-                    Bundle extras = new Bundle();
-                    extras.putBinder("android.support.customtabs.extra.SESSION", null);
-                    auth.putExtras(extras);
-                    startActivity(auth);
-                })
-                .setNegativeButton("Cancel", null);
-
-        if (StravaClient.isConnected(this)) {
-            dlg.setNeutralButton("Disconnect", (d, which) -> {
-                StravaClient.disconnect(MainActivity.this);
-                refreshStravaHeader();
-                showStatus("Disconnected Strava API.", C_SECONDARY);
-            });
-        }
-        dlg.show();
     }
 
     private void showStatus(String msg, int color) {
@@ -2255,7 +3286,7 @@ public final class MainActivity extends Activity {
             tvStatusPill.setAlpha(0f);
             tvStatusPill.setTranslationY(dp(8));
             tvStatusPill.animate().alpha(1f).translationY(0f)
-                    .setDuration(200).setInterpolator(appleEaseOut).start();
+                    .setDuration(200).setInterpolator(easeOut).start();
         }
         mainHandler.postDelayed(hideStatusRunnable, 3800L);
     }

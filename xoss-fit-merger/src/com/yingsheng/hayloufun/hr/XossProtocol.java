@@ -27,6 +27,10 @@ public final class XossProtocol {
     public static final UUID CHAR_MACHINE_STATUS = UUID.fromString("6e400006-b5a3-f393-e0a9-e50e24dcca9e");
     public static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
+    // Standard BLE Battery Service (0x180F / 0x2A19) for XOSS G+ Gen2 battery reporting
+    public static final UUID SERVICE_BATTERY = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb");
+    public static final UUID CHAR_BATTERY_LEVEL = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb");
+
     // XLinkCommand opcodes (CHAR_CMD 6e400004)
     public static final byte STATE_IDLE = 0x04;
     public static final byte CMD_GET_FILE = 0x05;

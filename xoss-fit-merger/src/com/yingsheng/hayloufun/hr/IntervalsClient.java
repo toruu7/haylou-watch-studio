@@ -29,6 +29,11 @@ public final class IntervalsClient {
     private static final String K_MAX_HR = "max_hr";
     private static final String K_RESTING_HR = "resting_hr";
     private static final String K_UPLOADED_EXT_IDS = "uploaded_external_ids";
+    private static final String K_CACHED_CTL = "cached_ctl";
+    private static final String K_CACHED_ATL = "cached_atl";
+    private static final String K_CACHED_RAMP = "cached_ramp";
+    private static final String K_CACHED_WELLNESS_MS = "cached_wellness_ms";
+    private static final long WELLNESS_CACHE_TTL_MS = 30L * 60_000L;
 
     public static final int DEFAULT_MAX_HR = 190;
     public static final int DEFAULT_RESTING_HR = 60;
@@ -106,7 +111,58 @@ public final class IntervalsClient {
                 .remove(K_API_KEY)
                 .remove(K_ATHLETE_NAME)
                 .remove(K_ATHLETE_ID)
+                .remove(K_CACHED_WELLNESS_MS)
                 .apply();
+    }
+
+    public static IntervalsProtocol.WellnessMetrics getCachedWellness(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        if (p.getLong(K_CACHED_WELLNESS_MS, 0L) <= 0L) {
+            return new IntervalsProtocol.WellnessMetrics(0, 0, 0, false);
+        }
+        return new IntervalsProtocol.WellnessMetrics(
+                p.getFloat(K_CACHED_CTL, 0f),
+                p.getFloat(K_CACHED_ATL, 0f),
+                p.getFloat(K_CACHED_RAMP, 0f),
+                true);
+    }
+
+    /**
+     * Fetches today's Fitness (CTL), Fatigue (ATL), and Form (TSB) from Intervals.icu,
+     * caching for 30 minutes to save network & battery.
+     */
+    public static IntervalsProtocol.WellnessMetrics fetchWellnessIfStale(Context ctx, boolean force) {
+        if (!isConfigured(ctx)) return new IntervalsProtocol.WellnessMetrics(0, 0, 0, false);
+        long age = System.currentTimeMillis() - prefs(ctx).getLong(K_CACHED_WELLNESS_MS, 0L);
+        if (!force && age >= 0L && age < WELLNESS_CACHE_TTL_MS) {
+            return getCachedWellness(ctx);
+        }
+        try {
+            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(new java.util.Date());
+            HttpURLConnection conn = (HttpURLConnection)
+                    new URL(IntervalsProtocol.buildWellnessUrl(today)).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(10_000);
+            conn.setReadTimeout(12_000);
+            conn.setRequestProperty("Authorization", IntervalsProtocol.buildBasicAuthHeader(getApiKey(ctx)));
+            conn.setRequestProperty("Accept", "application/json");
+            int code = conn.getResponseCode();
+            if (code >= 200 && code < 300) {
+                String body = readAll(conn.getInputStream());
+                IntervalsProtocol.WellnessMetrics wm = IntervalsProtocol.parseWellnessJson(body);
+                if (wm.valid) {
+                    prefs(ctx).edit()
+                            .putFloat(K_CACHED_CTL, (float) wm.ctl)
+                            .putFloat(K_CACHED_ATL, (float) wm.atl)
+                            .putFloat(K_CACHED_RAMP, (float) wm.rampRate)
+                            .putLong(K_CACHED_WELLNESS_MS, System.currentTimeMillis())
+                            .apply();
+                    return wm;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return getCachedWellness(ctx);
     }
 
     public static boolean wasUploaded(Context ctx, String externalId) {

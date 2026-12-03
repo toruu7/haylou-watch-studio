@@ -35,6 +35,7 @@ public final class XossBleSyncService extends Service {
     public static final String EXTRA_STATUS = "status";
     public static final String EXTRA_MERGED_FILE = "merged_file";
     public static final String EXTRA_SYNCED_FIT_PATH = "synced_fit_path";
+    public static final String EXTRA_PROGRESS_PCT = "progress_pct";
 
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
     private static final int PASSIVE_SCAN_REQ_CODE = 7721;
@@ -183,11 +184,13 @@ public final class XossBleSyncService extends Service {
         watchdog.postDelayed(watchdogKill, SYNC_WATCHDOG_MS);
 
         new Thread(() -> {
+            XossSyncTileService.requestTileRefresh(this);
             try {
                 runSyncWork(downloadAll);
             } finally {
                 watchdog.removeCallbacks(watchdogKill);
                 RUNNING.set(false);
+                XossSyncTileService.requestTileRefresh(this);
                 stopForeground(true);
                 stopSelf(startId);
             }
@@ -198,10 +201,21 @@ public final class XossBleSyncService extends Service {
 
     private void runSyncWork(boolean downloadAll) {
         String mac = XossSyncStore.getPairedMac(this);
-        XossBleClient client = new XossBleClient(this, msg -> {
-            XossSyncStore.setLastStatus(this, msg, false);
-            updateSyncNotification(msg);
-            broadcastState(msg, null, null);
+        XossBleClient client = new XossBleClient(this, new XossBleClient.ProgressListener() {
+            @Override
+            public void onProgress(String msg) {
+                XossSyncStore.setLastStatus(XossBleSyncService.this, msg, false);
+                updateSyncNotification(msg, -1);
+                broadcastState(msg, null, null, -1);
+            }
+
+            @Override
+            public void onTransferProgress(String fileName, int percent, int bytesDone, int totalBytes) {
+                String msg = String.format(java.util.Locale.US, "Downloading %s · %d%% (%d/%d KB)",
+                        fileName, percent, Math.max(1, bytesDone / 1024), Math.max(1, totalBytes / 1024));
+                updateSyncNotification(msg, percent);
+                broadcastState(msg, null, null, percent);
+            }
         });
 
         XossBleClient.SyncResult res = client.syncNewRides(mac, downloadAll);
@@ -220,38 +234,46 @@ public final class XossBleSyncService extends Service {
 
         String latestFitPath = res.downloadedFiles.isEmpty() ? null : res.downloadedFiles.get(0).getAbsolutePath();
         String mergedName = merge.latestMergedFile == null ? null : merge.latestMergedFile.getName();
-        broadcastState(finalMsg, mergedName, latestFitPath);
+        broadcastState(finalMsg, mergedName, latestFitPath, -1);
     }
 
     private Notification buildSyncNotification(String text) {
+        return buildSyncNotification(text, -1);
+    }
+
+    private Notification buildSyncNotification(String text, int progressPct) {
         Intent open = new Intent(this, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(
                 this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, XossSyncStore.CHANNEL_SYNC)
                 : new Notification.Builder(this);
-        return b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+        b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setContentTitle("XOSS FIT Merger")
                 .setContentText(text)
                 .setOngoing(true)
-                .setContentIntent(pi)
-                .build();
+                .setContentIntent(pi);
+        if (progressPct >= 0 && progressPct <= 100) {
+            b.setProgress(100, progressPct, false);
+        }
+        return b.build();
     }
 
-    private void updateSyncNotification(String text) {
+    private void updateSyncNotification(String text, int progressPct) {
         try {
             android.app.NotificationManager nm =
                     (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
-                nm.notify(XossSyncStore.NOTIF_ID_SYNC, buildSyncNotification(text));
+                nm.notify(XossSyncStore.NOTIF_ID_SYNC, buildSyncNotification(text, progressPct));
             }
         } catch (Throwable ignored) {}
     }
 
-    private void broadcastState(String status, String mergedFile, String syncedFitPath) {
+    private void broadcastState(String status, String mergedFile, String syncedFitPath, int progressPct) {
         Intent i = new Intent(ACTION_SYNC_STATE);
         i.setPackage(getPackageName());
         i.putExtra(EXTRA_STATUS, status);
+        i.putExtra(EXTRA_PROGRESS_PCT, progressPct);
         if (mergedFile != null) i.putExtra(EXTRA_MERGED_FILE, mergedFile);
         if (syncedFitPath != null) i.putExtra(EXTRA_SYNCED_FIT_PATH, syncedFitPath);
         sendBroadcast(i);

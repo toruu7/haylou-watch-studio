@@ -44,10 +44,14 @@ public final class XossSyncStore {
     private static final String KEY_LAST_SCAN_TRIGGER_MS = "last_scan_trigger_ms";
     private static final String KEY_BASELINE_DONE = "baseline_done_v2";
     private static final String KEY_SYNC_SINCE_MS = "sync_since_ms";
+    private static final String KEY_BATTERY_PCT = "xoss_battery_pct";
+    private static final String KEY_BATTERY_MS = "xoss_battery_ms";
+    private static final String KEY_LOW_BAT_NOTIF_MS = "xoss_low_bat_notif_ms";
 
     public static final String CHANNEL_READY = "xoss_ride_ready";
     public static final String CHANNEL_SYNC = "xoss_ble_sync";
     public static final int NOTIF_ID_SYNC = 4101;
+    public static final int NOTIF_ID_LOW_BAT = 4102;
     public static final int NOTIF_ID_READY_BASE = 4200;
 
     private static final double AUTO_MERGE_MIN_COVERAGE = 70.0;
@@ -168,6 +172,41 @@ public final class XossSyncStore {
 
     public static void setLastScanTriggerMs(Context ctx, long ms) {
         prefs(ctx).edit().putLong(KEY_LAST_SCAN_TRIGGER_MS, ms).apply();
+    }
+
+    public static void saveDeviceBattery(Context ctx, int pct) {
+        if (pct < 0 || pct > 100) return;
+        prefs(ctx).edit()
+                .putInt(KEY_BATTERY_PCT, pct)
+                .putLong(KEY_BATTERY_MS, System.currentTimeMillis())
+                .apply();
+    }
+
+    public static int getDeviceBatteryPct(Context ctx) {
+        return prefs(ctx).getInt(KEY_BATTERY_PCT, -1);
+    }
+
+    public static long getDeviceBatteryMs(Context ctx) {
+        return prefs(ctx).getLong(KEY_BATTERY_MS, 0L);
+    }
+
+    public static void postLowBatteryNotification(Context ctx, int pct) {
+        long last = prefs(ctx).getLong(KEY_LOW_BAT_NOTIF_MS, 0L);
+        if (System.currentTimeMillis() - last < 12L * 3600_000L) return;
+        prefs(ctx).edit().putLong(KEY_LOW_BAT_NOTIF_MS, System.currentTimeMillis()).apply();
+        ensureNotificationChannels(ctx);
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(ctx, CHANNEL_READY)
+                : new Notification.Builder(ctx);
+        b.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle(getPairedName(ctx) + " Battery Low (" + pct + "%)")
+                .setContentText("Charge your bike computer before your next ride.")
+                .setAutoCancel(true);
+        try {
+            nm.notify(NOTIF_ID_LOW_BAT, b.build());
+        } catch (SecurityException ignored) {}
     }
 
     public static Set<String> getSyncedKeys(Context ctx) {
@@ -337,6 +376,8 @@ public final class XossSyncStore {
 
                 byte[] finalFitBytes;
                 String outName;
+                int finalAvgBpm = summary.nativeAvgBpm;
+                FitHrInjector.RideAnalytics finalAnalytics = summary.nativeAnalytics;
                 double nativeHrPct = (summary.existingHrCount * 100.0) / summary.recordCount;
                 if (nativeHrPct >= AUTO_MERGE_MIN_COVERAGE && summary.existingHrCount > 0) {
                     // Ride already carries native HR (e.g. from an ANT+ chest strap or armband)
@@ -351,29 +392,45 @@ public final class XossSyncStore {
                             sessions, summary.firstTimestampUnixSec, summary.lastTimestampUnixSec);
                     if (session == null) continue;
 
-                    FitHrInjector.MergeResult mr = FitHrInjector.injectHeartRate(fitBytes, session, 0L);
+                    FitHrInjector.MergeResult mr = FitHrInjector.injectHeartRate(
+                            fitBytes, session, 0L, IntervalsClient.getMaxHr(ctx), IntervalsClient.getRestingHr(ctx));
                     if (mr.mergedFit == null || mr.coveragePct() < AUTO_MERGE_MIN_COVERAGE || mr.matchedRecords == 0) {
                         continue;
                     }
                     finalFitBytes = mr.mergedFit;
+                    finalAvgBpm = mr.avgBpm;
+                    finalAnalytics = mr.analytics;
                     outName = base + "_with_hr.fit";
                     latestSummary = String.format(Locale.US,
                             "%.2f km · Avg %d bpm · Max %d bpm · %.0f%% HR",
                             summary.sessionDistanceM / 1000.0, mr.avgBpm, mr.maxBpm, mr.coveragePct());
                 }
 
+                // Apply optional Home Privacy Crop right before staging & cloud uploads
+                FitHrInjector.PrivacyCropResult crop = PrivacyCropStore.applyIfEnabled(ctx, finalFitBytes);
+                if (crop.wasModified() && crop.croppedFit != null) {
+                    finalFitBytes = crop.croppedFit;
+                }
+
                 File readyFile = stageMergedFit(ctx, outName, finalFitBytes);
+                java.util.Calendar cal = java.util.Calendar.getInstance();
+                if (summary.firstTimestampUnixSec > 0L) cal.setTimeInMillis(summary.firstTimestampUnixSec * 1000L);
+                String autoTitle = FitHrInjector.suggestRideTitle(summary, finalAnalytics, cal.get(java.util.Calendar.HOUR_OF_DAY));
 
                 markMergedName(ctx, rawFile.getName());
                 rawFile.delete();
                 merged++;
                 latestReady = readyFile;
 
+                boolean icuUploaded = false;
+                boolean stravaUploaded = false;
+
                 // Zero-tap free cloud analytics & permanent backup via Intervals.icu (if configured)
                 if (IntervalsClient.isConfigured(ctx) && IntervalsClient.isAutoUploadEnabled(ctx)) {
                     try {
-                        IntervalsClient.UploadResult icu = IntervalsClient.uploadFit(ctx, finalFitBytes, outName, "");
+                        IntervalsClient.UploadResult icu = IntervalsClient.uploadFit(ctx, finalFitBytes, outName, autoTitle);
                         if (icu.ok) {
+                            icuUploaded = true;
                             latestSummary = latestSummary + " · Intervals.icu ✓";
                             Log.i(TAG, "Auto-uploaded to Intervals.icu: " + outName + " (" + icu.message + ")");
                         }
@@ -386,8 +443,9 @@ public final class XossSyncStore {
                 // otherwise post a 1-tap notification to open the built-in Free Strava Web Uploader!
                 if (StravaClient.isConnected(ctx)) {
                     try {
-                        StravaClient.UploadOutcome up = StravaClient.uploadFit(ctx, finalFitBytes, outName, "");
+                        StravaClient.UploadOutcome up = StravaClient.uploadFit(ctx, finalFitBytes, outName, autoTitle);
                         if (up.error == null || up.error.isEmpty()) {
+                            stravaUploaded = true;
                             String url = up.activityId > 0L
                                     ? "https://www.strava.com/activities/" + up.activityId
                                     : "https://www.strava.com/dashboard";
@@ -414,6 +472,10 @@ public final class XossSyncStore {
                             latestSummary + " · Tap Choose Files -> Save",
                             null);
                 }
+
+                // Index in Recent Rides local archive for 1-tap reload & weekly/monthly totals
+                RideArchiveStore.recordRide(ctx, outName, autoTitle, finalFitBytes,
+                        summary, finalAvgBpm, finalAnalytics, stravaUploaded, icuUploaded);
                 Log.i(TAG, "Auto-processed BLE XOSS ride: " + outName + " (" + latestSummary + ")");
             } catch (Exception e) {
                 Log.w(TAG, "Auto-merge failed for " + rawFile.getName() + ": " + e.getMessage());

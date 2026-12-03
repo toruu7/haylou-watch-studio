@@ -40,6 +40,7 @@ public final class XossBleClient {
 
     public interface ProgressListener {
         void onProgress(String message);
+        default void onTransferProgress(String fileName, int percent, int bytesDone, int totalBytes) {}
     }
 
     public static final class SyncResult {
@@ -252,7 +253,36 @@ public final class XossBleClient {
         if (!enableNotifications(cmdChar)) return false;
         if (!enableNotifications(ymRecvChar)) return false;
         Thread.sleep(150);
+
+        // Opportunistically read standard BLE Battery Service (0x180F / 0x2A19) if exposed
+        readBatteryLevelQuietly();
         return true;
+    }
+
+    private void readBatteryLevelQuietly() {
+        try {
+            if (gatt == null) return;
+            android.bluetooth.BluetoothGattService batSvc = gatt.getService(XossProtocol.SERVICE_BATTERY);
+            if (batSvc == null) return;
+            BluetoothGattCharacteristic batChar = batSvc.getCharacteristic(XossProtocol.CHAR_BATTERY_LEVEL);
+            if (batChar == null) return;
+            readQueue.clear();
+            if (gatt.readCharacteristic(batChar)) {
+                byte[] val = readQueue.poll(1200, TimeUnit.MILLISECONDS);
+                if (val != null && val.length > 0) {
+                    int pct = val[0] & 0xFF;
+                    if (pct >= 0 && pct <= 100) {
+                        XossSyncStore.saveDeviceBattery(ctx, pct);
+                        Log.i(TAG, "Read XOSS G+ Gen2 battery level: " + pct + "%");
+                        if (pct > 0 && pct <= 20) {
+                            XossSyncStore.postLowBatteryNotification(ctx, pct);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.d(TAG, "Battery level read skipped: " + t.getMessage());
+        }
     }
 
     private boolean isActivelyRecording() {
@@ -357,6 +387,11 @@ public final class XossBleClient {
         ByteArrayOutputStream out = new ByteArrayOutputStream((int) Math.max(256L, Math.min(hdr.fileSize, 4_000_000L)));
         int expectedSeq = 1;
         int retries = 0;
+        int lastEmittedPct = -1;
+        boolean trackPct = fileName != null && fileName.toLowerCase(Locale.US).endsWith(".fit") && hdr.fileSize > 0;
+        if (trackPct && listener != null) {
+            listener.onTransferProgress(fileName, 0, 0, (int) hdr.fileSize);
+        }
 
         while (out.size() < hdr.fileSize) {
             XossProtocol.YmodemPacket pkt = ymQueue.poll(PACKET_TIMEOUT_MS, TimeUnit.MILLISECONDS);
@@ -394,6 +429,13 @@ public final class XossBleClient {
                 int writeLen = Math.min(remain, pkt.data.length);
                 out.write(pkt.data, 0, writeLen);
                 expectedSeq = (expectedSeq + 1) & 0xFF;
+                if (trackPct && listener != null) {
+                    int pct = Math.min(100, (int) ((out.size() * 100L) / hdr.fileSize));
+                    if (pct >= lastEmittedPct + 5 || pct == 100) {
+                        lastEmittedPct = pct;
+                        listener.onTransferProgress(fileName, pct, out.size(), (int) hdr.fileSize);
+                    }
+                }
             }
             writeYmByte(XossProtocol.YM_ACK);
         }

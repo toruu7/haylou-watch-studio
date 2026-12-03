@@ -9,33 +9,49 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 
 import java.util.Locale;
 
 /**
- * Apple Fitness-inspired dark OLED ride telemetry canvas:
- *   - Smooth quadratic-Bezier Heart Rate curve (Apple Health #FF375F, left axis, tabular numerals)
- *   - Translucent Barometric Elevation contour (Apple Cyan #64D2FF, right axis)
- *   - Whisper-quiet dashed hairline gridlines (#2C2C2E)
+ * Apple Fitness-inspired Liquid Glass ride telemetry canvas:
+ *   - Smooth quadratic-Bezier Heart Rate curve (Rose #FF4571, left axis, tabular numerals)
+ *   - Translucent Barometric Elevation contour (Alpine Cyan #54C7FC, right axis)
+ *   - Interactive 1:1 touch-scrubbing crosshair with floating dark-glass readout pill
+ *     (BPM, elevation, speed, distance, elapsed time) & haptic ticks on peaks
  *   - Capsule-segmented Z1–Z5 Heart Rate Zone distribution strip underneath.
  */
 public final class HrSparklineView extends View {
 
     // Apple Fitness dark-mode semantic HR Zone palette
-    private static final int[] ZONE_COLORS = {
-            Color.parseColor("#636366"), // Z1 Recovery (iOS System Gray 2)
-            Color.parseColor("#0A84FF"), // Z2 Endurance (iOS System Blue)
-            Color.parseColor("#30D158"), // Z3 Tempo (iOS System Green)
-            Color.parseColor("#FF9F0A"), // Z4 Threshold (iOS System Orange)
-            Color.parseColor("#FF375F")  // Z5 Peak (iOS System Pink/Red)
+    public static final int[] ZONE_COLORS = {
+            Color.parseColor("#7A8499"), // Z1 Recovery
+            Color.parseColor("#3B9EFF"), // Z2 Endurance
+            Color.parseColor("#34D399"), // Z3 Tempo
+            Color.parseColor("#FBBF24"), // Z4 Threshold
+            Color.parseColor("#FF4571")  // Z5 Peak
     };
 
     private int[] points = new int[0];
     private float[] elevPoints = new float[0];
+    private float[] speedPointsKmh = new float[0];
+    private float[] distPointsKm = new float[0];
+    private int[] elapsedPointsSec = new int[0];
     private float minElevM = Float.NaN;
     private float maxElevM = Float.NaN;
     private FitHrInjector.RideAnalytics analytics;
+
+    // Interactive touch-scrubbing state
+    private boolean scrubbing = false;
+    private float scrubNorm = 0f; // 0.0 .. 1.0
+    private int peakHrIndex = -1;
+    private int peakElevIndex = -1;
+    private int lastHapticPeakIdx = -1;
+    private float lastPlotL = 0f;
+    private float lastPlotW = 1f;
 
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -48,46 +64,53 @@ public final class HrSparklineView extends View {
     private final Paint legendPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint zonePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint zoneLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint crosshairPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dotHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dotCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint readoutBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint readoutRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint readoutTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final Path linePath = new Path();
     private final Path fillPath = new Path();
     private final Path elevLinePath = new Path();
     private final Path elevFillPath = new Path();
     private final RectF zoneRect = new RectF();
+    private final RectF readoutRect = new RectF();
 
     public HrSparklineView(Context context) {
         super(context);
         float d = context.getResources().getDisplayMetrics().density;
 
-        gridPaint.setColor(Color.parseColor("#2C2C2E"));
+        gridPaint.setColor(Color.parseColor("#24FFFFFF"));
         gridPaint.setStyle(Paint.Style.STROKE);
         gridPaint.setStrokeWidth(0.75f * d);
         gridPaint.setPathEffect(new DashPathEffect(new float[]{3f * d, 4f * d}, 0f));
 
-        linePaint.setColor(Color.parseColor("#FF375F"));
+        linePaint.setColor(LiquidGlass.C_PINK);
         linePaint.setStyle(Paint.Style.STROKE);
-        linePaint.setStrokeWidth(2.2f * d);
+        linePaint.setStrokeWidth(2.3f * d);
         linePaint.setStrokeCap(Paint.Cap.ROUND);
         linePaint.setStrokeJoin(Paint.Join.ROUND);
 
         fillPaint.setStyle(Paint.Style.FILL);
 
-        elevLinePaint.setColor(Color.parseColor("#9964D2FF"));
+        elevLinePaint.setColor(Color.parseColor("#B054C7FC"));
         elevLinePaint.setStyle(Paint.Style.STROKE);
-        elevLinePaint.setStrokeWidth(1.35f * d);
+        elevLinePaint.setStrokeWidth(1.45f * d);
         elevLinePaint.setStrokeCap(Paint.Cap.ROUND);
         elevLinePaint.setStrokeJoin(Paint.Join.ROUND);
 
         elevFillPaint.setStyle(Paint.Style.FILL);
 
-        gapPaint.setColor(Color.parseColor("#24FF9F0A"));
+        gapPaint.setColor(Color.parseColor("#24FBBF24"));
         gapPaint.setStyle(Paint.Style.FILL);
 
-        textPaint.setColor(Color.parseColor("#8E8E93"));
+        textPaint.setColor(LiquidGlass.C_TERTIARY);
         textPaint.setTextSize(10f * d);
         textPaint.setFontFeatureSettings("tnum");
 
-        elevTextPaint.setColor(Color.parseColor("#64D2FF"));
+        elevTextPaint.setColor(LiquidGlass.C_ALPINE);
         elevTextPaint.setTextSize(10f * d);
         elevTextPaint.setFontFeatureSettings("tnum");
 
@@ -98,6 +121,26 @@ public final class HrSparklineView extends View {
 
         zoneLabelPaint.setTextSize(10f * d);
         zoneLabelPaint.setFontFeatureSettings("tnum");
+
+        crosshairPaint.setColor(Color.parseColor("#99FFFFFF"));
+        crosshairPaint.setStyle(Paint.Style.STROKE);
+        crosshairPaint.setStrokeWidth(1.1f * d);
+
+        dotHaloPaint.setStyle(Paint.Style.FILL);
+        dotCorePaint.setStyle(Paint.Style.FILL);
+
+        readoutBgPaint.setColor(Color.parseColor("#E8121622"));
+        readoutBgPaint.setStyle(Paint.Style.FILL);
+
+        readoutRimPaint.setColor(Color.parseColor("#4CFFFFFF"));
+        readoutRimPaint.setStyle(Paint.Style.STROKE);
+        readoutRimPaint.setStrokeWidth(0.9f * d);
+
+        readoutTextPaint.setColor(LiquidGlass.C_TEXT);
+        readoutTextPaint.setTextSize(10.5f * d);
+        readoutTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        readoutTextPaint.setFontFeatureSettings("tnum");
+        readoutTextPaint.setTextAlign(Paint.Align.CENTER);
     }
 
     public void setPoints(int[] bpmPoints) {
@@ -110,11 +153,97 @@ public final class HrSparklineView extends View {
             float minElev,
             float maxElev,
             FitHrInjector.RideAnalytics rideAnalytics) {
+        setTelemetry(bpmPoints, elevPointsM, null, null, null, minElev, maxElev, rideAnalytics);
+    }
+
+    public void setTelemetry(
+            int[] bpmPoints,
+            float[] elevPointsM,
+            float[] speedKmh,
+            float[] distKm,
+            int[] elapsedSec,
+            float minElev,
+            float maxElev,
+            FitHrInjector.RideAnalytics rideAnalytics) {
         this.points = bpmPoints != null ? bpmPoints : new int[0];
         this.elevPoints = elevPointsM != null ? elevPointsM : new float[0];
+        this.speedPointsKmh = speedKmh != null ? speedKmh : new float[0];
+        this.distPointsKm = distKm != null ? distKm : new float[0];
+        this.elapsedPointsSec = elapsedSec != null ? elapsedSec : new int[0];
         this.minElevM = minElev;
         this.maxElevM = maxElev;
         this.analytics = rideAnalytics;
+        this.scrubbing = false;
+        this.peakHrIndex = findPeakHrIndex(this.points);
+        this.peakElevIndex = findPeakElevIndex(this.elevPoints);
+        invalidate();
+    }
+
+    private static int findPeakHrIndex(int[] arr) {
+        int best = -1, bestV = 0;
+        for (int i = 0; i < arr.length; i++) {
+            if (arr[i] > bestV) {
+                bestV = arr[i];
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private static int findPeakElevIndex(float[] arr) {
+        int best = -1;
+        float bestV = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < arr.length; i++) {
+            if (!Float.isNaN(arr[i]) && arr[i] > bestV) {
+                bestV = arr[i];
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        if (!hasValidHr() && !hasValidElevation()) return false;
+        int act = ev.getActionMasked();
+        switch (act) {
+            case MotionEvent.ACTION_DOWN:
+                scrubbing = true;
+                lastHapticPeakIdx = -1;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                updateScrubFromX(ev.getX());
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (scrubbing) {
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    updateScrubFromX(ev.getX());
+                    return true;
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (scrubbing) {
+                    scrubbing = false;
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                    invalidate();
+                    return true;
+                }
+                break;
+        }
+        return super.onTouchEvent(ev);
+    }
+
+    private void updateScrubFromX(float x) {
+        float norm = (x - lastPlotL) / Math.max(1f, lastPlotW);
+        scrubNorm = Math.max(0f, Math.min(1f, norm));
+        int hrIdx = points.length > 1 ? Math.round(scrubNorm * (points.length - 1)) : -1;
+        int elIdx = elevPoints.length > 1 ? Math.round(scrubNorm * (elevPoints.length - 1)) : -1;
+        if ((hrIdx >= 0 && hrIdx == peakHrIndex && lastHapticPeakIdx != hrIdx)
+                || (elIdx >= 0 && elIdx == peakElevIndex && lastHapticPeakIdx != (1000 + elIdx))) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            lastHapticPeakIdx = (hrIdx == peakHrIndex) ? hrIdx : (1000 + elIdx);
+        }
         invalidate();
     }
 
@@ -148,18 +277,25 @@ public final class HrSparklineView extends View {
         float plotBottom = Math.max(padT + 24f * d, h - zoneStripH - padB);
         float cw = Math.max(1f, w - padL - padR);
         float ch = Math.max(1f, plotBottom - padT);
+        lastPlotL = padL;
+        lastPlotW = cw;
 
-        // Top quiet inline legend (HR left, Elevation right)
+        // Top quiet inline legend (replaced by live floating glass readout pill while scrubbing!)
         float legY = 14f * d;
-        if (hasHr) {
-            legendPaint.setTextAlign(Paint.Align.LEFT);
-            legendPaint.setColor(Color.parseColor("#FF375F"));
-            canvas.drawText("HR (bpm)", padL, legY, legendPaint);
-        }
-        if (hasElev) {
-            legendPaint.setTextAlign(Paint.Align.RIGHT);
-            legendPaint.setColor(Color.parseColor("#64D2FF"));
-            canvas.drawText("Elevation (m)", w - padR, legY, legendPaint);
+        if (!scrubbing) {
+            if (hasHr) {
+                legendPaint.setTextAlign(Paint.Align.LEFT);
+                legendPaint.setColor(LiquidGlass.C_PINK);
+                canvas.drawText("HR (bpm)", padL, legY, legendPaint);
+            }
+            if (hasElev) {
+                legendPaint.setTextAlign(Paint.Align.RIGHT);
+                legendPaint.setColor(LiquidGlass.C_ALPINE);
+                canvas.drawText("Elevation (m)", w - padR, legY, legendPaint);
+            }
+            legendPaint.setTextAlign(Paint.Align.CENTER);
+            legendPaint.setColor(Color.parseColor("#7A8499"));
+            canvas.drawText("Drag to inspect", w * 0.5f, legY, legendPaint);
         }
 
         // Compute HR bounds
@@ -323,6 +459,81 @@ public final class HrSparklineView extends View {
             }
             canvas.drawPath(fillPath, fillPaint);
             canvas.drawPath(linePath, linePaint);
+        }
+
+        // Layer 2.5: Interactive Scrubbing Crosshair + Target Halos + Floating Liquid Glass Readout Pill
+        if (scrubbing) {
+            float sx = padL + scrubNorm * cw;
+            canvas.drawLine(sx, padT, sx, plotBottom, crosshairPaint);
+
+            StringBuilder readout = new StringBuilder();
+            if (hasHr && points.length >= 2) {
+                int idx = Math.max(0, Math.min(points.length - 1, Math.round(scrubNorm * (points.length - 1))));
+                int bpm = points[idx];
+                if (bpm > 0) {
+                    float norm = (bpm - hrLo) / (float) (hrHi - hrLo);
+                    float sy = padT + ch * (1f - Math.max(0f, Math.min(1f, norm)));
+                    dotHaloPaint.setColor(Color.parseColor("#55FF4571"));
+                    canvas.drawCircle(sx, sy, 7.5f * d, dotHaloPaint);
+                    dotCorePaint.setColor(LiquidGlass.C_PINK);
+                    canvas.drawCircle(sx, sy, 3.8f * d, dotCorePaint);
+                    dotCorePaint.setColor(Color.WHITE);
+                    canvas.drawCircle(sx, sy, 1.8f * d, dotCorePaint);
+                    readout.append(bpm).append(" bpm");
+                }
+            }
+            if (hasElev && elevPoints.length >= 2) {
+                int idx = Math.max(0, Math.min(elevPoints.length - 1, Math.round(scrubNorm * (elevPoints.length - 1))));
+                float el = elevPoints[idx];
+                if (!Float.isNaN(el)) {
+                    float norm = (el - elLo) / (elHi - elLo);
+                    float sy = padT + ch * (1f - Math.max(0f, Math.min(1f, norm)));
+                    dotHaloPaint.setColor(Color.parseColor("#4454C7FC"));
+                    canvas.drawCircle(sx, sy, 6.5f * d, dotHaloPaint);
+                    dotCorePaint.setColor(LiquidGlass.C_ALPINE);
+                    canvas.drawCircle(sx, sy, 3.2f * d, dotCorePaint);
+                    if (readout.length() > 0) readout.append(" · ");
+                    readout.append(Math.round(el)).append("m");
+                }
+            }
+            if (speedPointsKmh.length >= 2) {
+                int idx = Math.max(0, Math.min(speedPointsKmh.length - 1, Math.round(scrubNorm * (speedPointsKmh.length - 1))));
+                float spd = speedPointsKmh[idx];
+                if (!Float.isNaN(spd) && spd >= 0f) {
+                    if (readout.length() > 0) readout.append(" · ");
+                    readout.append(String.format(Locale.US, "%.1f km/h", spd));
+                }
+            }
+            if (distPointsKm.length >= 2) {
+                int idx = Math.max(0, Math.min(distPointsKm.length - 1, Math.round(scrubNorm * (distPointsKm.length - 1))));
+                float dk = distPointsKm[idx];
+                if (!Float.isNaN(dk) && dk >= 0f) {
+                    if (readout.length() > 0) readout.append(" · ");
+                    readout.append(String.format(Locale.US, "%.1f km", dk));
+                }
+            }
+            if (elapsedPointsSec.length >= 2) {
+                int idx = Math.max(0, Math.min(elapsedPointsSec.length - 1, Math.round(scrubNorm * (elapsedPointsSec.length - 1))));
+                int sec = Math.max(0, elapsedPointsSec[idx]);
+                if (readout.length() > 0) readout.append(" · ");
+                int hh = sec / 3600;
+                int mm = (sec % 3600) / 60;
+                int ss = sec % 60;
+                readout.append(hh > 0
+                        ? String.format(Locale.US, "%d:%02d:%02d", hh, mm, ss)
+                        : String.format(Locale.US, "%d:%02d", mm, ss));
+            }
+            if (readout.length() > 0) {
+                String txt = readout.toString();
+                float tw = readoutTextPaint.measureText(txt);
+                float pillW = tw + 18f * d;
+                float pillH = 20f * d;
+                float cx = Math.max(8f * d + pillW * 0.5f, Math.min(w - 8f * d - pillW * 0.5f, sx));
+                readoutRect.set(cx - pillW * 0.5f, 2f * d, cx + pillW * 0.5f, 2f * d + pillH);
+                canvas.drawRoundRect(readoutRect, pillH * 0.5f, pillH * 0.5f, readoutBgPaint);
+                canvas.drawRoundRect(readoutRect, pillH * 0.5f, pillH * 0.5f, readoutRimPaint);
+                canvas.drawText(txt, cx, readoutRect.top + 13.8f * d, readoutTextPaint);
+            }
         }
 
         // Layer 3: Apple Fitness Capsule-Segmented Z1–Z5 HR Zone Strip

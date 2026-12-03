@@ -30,16 +30,19 @@ public final class AppleFloatingTabBar extends View {
     private static final String[] LABELS = {"Sync", "Ride", "Cloud"};
     private static final int TAB_COUNT = 3;
 
-    private static final int C_BAR_FILL = Color.parseColor("#EB18181C");
-    private static final int C_BAR_RIM = Color.parseColor("#2AFFFFFF");
-    private static final int C_PILL_FILL = Color.parseColor("#22FFFFFF");
-    private static final int C_PILL_RIM = Color.parseColor("#28FFFFFF");
+    private static final int C_BAR_FILL_TOP = Color.parseColor("#F2171C28");
+    private static final int C_BAR_FILL_BOT = Color.parseColor("#EC0D1018");
+    private static final int C_BAR_RIM = Color.parseColor("#44FFFFFF");
+    private static final int C_PILL_FILL_TOP = Color.parseColor("#38FFFFFF");
+    private static final int C_PILL_FILL_BOT = Color.parseColor("#18FFFFFF");
+    private static final int C_PILL_RIM = Color.parseColor("#44FFFFFF");
     private static final int C_ACTIVE = Color.parseColor("#FFFFFF");
-    private static final int C_INACTIVE = Color.parseColor("#8E8E93");
+    private static final int C_INACTIVE = Color.parseColor("#8D98AE");
     private static final int C_BADGE = Color.parseColor("#FF5A1F");
 
     private final Paint barOuterShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint barFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint barSheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint barRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pillFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pillRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -51,6 +54,7 @@ public final class AppleFloatingTabBar extends View {
     private final RectF barRect = new RectF();
     private final RectF pillRect = new RectF();
     private final RectF arcRect = new RectF();
+    private final Path barClipPath = new Path();
     private final Path vectorPath = new Path();
 
     private float scrollProgress = 0f; // continuous 0.0 .. 2.0
@@ -62,24 +66,25 @@ public final class AppleFloatingTabBar extends View {
         super(context);
         float d = context.getResources().getDisplayMetrics().density;
 
-        barOuterShadowPaint.setColor(Color.parseColor("#B8000000"));
+        barOuterShadowPaint.setColor(Color.parseColor("#A8000000"));
         barOuterShadowPaint.setStyle(Paint.Style.STROKE);
-        barOuterShadowPaint.setStrokeWidth(1.5f * d);
+        barOuterShadowPaint.setStrokeWidth(1.6f * d);
 
-        barFillPaint.setColor(C_BAR_FILL);
+        barFillPaint.setColor(C_BAR_FILL_TOP);
         barFillPaint.setStyle(Paint.Style.FILL);
+        barSheenPaint.setStyle(Paint.Style.FILL);
         // Keep 100% hardware-accelerated for silky 120Hz swipe tracking & lowest GPU battery usage
 
         barRimPaint.setColor(C_BAR_RIM);
         barRimPaint.setStyle(Paint.Style.STROKE);
-        barRimPaint.setStrokeWidth(0.95f * d);
+        barRimPaint.setStrokeWidth(1.0f * d);
 
-        pillFillPaint.setColor(C_PILL_FILL);
+        pillFillPaint.setColor(C_PILL_FILL_TOP);
         pillFillPaint.setStyle(Paint.Style.FILL);
 
         pillRimPaint.setColor(C_PILL_RIM);
         pillRimPaint.setStyle(Paint.Style.STROKE);
-        pillRimPaint.setStrokeWidth(0.8f * d);
+        pillRimPaint.setStrokeWidth(0.9f * d);
 
         iconPaint.setStyle(Paint.Style.STROKE);
         iconPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -126,16 +131,25 @@ public final class AppleFloatingTabBar extends View {
         float d = getResources().getDisplayMetrics().density;
         float barTop = 4f * d;
         float barH = 58f * d;
-        // Top-lit specular glass rim (brighter top edge catching light, quieter bottom edge)
+        // Multi-layer Liquid Glass shaders (computed once per resize, zero per-frame allocations)
+        barFillPaint.setShader(new LinearGradient(
+                0f, barTop, 0f, barTop + barH,
+                C_BAR_FILL_TOP, C_BAR_FILL_BOT, Shader.TileMode.CLAMP));
+        barSheenPaint.setShader(new LinearGradient(
+                0f, barTop, 0f, barTop + barH * 0.48f,
+                Color.parseColor("#24FFFFFF"), Color.TRANSPARENT, Shader.TileMode.CLAMP));
         barRimPaint.setShader(new LinearGradient(
                 0f, barTop, 0f, barTop + barH,
-                new int[]{Color.parseColor("#42FFFFFF"), Color.parseColor("#18FFFFFF"), Color.parseColor("#0CFFFFFF")},
-                new float[]{0f, 0.45f, 1f},
+                new int[]{Color.parseColor("#58FFFFFF"), Color.parseColor("#1CFFFFFF"), Color.parseColor("#2AFFFFFF")},
+                new float[]{0f, 0.50f, 1f},
                 Shader.TileMode.CLAMP));
+        pillFillPaint.setShader(new LinearGradient(
+                0f, barTop + 5f * d, 0f, barTop + barH - 5f * d,
+                C_PILL_FILL_TOP, C_PILL_FILL_BOT, Shader.TileMode.CLAMP));
         pillRimPaint.setShader(new LinearGradient(
                 0f, barTop + 5f * d, 0f, barTop + barH - 5f * d,
-                new int[]{Color.parseColor("#38FFFFFF"), Color.parseColor("#0EFFFFFF")},
-                null,
+                new int[]{Color.parseColor("#54FFFFFF"), Color.parseColor("#14FFFFFF"), Color.parseColor("#28FFFFFF")},
+                new float[]{0f, 0.55f, 1f},
                 Shader.TileMode.CLAMP));
     }
 
@@ -202,9 +216,15 @@ public final class AppleFloatingTabBar extends View {
         barRect.set(insetX, barTop, w - insetX, barTop + barH);
         outerRect.set(barRect.left - 0.8f * d, barRect.top - 0.8f * d, barRect.right + 0.8f * d, barRect.bottom + 0.8f * d);
 
-        // 1. Subtle dark separation halo + Floating Frosted Capsule Background + Top-Lit Glass Rim
+        // 1. Subtle dark separation halo + Floating Liquid Glass Capsule + Top Specular Sheen + Refractive Rim
         canvas.drawRoundRect(outerRect, barRadius + 0.8f * d, barRadius + 0.8f * d, barOuterShadowPaint);
         canvas.drawRoundRect(barRect, barRadius, barRadius, barFillPaint);
+        canvas.save();
+        barClipPath.reset();
+        barClipPath.addRoundRect(barRect, barRadius, barRadius, Path.Direction.CW);
+        canvas.clipPath(barClipPath);
+        canvas.drawRect(barRect.left, barRect.top, barRect.right, barRect.top + barH * 0.48f, barSheenPaint);
+        canvas.restore();
         canvas.drawRoundRect(barRect, barRadius, barRadius, barRimPaint);
 
         // 2. Liquid Sliding Active Pill Indicator (1:1 synced to scrollProgress!)

@@ -29,6 +29,15 @@ public final class MergedFitProvider extends ContentProvider {
                 .build();
     }
 
+    public static Uri uriForShareCard(String pngFileName) {
+        return new Uri.Builder()
+                .scheme("content")
+                .authority(AUTHORITY)
+                .appendPath("card")
+                .appendPath(XossSyncStore.sanitizeFileName(pngFileName))
+                .build();
+    }
+
     @Override
     public boolean onCreate() {
         return true;
@@ -38,14 +47,27 @@ public final class MergedFitProvider extends ContentProvider {
         if (getContext() == null || uri == null) {
             throw new FileNotFoundException("Invalid URI");
         }
-        String seg = uri.getLastPathSegment();
-        if (seg == null || seg.isEmpty() || seg.contains("/") || seg.contains("\\") || seg.contains("..")) {
-            throw new FileNotFoundException("Invalid path");
+        java.util.List<String> segs = uri.getPathSegments();
+        if (segs == null || segs.isEmpty()) {
+            throw new FileNotFoundException("Empty path");
         }
-        File dir = XossSyncStore.getReadyDir(getContext());
-        File target = new File(dir, seg);
+        File dir;
+        String name;
+        if (segs.size() == 2 && "card".equals(segs.get(0))) {
+            dir = RideCardExporter.getShareCardsDir(getContext());
+            name = segs.get(1);
+        } else if (segs.size() == 1) {
+            dir = XossSyncStore.getReadyDir(getContext());
+            name = segs.get(0);
+        } else {
+            throw new FileNotFoundException("Unsupported path");
+        }
+        if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\") || name.contains("..")) {
+            throw new FileNotFoundException("Invalid filename");
+        }
+        File target = new File(dir, name);
         if (!target.isFile()) {
-            throw new FileNotFoundException("Staged FIT not found: " + seg);
+            throw new FileNotFoundException("Staged file not found: " + name);
         }
         return target;
     }
@@ -77,6 +99,10 @@ public final class MergedFitProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        if (uri != null && uri.getLastPathSegment() != null
+                && uri.getLastPathSegment().toLowerCase(java.util.Locale.US).endsWith(".png")) {
+            return "image/png";
+        }
         return "application/octet-stream";
     }
 

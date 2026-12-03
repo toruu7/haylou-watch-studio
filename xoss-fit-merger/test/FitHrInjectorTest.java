@@ -411,6 +411,58 @@ public final class FitHrInjectorTest {
         check(FluidPhysics.isSettled(under, 1080f, 1.5f, 12.0f),
                 "Velocity-seeded swipe spring settles cleanly within 700ms");
 
+        // Test 13: v3.3.0 GPS route polyline, scrubbing arrays, Auto-Align HR, Home Privacy Crop, Smart Titles & Intervals Wellness
+        check(richSum.routeLatDeg.length >= 100 && richSum.routeLonDeg.length == richSum.routeLatDeg.length,
+                "GPS route polyline extracted for offline map (" + richSum.routeLatDeg.length + " pts)");
+        check(!Double.isNaN(richSum.startLatDeg) && !Double.isNaN(richSum.startLonDeg),
+                "Ride start lat/lon extracted for Home Privacy Crop");
+        check(richSum.elapsedSparklineSec.length == richSum.elevationSparklineM.length
+                        && richMerge.routeMergedHr.length == richSum.routeLatDeg.length,
+                "Scrubbing elapsed array & route-aligned merged HR arrays match lengths");
+
+        double degMeters = FitHrInjector.haversineMeters(23.0, 90.0, 24.0, 90.0);
+        check(degMeters > 110_000.0 && degMeters < 112_500.0,
+                "Haversine 1-degree latitude distance accurate (" + Math.round(degMeters) + "m)");
+
+        // Home Privacy Crop: time trim 15s start & 15s end -> valid CRC-recalculated FIT with fewer records
+        FitHrInjector.PrivacyCropResult cropped = FitHrInjector.applyPrivacyCrop(
+                richMerge.mergedFit, Double.NaN, Double.NaN, 0.0, 15, 15);
+        check(cropped.wasModified() && cropped.trimmedStartRecords >= 14 && cropped.trimmedEndRecords >= 12,
+                "Privacy crop trimmed start & end records (" + cropped.trimmedStartRecords + "/" + cropped.trimmedEndRecords + ")");
+        FitHrInjector.FitSummary croppedSum = FitHrInjector.inspect(cropped.croppedFit, 190, 60);
+        check(croppedSum.headerCrcValid && croppedSum.fileCrcValid && croppedSum.recordCount == cropped.keptRecords,
+                "Privacy-cropped FIT passes header + file CRC-16 and record count check");
+
+        // Geo-radius Home Privacy Crop around ride start point (12m radius trims leading start points only)
+        FitHrInjector.PrivacyCropResult geoCropped = FitHrInjector.applyPrivacyCrop(
+                richMerge.mergedFit, richSum.startLatDeg, richSum.startLonDeg, 12.0, 0, 0);
+        check(geoCropped.wasModified() && geoCropped.trimmedStartRecords >= 10 && geoCropped.trimmedEndRecords == 0,
+                "Geo-radius privacy crop trimmed home start points (" + geoCropped.trimmedStartRecords + ")");
+
+        // Auto-Align HR offset runs cleanly within [-15s, +15s]
+        FitHrInjector.AutoAlignResult alignEst = FitHrInjector.estimateBestOffsetSec(rawFit, sess);
+        check(alignEst.bestOffsetSec >= -15L && alignEst.bestOffsetSec <= 15L && alignEst.coveragePct > 80.0,
+                "Auto-Align HR offset returned bounded estimate (" + alignEst.bestOffsetSec + "s, cov=" + alignEst.coveragePct + "%)");
+
+        // Smart Ride Titles
+        check("Morning Ride".equals(FitHrInjector.suggestRideTitle(richSum, null, 7)),
+                "Smart title detects Morning Ride");
+        FitHrInjector.FitSummary climbSum = new FitHrInjector.FitSummary();
+        climbSum.sessionDistanceM = 20_000.0;
+        climbSum.sessionAscentM = 520;
+        check("Afternoon Climb".equals(FitHrInjector.suggestRideTitle(climbSum, null, 15)),
+                "Smart title detects Afternoon Climb");
+
+        // Intervals.icu Wellness CTL / ATL / TSB parsing
+        check("https://intervals.icu/api/v1/athlete/0/wellness/2026-12-03"
+                        .equals(IntervalsProtocol.buildWellnessUrl("2026-12-03")),
+                "Intervals.icu wellness URL builder");
+        IntervalsProtocol.WellnessMetrics wm = IntervalsProtocol.parseWellnessJson(
+                "{\"id\":\"2026-12-03\",\"ctl\":48.5,\"atl\":54.2,\"rampRate\":3.1}");
+        check(wm.valid && Math.abs(wm.ctl - 48.5) < 0.01 && Math.abs(wm.atl - 54.2) < 0.01
+                        && Math.abs(wm.tsb - (-5.7)) < 0.05,
+                "Intervals.icu wellness CTL/ATL/TSB Form math");
+
         System.out.println("ALL " + passed + " FIT + HR ALIGNER + INTERVALS.ICU + XOSS + FLUID PHYSICS TESTS PASSED!");
     }
 
