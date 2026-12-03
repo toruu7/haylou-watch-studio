@@ -28,14 +28,18 @@ import android.os.Looper;
 import android.os.ParcelUuid;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -61,9 +65,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Phone-only Android companion app for combining XOSS G+ Gen2 binary .fit rides
- * (pulled directly over BLE or shared from the XOSS app) with Haylou Watch 4S workout
- * heart rate exported by patched Haylou Fun v4.0.8, with a built-in $0 Free Strava Web Uploader.
+ * Apple-styled dark OLED companion app for combining XOSS G+ Gen2 binary .fit rides
+ * with Haylou Watch 4S heart rate, optimized for near-zero idle battery drain.
  */
 public final class MainActivity extends Activity {
 
@@ -72,25 +75,37 @@ public final class MainActivity extends Activity {
     private static final int REQ_BLE_PERMS = 1003;
     private static final String APP_PREFS = "xoss_merger_prefs";
     private static final String K_AUTO_UPLOAD = "auto_upload_on_share";
-    private boolean pendingAutoUpload = false;
-    private int pendingPermAction = 0; // 1=pair xoss, 2=sync xoss, 3=passive scan
 
-    private static final int C_BG = Color.parseColor("#0F1115");
-    private static final int C_CARD = Color.parseColor("#171C26");
-    private static final int C_BORDER = Color.parseColor("#252D3D");
-    private static final int C_TEXT = Color.parseColor("#F1F5F9");
-    private static final int C_MUTED = Color.parseColor("#94A3B8");
-    private static final int C_ACCENT = Color.parseColor("#FC4C02");
-    private static final int C_BTN_SEC = Color.parseColor("#242C3B");
-    private static final int C_GREEN = Color.parseColor("#22C55E");
-    private static final int C_AMBER = Color.parseColor("#F59E0B");
-    private static final int C_RED = Color.parseColor("#EF4444");
-    private static final int C_CYAN = Color.parseColor("#38BDF8");
+    private static boolean passiveScanArmedOnce = false;
+
+    // Apple iOS Dark Mode system palette (true OLED black canvas saves display power)
+    private static final int C_BG = Color.parseColor("#000000");
+    private static final int C_SURFACE = Color.parseColor("#1C1C1E");
+    private static final int C_SURFACE_DEEP = Color.parseColor("#141416");
+    private static final int C_FILL = Color.parseColor("#2C2C2E");
+    private static final int C_FILL_ACTIVE = Color.parseColor("#3A3A3C");
+    private static final int C_SEP = Color.parseColor("#2C2C2E");
+    private static final int C_TEXT = Color.parseColor("#FFFFFF");
+    private static final int C_SECONDARY = Color.parseColor("#AEAEB2");
+    private static final int C_TERTIARY = Color.parseColor("#8E8E93");
+    private static final int C_ACCENT = Color.parseColor("#FF5A1F"); // Primary Strava / Activity orange
+    private static final int C_BLUE = Color.parseColor("#0A84FF");   // iOS System Blue
+    private static final int C_GREEN = Color.parseColor("#30D158");  // iOS System Green
+    private static final int C_ORANGE = Color.parseColor("#FF9F0A"); // iOS System Orange
+    private static final int C_PINK = Color.parseColor("#FF375F");   // Apple Fitness Heart Rate Red
+    private static final int C_CYAN = Color.parseColor("#64D2FF");   // iOS System Cyan (Elevation)
+    private static final int C_RED = Color.parseColor("#FF453A");    // iOS System Red
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final SimpleDateFormat fmtDateTime = new SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault());
+    private final SimpleDateFormat fmtDateTime = new SimpleDateFormat("MMM d, HH:mm", Locale.getDefault());
     private final SimpleDateFormat fmtFileDate = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US);
+    private final DecelerateInterpolator appleEaseOut = new DecelerateInterpolator(2.2f);
+
+    private boolean pendingAutoUpload = false;
+    private int pendingPermAction = 0; // 1=pair xoss, 2=sync xoss, 3=arm opportunistic scan
+    private boolean reducedMotion = false;
+    private String lastSessionsSignature = "";
 
     private byte[] currentRawFit;
     private String currentFitFilename = "";
@@ -102,27 +117,39 @@ public final class MainActivity extends Activity {
     private long lastUploadedActivityId = 0L;
 
     // UI views
-    private TextView tvStravaBadge;
-    private Button btnStravaSetup;
+    private TextView tvHeaderSubtitle;
+    private TextView btnHeaderStrava;
+    private LinearLayout heroReadyBanner;
+    private TextView tvHeroReadySub;
+
+    private View dotXossStatus;
     private TextView tvXossDevice;
     private TextView tvXossStatus;
-    private Button btnSyncXoss;
-    private Button btnUploadLatestReady;
+    private TextView btnSyncXoss;
     private Switch swAutoBle;
-    private TextView tvFitInfo;
-    private TextView tvFitDevice;
-    private Spinner spSessions;
-    private TextView tvSessionInfo;
+
+    private LinearLayout metricGrid;
+    private TextView tvMetricDist;
+    private TextView tvMetricTime;
+    private TextView tvMetricHr;
+    private TextView tvMetricElev;
+    private TextView tvMetricSpeed;
+    private TextView tvMetricLoad;
     private HrSparklineView sparklineView;
     private TextView tvMetrics;
-    private TextView tvRideAnalytics;
     private TextView tvOffsetInfo;
+    private final TextView[] segOffsetButtons = new TextView[5];
+
+    private TextView tvFitInfo;
+    private Spinner spSessions;
+    private TextView tvSessionInfo;
+
     private EditText etRideTitle;
-    private Button btnUploadStrava;
-    private Button btnSaveLocal;
-    private Button btnUploadIntervals;
+    private TextView btnUploadStrava;
+    private TextView btnViewStrava;
     private TextView tvIntervalsStatus;
-    private Button btnViewStrava;
+    private TextView btnUploadIntervals;
+    private TextView btnSaveLocal;
     private TextView tvStatus;
     private boolean updatingSpinner = false;
 
@@ -132,15 +159,16 @@ public final class MainActivity extends Activity {
             if (intent == null) return;
             String act = intent.getAction();
             if (HrExportReceiver.ACTION_SESSIONS_UPDATED.equals(act)) {
+                lastSessionsSignature = "";
                 reloadSessions(true);
                 refreshXossBleCard();
-                showStatus("Received new Watch 4S HR session from Haylou Fun.", C_GREEN);
+                showStatus("Received Watch 4S heart rate session from Haylou Fun.", C_GREEN);
             } else if (XossBleSyncService.ACTION_SYNC_STATE.equals(act)) {
                 String st = intent.getStringExtra(XossBleSyncService.EXTRA_STATUS);
                 String fitPath = intent.getStringExtra(XossBleSyncService.EXTRA_SYNCED_FIT_PATH);
                 refreshXossBleCard();
                 if (st != null && !st.isEmpty()) {
-                    showStatus(st, C_TEXT);
+                    showStatus(st, C_SECONDARY);
                 }
                 if (fitPath != null && !fitPath.isEmpty()) {
                     File f = new File(fitPath);
@@ -155,14 +183,16 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        reducedMotion = isReducedMotionEnabled();
         XossSyncStore.ensureNotificationChannels(this);
         buildUi();
         reloadSessions(false);
         refreshStravaHeader();
         refreshXossBleCard();
         refreshIntervalsCard();
-        if (XossSyncStore.isPaired(this) && XossSyncStore.isAutoBleEnabled(this)
+        if (!passiveScanArmedOnce && XossSyncStore.isPaired(this) && XossSyncStore.isAutoBleEnabled(this)
                 && XossBleSyncService.hasBlePermissions(this)) {
+            passiveScanArmedOnce = true;
             XossBleSyncService.updatePassiveScanRegistration(this);
         }
         handleIncomingIntent(getIntent());
@@ -178,6 +208,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        reducedMotion = isReducedMotionEnabled();
         IntentFilter filter = new IntentFilter();
         filter.addAction(HrExportReceiver.ACTION_SESSIONS_UPDATED);
         filter.addAction(XossBleSyncService.ACTION_SYNC_STATE);
@@ -186,7 +217,7 @@ public final class MainActivity extends Activity {
         } else {
             registerReceiver(sessionUpdateReceiver, filter);
         }
-        reloadSessions(false);
+        reloadSessionsIfChanged();
         refreshStravaHeader();
         refreshXossBleCard();
         refreshIntervalsCard();
@@ -197,8 +228,7 @@ public final class MainActivity extends Activity {
         super.onPause();
         try {
             unregisterReceiver(sessionUpdateReceiver);
-        } catch (IllegalArgumentException ignored) {
-        }
+        } catch (IllegalArgumentException ignored) {}
     }
 
     @Override
@@ -207,8 +237,24 @@ public final class MainActivity extends Activity {
         executor.shutdownNow();
     }
 
+    private boolean isReducedMotionEnabled() {
+        try {
+            float scale = Settings.Global.getFloat(
+                    getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f);
+            return scale == 0.0f;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    // ── Apple Design Primitives & Tactile Physics ─────────────────────────────
+
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private int hairlinePx() {
+        return Math.max(1, Math.round(0.5f * getResources().getDisplayMetrics().density));
     }
 
     private GradientDrawable roundedBg(int fillColor, int strokeColor, int radiusDp) {
@@ -216,69 +262,160 @@ public final class MainActivity extends Activity {
         gd.setColor(fillColor);
         gd.setCornerRadius(dp(radiusDp));
         if (strokeColor != 0) {
-            gd.setStroke(dp(1), strokeColor);
+            gd.setStroke(hairlinePx(), strokeColor);
         }
         return gd;
     }
 
-    private Button makeButton(String label, int bgColor, int textColor) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(textColor);
-        b.setTextSize(14f);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setBackground(roundedBg(bgColor, 0, 10));
-        b.setPadding(dp(14), dp(10), dp(14), dp(10));
-        b.setMinHeight(dp(44));
-        return b;
+    /**
+     * Apple Fluid Interfaces (§1, §4, §10, §13, §14):
+     * Instant pointer-down press response, critically damped release settle,
+     * drag-away cancel hysteresis, subtle haptic tick, and Reduce Motion support.
+     */
+    private void attachApplePressPhysics(final View view, final boolean heavy) {
+        view.setClickable(true);
+        view.setFocusable(true);
+        view.setOnTouchListener((v, ev) -> {
+            if (!v.isEnabled()) return false;
+            int action = ev.getActionMasked();
+            float downScale = heavy ? 0.975f : 0.955f;
+            if (action == MotionEvent.ACTION_DOWN) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (reducedMotion) {
+                    v.animate().alpha(0.75f).setDuration(75).start();
+                } else {
+                    v.animate().scaleX(downScale).scaleY(downScale).alpha(0.86f)
+                            .setDuration(80).setInterpolator(appleEaseOut).start();
+                }
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                float x = ev.getX(), y = ev.getY();
+                int slop = dp(10);
+                boolean outside = x < -slop || y < -slop || x > v.getWidth() + slop || y > v.getHeight() + slop;
+                if (outside) {
+                    v.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(140).setInterpolator(appleEaseOut).start();
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                v.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(160).setInterpolator(appleEaseOut).start();
+            }
+            return false;
+        });
     }
 
-    private LinearLayout makeCard(String title) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedBg(C_CARD, C_BORDER, 14));
-        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+    private void setControlEnabled(View v, boolean enabled) {
+        v.setEnabled(enabled);
+        v.setAlpha(enabled ? 1.0f : 0.36f);
+    }
+
+    private TextView makePill(String label, int bgColor, int textColor, boolean primaryLarge) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(textColor);
+        tv.setTextSize(primaryLarge ? 16f : 13.5f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        if (primaryLarge) {
+            tv.setBackground(roundedBg(bgColor, 0, 16));
+            tv.setPadding(dp(20), dp(15), dp(20), dp(15));
+            tv.setMinHeight(dp(52));
+        } else {
+            tv.setBackground(roundedBg(bgColor, 0, 18));
+            tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+            tv.setMinHeight(dp(34));
+        }
+        attachApplePressPhysics(tv, primaryLarge);
+        return tv;
+    }
+
+    private TextView makeSectionHeading(String title, boolean first) {
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(C_TEXT);
+        tv.setTextSize(20f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setLetterSpacing(-0.02f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(12);
-        card.setLayoutParams(lp);
-
-        TextView tvTitle = new TextView(this);
-        tvTitle.setText(title);
-        tvTitle.setTextColor(C_TEXT);
-        tvTitle.setTextSize(15f);
-        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.bottomMargin = dp(8);
-        tvTitle.setLayoutParams(tlp);
-        card.addView(tvTitle);
-        return card;
+        lp.topMargin = dp(first ? 4 : 22);
+        lp.bottomMargin = dp(10);
+        lp.leftMargin = dp(4);
+        tv.setLayoutParams(lp);
+        return tv;
     }
+
+    private LinearLayout makeGroupedSurface() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(roundedBg(C_SURFACE, C_SEP, 20));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    private View makeInsetDivider() {
+        View v = new View(this);
+        v.setBackgroundColor(C_SEP);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, hairlinePx());
+        lp.leftMargin = dp(16);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private LinearLayout makeMetricCell(String label, int valueColor, TextView[] outValRef, int idx) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cell.setPadding(dp(2), dp(4), dp(4), dp(4));
+
+        TextView tvLbl = new TextView(this);
+        tvLbl.setText(label);
+        tvLbl.setTextColor(C_TERTIARY);
+        tvLbl.setTextSize(11.5f);
+        tvLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        cell.addView(tvLbl);
+
+        TextView tvVal = new TextView(this);
+        tvVal.setText("—");
+        tvVal.setTextColor(valueColor);
+        tvVal.setTextSize(17.5f);
+        tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvVal.setFontFeatureSettings("tnum");
+        tvVal.setLetterSpacing(-0.015f);
+        tvVal.setPadding(0, dp(2), 0, 0);
+        cell.addView(tvVal);
+
+        outValRef[idx] = tvVal;
+        return cell;
+    }
+
+    // ── UI Construction ───────────────────────────────────────────────────────
 
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(C_BG);
         scroll.setFillViewport(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
+        scroll.setVerticalScrollBarEnabled(false);
 
         final LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(24));
+        root.setPadding(dp(18), dp(14), dp(18), dp(32));
         scroll.addView(root);
 
         if (Build.VERSION.SDK_INT >= 30) {
-            scroll.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override
-                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
-                    root.setPadding(dp(16), sys.top + dp(12), dp(16), sys.bottom + dp(24));
-                    return insets;
-                }
+            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                root.setPadding(dp(18), sys.top + dp(12), dp(18), sys.bottom + dp(28));
+                return insets;
             });
         }
 
-        // Top Header
+        // 1. Apple Large Navigation Header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -287,177 +424,352 @@ public final class MainActivity extends Activity {
         hlp.bottomMargin = dp(14);
         header.setLayoutParams(hlp);
 
-        LinearLayout titleBox = new LinearLayout(this);
-        titleBox.setOrientation(LinearLayout.VERTICAL);
-        titleBox.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView tvApp = new TextView(this);
-        tvApp.setText("XOSS FIT Merger");
-        tvApp.setTextColor(C_TEXT);
-        tvApp.setTextSize(21f);
-        tvApp.setTypeface(Typeface.DEFAULT_BOLD);
-        titleBox.addView(tvApp);
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("XOSS FIT");
+        tvTitle.setTextColor(C_TEXT);
+        tvTitle.setTextSize(32f);
+        tvTitle.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        tvTitle.setLetterSpacing(-0.025f);
+        titleCol.addView(tvTitle);
 
-        tvStravaBadge = new TextView(this);
-        tvStravaBadge.setTextColor(C_MUTED);
-        tvStravaBadge.setTextSize(12f);
-        titleBox.addView(tvStravaBadge);
-        header.addView(titleBox);
+        tvHeaderSubtitle = new TextView(this);
+        tvHeaderSubtitle.setTextColor(C_TERTIARY);
+        tvHeaderSubtitle.setTextSize(13f);
+        tvHeaderSubtitle.setPadding(0, dp(2), 0, 0);
+        titleCol.addView(tvHeaderSubtitle);
+        header.addView(titleCol);
 
-        btnStravaSetup = makeButton("Free Strava", C_ACCENT, Color.WHITE);
-        btnStravaSetup.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openFreeStravaWebUploader(null, null);
-            }
-        });
-        header.addView(btnStravaSetup);
+        btnHeaderStrava = makePill("Strava Web", C_FILL, C_ACCENT, false);
+        btnHeaderStrava.setOnClickListener(v -> openFreeStravaWebUploader(null, null));
+        header.addView(btnHeaderStrava);
         root.addView(header);
 
-        // Card 0: XOSS G+ Gen2 Direct BLE Sync (Zero-XOSS-App)
-        LinearLayout cardBle = makeCard("XOSS G+ Gen2 Direct BLE Sync");
+        // Conditional Hero Ready Banner (only shown when a merged ride is waiting to upload)
+        heroReadyBanner = new LinearLayout(this);
+        heroReadyBanner.setOrientation(LinearLayout.HORIZONTAL);
+        heroReadyBanner.setGravity(Gravity.CENTER_VERTICAL);
+        heroReadyBanner.setBackground(roundedBg(C_ACCENT, 0, 18));
+        heroReadyBanner.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams brlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brlp.bottomMargin = dp(14);
+        heroReadyBanner.setLayoutParams(brlp);
+        heroReadyBanner.setVisibility(View.GONE);
+        attachApplePressPhysics(heroReadyBanner, true);
+
+        LinearLayout heroCol = new LinearLayout(this);
+        heroCol.setOrientation(LinearLayout.VERTICAL);
+        heroCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvHeroTitle = new TextView(this);
+        tvHeroTitle.setText("Merged Ride Ready");
+        tvHeroTitle.setTextColor(Color.WHITE);
+        tvHeroTitle.setTextSize(16f);
+        tvHeroTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        heroCol.addView(tvHeroTitle);
+
+        tvHeroReadySub = new TextView(this);
+        tvHeroReadySub.setTextColor(Color.parseColor("#FFE4D9"));
+        tvHeroReadySub.setTextSize(12.5f);
+        tvHeroReadySub.setPadding(0, dp(2), 0, 0);
+        heroCol.addView(tvHeroReadySub);
+        heroReadyBanner.addView(heroCol);
+
+        TextView tvHeroAction = new TextView(this);
+        tvHeroAction.setText("Upload ›");
+        tvHeroAction.setTextColor(Color.WHITE);
+        tvHeroAction.setTextSize(15f);
+        tvHeroAction.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        heroReadyBanner.addView(tvHeroAction);
+
+        heroReadyBanner.setOnClickListener(v -> {
+            File latest = XossSyncStore.getLatestReadyFit(MainActivity.this);
+            if (latest != null) {
+                openFreeStravaWebUploader(latest.getName(), "Auto-merged ride ready");
+            }
+        });
+        root.addView(heroReadyBanner);
+
+        // 2. Section: Bike Computer (Apple Inset Grouped List)
+        root.addView(makeSectionHeading("Bike Computer", true));
+        LinearLayout cardBle = makeGroupedSurface();
+
+        // Row 1: Paired unit + Sync Now pill
+        LinearLayout bleTopRow = new LinearLayout(this);
+        bleTopRow.setOrientation(LinearLayout.HORIZONTAL);
+        bleTopRow.setGravity(Gravity.CENTER_VERTICAL);
+        bleTopRow.setPadding(dp(16), dp(14), dp(14), dp(14));
+
+        dotXossStatus = new View(this);
+        dotXossStatus.setBackground(roundedBg(C_TERTIARY, 0, 5));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(9), dp(9));
+        dlp.rightMargin = dp(10);
+        dotXossStatus.setLayoutParams(dlp);
+        bleTopRow.addView(dotXossStatus);
+
+        LinearLayout xossTextCol = new LinearLayout(this);
+        xossTextCol.setOrientation(LinearLayout.VERTICAL);
+        xossTextCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        xossTextCol.setPadding(0, 0, dp(10), 0);
+
         tvXossDevice = new TextView(this);
         tvXossDevice.setTextColor(C_TEXT);
-        tvXossDevice.setTextSize(13.5f);
-        cardBle.addView(tvXossDevice);
+        tvXossDevice.setTextSize(16f);
+        tvXossDevice.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        xossTextCol.addView(tvXossDevice);
 
         tvXossStatus = new TextView(this);
-        tvXossStatus.setTextColor(C_MUTED);
+        tvXossStatus.setTextColor(C_TERTIARY);
         tvXossStatus.setTextSize(12.5f);
-        tvXossStatus.setPadding(0, dp(4), 0, dp(8));
-        cardBle.addView(tvXossStatus);
+        tvXossStatus.setLineSpacing(dp(2), 1.0f);
+        tvXossStatus.setPadding(0, dp(3), 0, 0);
+        xossTextCol.addView(tvXossStatus);
+        bleTopRow.addView(xossTextCol);
 
-        LinearLayout bleBtns = new LinearLayout(this);
-        bleBtns.setOrientation(LinearLayout.HORIZONTAL);
-        Button btnPairXoss = makeButton("Pair XOSS G+ Gen2", C_BTN_SEC, C_TEXT);
-        btnPairXoss.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnPairXoss.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startPairXossFlow();
-            }
-        });
-        bleBtns.addView(btnPairXoss);
+        btnSyncXoss = makePill("Sync", C_BLUE, Color.WHITE, false);
+        btnSyncXoss.setOnClickListener(v -> startSyncXossFlow());
+        bleTopRow.addView(btnSyncXoss);
+        cardBle.addView(bleTopRow);
 
-        View bleSpacer = new View(this);
-        bleSpacer.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1));
-        bleBtns.addView(bleSpacer);
+        cardBle.addView(makeInsetDivider());
 
-        btnSyncXoss = makeButton("Sync XOSS Now", Color.parseColor("#1D4ED8"), Color.WHITE);
-        btnSyncXoss.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnSyncXoss.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startSyncXossFlow();
-            }
-        });
-        bleBtns.addView(btnSyncXoss);
-        cardBle.addView(bleBtns);
+        // Row 2: Opportunistic Auto-Sync Switch (Battery-First)
+        LinearLayout autoRow = new LinearLayout(this);
+        autoRow.setOrientation(LinearLayout.HORIZONTAL);
+        autoRow.setGravity(Gravity.CENTER_VERTICAL);
+        autoRow.setPadding(dp(16), dp(12), dp(14), dp(12));
+
+        LinearLayout autoCol = new LinearLayout(this);
+        autoCol.setOrientation(LinearLayout.VERTICAL);
+        autoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        autoCol.setPadding(0, 0, dp(10), 0);
+
+        TextView tvAutoTitle = new TextView(this);
+        tvAutoTitle.setText("Background Auto-Sync");
+        tvAutoTitle.setTextColor(C_TEXT);
+        tvAutoTitle.setTextSize(15f);
+        autoCol.addView(tvAutoTitle);
+
+        TextView tvAutoSub = new TextView(this);
+        tvAutoSub.setText("Opportunistic BLE · zero active radio scan drain");
+        tvAutoSub.setTextColor(C_TERTIARY);
+        tvAutoSub.setTextSize(12f);
+        tvAutoSub.setPadding(0, dp(2), 0, 0);
+        autoCol.addView(tvAutoSub);
+        autoRow.addView(autoCol);
 
         swAutoBle = new Switch(this);
-        swAutoBle.setText("Auto-sync XOSS over BLE when unit powers on");
-        swAutoBle.setTextColor(C_TEXT);
-        swAutoBle.setTextSize(12.5f);
         swAutoBle.setChecked(XossSyncStore.isAutoBleEnabled(this));
-        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sblp.topMargin = dp(10);
-        swAutoBle.setLayoutParams(sblp);
-        swAutoBle.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                XossSyncStore.setAutoBleEnabled(MainActivity.this, isChecked);
-                if (isChecked) {
-                    if (ensureBlePermissions(3)) {
-                        XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
-                    }
-                } else {
+        swAutoBle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            buttonView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            XossSyncStore.setAutoBleEnabled(MainActivity.this, isChecked);
+            if (isChecked) {
+                if (ensureBlePermissions(3)) {
                     XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
                 }
+            } else {
+                XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
             }
         });
-        cardBle.addView(swAutoBle);
+        autoRow.addView(swAutoBle);
+        cardBle.addView(autoRow);
 
-        btnUploadLatestReady = makeButton("Upload Latest Auto-Merged Ride to Strava (Free)", C_ACCENT, Color.WHITE);
-        btnUploadLatestReady.setVisibility(View.GONE);
-        LinearLayout.LayoutParams urlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        urlp.topMargin = dp(8);
-        btnUploadLatestReady.setLayoutParams(urlp);
-        btnUploadLatestReady.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                File latest = XossSyncStore.getLatestReadyFit(MainActivity.this);
-                if (latest != null) {
-                    openFreeStravaWebUploader(latest.getName(), "Auto-merged ride ready");
-                }
-            }
-        });
-        cardBle.addView(btnUploadLatestReady);
+        cardBle.addView(makeInsetDivider());
 
-        Button btnSkipOld = makeButton("Skip Old Rides on XOSS (Clear Queue)", C_BTN_SEC, C_MUTED);
-        btnSkipOld.setTextSize(12f);
-        LinearLayout.LayoutParams sklp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sklp.topMargin = dp(8);
-        btnSkipOld.setLayoutParams(sklp);
-        btnSkipOld.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int cleared = XossSyncStore.clearPendingFits(MainActivity.this);
-                File latestReady = XossSyncStore.getLatestReadyFit(MainActivity.this);
-                if (latestReady != null) {
-                    XossSyncStore.markUploadedReadyFile(MainActivity.this, latestReady.getName());
-                }
-                XossSyncStore.resetBaselineToNow(MainActivity.this);
-                XossSyncStore.setLastStatus(MainActivity.this,
-                        "Cleared " + cleared + " old cached ride(s). Next sync will mark all existing XOSS rides as skipped.", false);
-                refreshXossBleCard();
-                if (XossSyncStore.isPaired(MainActivity.this) && XossBleSyncService.hasBlePermissions(MainActivity.this)) {
-                    XossBleSyncService.requestSync(MainActivity.this, false);
-                }
-            }
-        });
-        cardBle.addView(btnSkipOld);
+        // Row 3: Pair Unit | Skip Old Rides (clean inline utility links)
+        LinearLayout bleUtilRow = new LinearLayout(this);
+        bleUtilRow.setOrientation(LinearLayout.HORIZONTAL);
+        bleUtilRow.setPadding(dp(8), dp(4), dp(8), dp(4));
+
+        TextView btnPair = makeTextAction("Pair Unit", C_BLUE);
+        btnPair.setOnClickListener(v -> startPairXossFlow());
+        bleUtilRow.addView(btnPair, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        View vDiv = new View(this);
+        vDiv.setBackgroundColor(C_SEP);
+        LinearLayout.LayoutParams vdlp = new LinearLayout.LayoutParams(hairlinePx(), dp(20));
+        vdlp.gravity = Gravity.CENTER_VERTICAL;
+        bleUtilRow.addView(vDiv, vdlp);
+
+        TextView btnSkipOld = makeTextAction("Skip Old Rides", C_SECONDARY);
+        btnSkipOld.setOnClickListener(v -> confirmSkipOldRides());
+        bleUtilRow.addView(btnSkipOld, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cardBle.addView(bleUtilRow);
+
         root.addView(cardBle);
 
-        // Card 1: XOSS .fit ride
-        LinearLayout cardFit = makeCard("1. XOSS G+ Gen2 Ride (.fit)");
-        tvFitInfo = new TextView(this);
-        tvFitInfo.setText("No .fit file loaded yet.\nTap 'Sync XOSS Now' above, share from the XOSS app, or pick a .fit file below.");
-        tvFitInfo.setTextColor(C_MUTED);
-        tvFitInfo.setTextSize(13f);
-        cardFit.addView(tvFitInfo);
+        // 3. Section: Ride Telemetry (Apple Fitness Summary + Bezier Chart + Segmented Control)
+        root.addView(makeSectionHeading("Ride Telemetry", false));
+        LinearLayout cardPreview = makeGroupedSurface();
+        cardPreview.setPadding(dp(14), dp(14), dp(14), dp(14));
 
-        tvFitDevice = new TextView(this);
-        tvFitDevice.setTextColor(Color.parseColor("#60A5FA"));
-        tvFitDevice.setTextSize(12f);
-        tvFitDevice.setPadding(0, dp(4), 0, dp(8));
-        tvFitDevice.setVisibility(View.GONE);
-        cardFit.addView(tvFitDevice);
-
-        Button btnPickFit = makeButton("Pick XOSS .fit File", C_BTN_SEC, C_TEXT);
-        LinearLayout.LayoutParams b1lp = new LinearLayout.LayoutParams(
+        // 3x2 Apple Fitness Tabular Metric Grid (visible once a .fit is loaded)
+        metricGrid = new LinearLayout(this);
+        metricGrid.setOrientation(LinearLayout.VERTICAL);
+        metricGrid.setVisibility(View.GONE);
+        LinearLayout.LayoutParams mglp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        b1lp.topMargin = dp(8);
-        btnPickFit.setLayoutParams(b1lp);
-        btnPickFit.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                startActivityForResult(i, REQ_PICK_FIT);
-            }
-        });
-        cardFit.addView(btnPickFit);
-        root.addView(cardFit);
+        mglp.bottomMargin = dp(10);
+        metricGrid.setLayoutParams(mglp);
 
-        // Card 2: Watch 4S Heart Rate session
-        LinearLayout cardHr = makeCard("2. Watch 4S Heart Rate");
+        TextView[] refs = new TextView[6];
+        LinearLayout rowA = new LinearLayout(this);
+        rowA.setOrientation(LinearLayout.HORIZONTAL);
+        rowA.addView(makeMetricCell("Distance", C_TEXT, refs, 0));
+        rowA.addView(makeMetricCell("Moving", C_TEXT, refs, 1));
+        rowA.addView(makeMetricCell("Avg HR", C_PINK, refs, 2));
+        metricGrid.addView(rowA);
+
+        LinearLayout rowB = new LinearLayout(this);
+        rowB.setOrientation(LinearLayout.HORIZONTAL);
+        rowB.setPadding(0, dp(8), 0, 0);
+        rowB.addView(makeMetricCell("Elevation", C_CYAN, refs, 3));
+        rowB.addView(makeMetricCell("Avg Speed", C_TEXT, refs, 4));
+        rowB.addView(makeMetricCell("Load", C_GREEN, refs, 5));
+        metricGrid.addView(rowB);
+
+        tvMetricDist = refs[0];
+        tvMetricTime = refs[1];
+        tvMetricHr = refs[2];
+        tvMetricElev = refs[3];
+        tvMetricSpeed = refs[4];
+        tvMetricLoad = refs[5];
+        cardPreview.addView(metricGrid);
+
+        // Dual Bezier Chart + Z1–Z5 Pill Strip
+        sparklineView = new HrSparklineView(this);
+        sparklineView.setBackground(roundedBg(C_SURFACE_DEEP, C_SEP, 14));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(192));
+        slp.bottomMargin = dp(10);
+        sparklineView.setLayoutParams(slp);
+        cardPreview.addView(sparklineView);
+
+        tvMetrics = new TextView(this);
+        tvMetrics.setText("No ride loaded yet.");
+        tvMetrics.setTextColor(C_SECONDARY);
+        tvMetrics.setTextSize(13f);
+        tvMetrics.setFontFeatureSettings("tnum");
+        cardPreview.addView(tvMetrics);
+
+        tvOffsetInfo = new TextView(this);
+        tvOffsetInfo.setTextColor(C_TERTIARY);
+        tvOffsetInfo.setTextSize(12f);
+        tvOffsetInfo.setFontFeatureSettings("tnum");
+        tvOffsetInfo.setPadding(0, dp(3), 0, dp(10));
+        cardPreview.addView(tvOffsetInfo);
+
+        // Apple iOS Segmented Control for Clock Alignment (-10s | -1s | Auto | +1s | +10s)
+        LinearLayout segTrack = new LinearLayout(this);
+        segTrack.setOrientation(LinearLayout.HORIZONTAL);
+        segTrack.setBackground(roundedBg(C_SURFACE_DEEP, C_SEP, 12));
+        segTrack.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        String[] segLabels = {"−10s", "−1s", "Auto", "+1s", "+10s"};
+        final long[] segDeltas = {-10L, -1L, 0L, 1L, 10L};
+        for (int i = 0; i < segLabels.length; i++) {
+            final long delta = segDeltas[i];
+            TextView seg = new TextView(this);
+            seg.setText(segLabels[i]);
+            seg.setTextColor(C_TEXT);
+            seg.setTextSize(13f);
+            seg.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            seg.setFontFeatureSettings("tnum");
+            seg.setGravity(Gravity.CENTER);
+            seg.setPadding(dp(4), dp(8), dp(4), dp(8));
+            seg.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            attachApplePressPhysics(seg, false);
+            seg.setOnClickListener(v -> {
+                if (delta == 0L) manualOffsetSec = 0L;
+                else manualOffsetSec += delta;
+                updateSegmentedOffsetVisual();
+                recomputeMerge();
+            });
+            segOffsetButtons[i] = seg;
+            segTrack.addView(seg);
+        }
+        updateSegmentedOffsetVisual();
+        cardPreview.addView(segTrack);
+        root.addView(cardPreview);
+
+        // 4. Section: Workout Sources (Grouped XOSS .fit + Watch 4S HR)
+        root.addView(makeSectionHeading("Workout Sources", false));
+        LinearLayout cardSources = makeGroupedSurface();
+
+        // Row 1: XOSS .fit Ride
+        LinearLayout fitRow = new LinearLayout(this);
+        fitRow.setOrientation(LinearLayout.HORIZONTAL);
+        fitRow.setGravity(Gravity.CENTER_VERTICAL);
+        fitRow.setPadding(dp(16), dp(14), dp(14), dp(14));
+
+        LinearLayout fitCol = new LinearLayout(this);
+        fitCol.setOrientation(LinearLayout.VERTICAL);
+        fitCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        fitCol.setPadding(0, 0, dp(10), 0);
+
+        TextView tvFitLabel = new TextView(this);
+        tvFitLabel.setText("XOSS Ride File");
+        tvFitLabel.setTextColor(C_TEXT);
+        tvFitLabel.setTextSize(15f);
+        tvFitLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        fitCol.addView(tvFitLabel);
+
+        tvFitInfo = new TextView(this);
+        tvFitInfo.setText("Tap Sync above, share from XOSS, or pick a .fit file.");
+        tvFitInfo.setTextColor(C_TERTIARY);
+        tvFitInfo.setTextSize(12.5f);
+        tvFitInfo.setLineSpacing(dp(2), 1.0f);
+        tvFitInfo.setPadding(0, dp(3), 0, 0);
+        fitCol.addView(tvFitInfo);
+        fitRow.addView(fitCol);
+
+        TextView btnPickFit = makePill("Pick .fit", C_FILL, C_BLUE, false);
+        btnPickFit.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_PICK_FIT);
+        });
+        fitRow.addView(btnPickFit);
+        cardSources.addView(fitRow);
+
+        cardSources.addView(makeInsetDivider());
+
+        // Row 2: Watch 4S Heart Rate Session
+        LinearLayout hrBox = new LinearLayout(this);
+        hrBox.setOrientation(LinearLayout.VERTICAL);
+        hrBox.setPadding(dp(16), dp(14), dp(14), dp(10));
+
+        LinearLayout hrHeader = new LinearLayout(this);
+        hrHeader.setOrientation(LinearLayout.HORIZONTAL);
+        hrHeader.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvHrLabel = new TextView(this);
+        tvHrLabel.setText("Watch 4S Heart Rate");
+        tvHrLabel.setTextColor(C_TEXT);
+        tvHrLabel.setTextSize(15f);
+        tvHrLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        hrHeader.addView(tvHrLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnRefreshHr = makePill("Refresh", C_FILL, C_TEXT, false);
+        btnRefreshHr.setOnClickListener(v -> {
+            lastSessionsSignature = "";
+            reloadSessions(true);
+        });
+        hrHeader.addView(btnRefreshHr);
+        hrBox.addView(hrHeader);
+
         spSessions = new Spinner(this);
-        spSessions.setBackground(roundedBg(C_BTN_SEC, C_BORDER, 8));
-        spSessions.setPadding(dp(8), dp(6), dp(8), dp(6));
+        spSessions.setBackground(roundedBg(C_FILL, 0, 12));
+        spSessions.setPadding(dp(10), dp(6), dp(10), dp(6));
+        LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        splp.topMargin = dp(10);
+        spSessions.setLayoutParams(splp);
         spSessions.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
@@ -465,6 +777,7 @@ public final class MainActivity extends Activity {
                 if (pos >= 0 && pos < hrSessions.size()) {
                     selectedSessionIdx = pos;
                     manualOffsetSec = 0L;
+                    updateSegmentedOffsetVisual();
                     recomputeMerge();
                 }
             }
@@ -472,327 +785,320 @@ public final class MainActivity extends Activity {
             @Override
             public void onNothingSelected(AdapterView<?> parent) {}
         });
-        cardHr.addView(spSessions);
+        hrBox.addView(spSessions);
 
         tvSessionInfo = new TextView(this);
-        tvSessionInfo.setTextColor(C_MUTED);
-        tvSessionInfo.setTextSize(12.5f);
-        tvSessionInfo.setPadding(0, dp(8), 0, 0);
-        cardHr.addView(tvSessionInfo);
+        tvSessionInfo.setTextColor(C_TERTIARY);
+        tvSessionInfo.setTextSize(12f);
+        tvSessionInfo.setFontFeatureSettings("tnum");
+        tvSessionInfo.setPadding(dp(2), dp(8), dp(2), dp(4));
+        hrBox.addView(tvSessionInfo);
+        cardSources.addView(hrBox);
 
-        LinearLayout hrActions = new LinearLayout(this);
-        hrActions.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams halp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        halp.topMargin = dp(8);
-        hrActions.setLayoutParams(halp);
+        cardSources.addView(makeInsetDivider());
 
-        Button btnRefreshHr = makeButton("Refresh List", C_BTN_SEC, C_TEXT);
-        btnRefreshHr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnRefreshHr.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                reloadSessions(true);
+        LinearLayout hrLinks = new LinearLayout(this);
+        hrLinks.setOrientation(LinearLayout.HORIZONTAL);
+        hrLinks.setPadding(dp(8), dp(4), dp(8), dp(4));
+
+        TextView btnOpenHaylou = makeTextAction("Open Haylou Fun", C_BLUE);
+        btnOpenHaylou.setOnClickListener(v -> {
+            Intent launch = getPackageManager().getLaunchIntentForPackage("com.yingsheng.hayloufun");
+            if (launch != null) {
+                startActivity(launch);
+            } else {
+                Toast.makeText(MainActivity.this, "Haylou Fun is not installed", Toast.LENGTH_SHORT).show();
             }
         });
-        hrActions.addView(btnRefreshHr);
+        hrLinks.addView(btnOpenHaylou, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        View spacer = new View(this);
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1));
-        hrActions.addView(spacer);
+        View vDiv2 = new View(this);
+        vDiv2.setBackgroundColor(C_SEP);
+        LinearLayout.LayoutParams vdlp2 = new LinearLayout.LayoutParams(hairlinePx(), dp(20));
+        vdlp2.gravity = Gravity.CENTER_VERTICAL;
+        hrLinks.addView(vDiv2, vdlp2);
 
-        Button btnOpenHaylou = makeButton("Open Haylou Fun", C_BTN_SEC, C_TEXT);
-        btnOpenHaylou.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnOpenHaylou.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Intent launch = getPackageManager().getLaunchIntentForPackage("com.yingsheng.hayloufun");
-                if (launch != null) {
-                    startActivity(launch);
-                } else {
-                    Toast.makeText(MainActivity.this, "Haylou Fun is not installed", Toast.LENGTH_SHORT).show();
-                }
-            }
+        TextView btnRestoreBackup = makeTextAction("Restore HR Backup", C_SECONDARY);
+        btnRestoreBackup.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_IMPORT_HR_BACKUP);
         });
-        hrActions.addView(btnOpenHaylou);
-        cardHr.addView(hrActions);
+        hrLinks.addView(btnRestoreBackup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cardSources.addView(hrLinks);
+        root.addView(cardSources);
 
-        Button btnRestoreBackup = makeButton("Restore HR Backup (.json from Downloads)", C_BTN_SEC, C_MUTED);
-        btnRestoreBackup.setTextSize(12.5f);
-        LinearLayout.LayoutParams rblp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rblp.topMargin = dp(8);
-        btnRestoreBackup.setLayoutParams(rblp);
-        btnRestoreBackup.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                startActivityForResult(i, REQ_IMPORT_HR_BACKUP);
-            }
-        });
-        cardHr.addView(btnRestoreBackup);
-        root.addView(cardHr);
+        // 5. Section: Export & Cloud
+        root.addView(makeSectionHeading("Export & Cloud", false));
+        LinearLayout cardExport = makeGroupedSurface();
 
-        // Card 3: Pre-upload alignment preview, Dual Elevation+HR chart, HR Zones & TRIMP
-        LinearLayout cardPreview = makeCard("3. Ride Preview, Elevation & HR Zones");
-        sparklineView = new HrSparklineView(this);
-        sparklineView.setBackground(roundedBg(Color.parseColor("#11151E"), C_BORDER, 10));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(178));
-        slp.bottomMargin = dp(8);
-        sparklineView.setLayoutParams(slp);
-        cardPreview.addView(sparklineView);
-
-        tvMetrics = new TextView(this);
-        tvMetrics.setText("Load a XOSS .fit ride and Watch 4S HR session to preview alignment.");
-        tvMetrics.setTextColor(C_MUTED);
-        tvMetrics.setTextSize(13f);
-        cardPreview.addView(tvMetrics);
-
-        tvRideAnalytics = new TextView(this);
-        tvRideAnalytics.setTextColor(C_CYAN);
-        tvRideAnalytics.setTextSize(12.2f);
-        tvRideAnalytics.setPadding(0, dp(4), 0, 0);
-        tvRideAnalytics.setVisibility(View.GONE);
-        cardPreview.addView(tvRideAnalytics);
-
-        tvOffsetInfo = new TextView(this);
-        tvOffsetInfo.setTextColor(C_MUTED);
-        tvOffsetInfo.setTextSize(12f);
-        tvOffsetInfo.setPadding(0, dp(4), 0, dp(8));
-        cardPreview.addView(tvOffsetInfo);
-
-        LinearLayout offsetRow = new LinearLayout(this);
-        offsetRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] labels = {"-10s", "-1s", "Auto", "+1s", "+10s"};
-        final long[] deltas = {-10L, -1L, 0L, 1L, 10L};
-        for (int i = 0; i < labels.length; i++) {
-            final long delta = deltas[i];
-            Button ob = makeButton(labels[i], C_BTN_SEC, C_TEXT);
-            ob.setTextSize(12f);
-            ob.setPadding(dp(4), dp(6), dp(4), dp(6));
-            ob.setMinHeight(dp(36));
-            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) olp.leftMargin = dp(6);
-            ob.setLayoutParams(olp);
-            ob.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (delta == 0L) manualOffsetSec = 0L;
-                    else manualOffsetSec += delta;
-                    recomputeMerge();
-                }
-            });
-            offsetRow.addView(ob);
-        }
-        cardPreview.addView(offsetRow);
-        root.addView(cardPreview);
-
-        // Card 4: Export & Strava upload
-        LinearLayout cardExport = makeCard("4. Export & Upload");
-
-        Switch swAutoUpload = new Switch(this);
-        swAutoUpload.setText("Auto-open Free Strava Uploader on Share (if HR >= 70%)");
-        swAutoUpload.setTextColor(C_TEXT);
-        swAutoUpload.setTextSize(13f);
-        swAutoUpload.setChecked(isAutoUploadEnabled());
-        LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        swlp.bottomMargin = dp(10);
-        swAutoUpload.setLayoutParams(swlp);
-        swAutoUpload.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
-                        .edit().putBoolean(K_AUTO_UPLOAD, isChecked).apply();
-            }
-        });
-        cardExport.addView(swAutoUpload);
+        // Top Primary CTA area inside Export card
+        LinearLayout ctaBox = new LinearLayout(this);
+        ctaBox.setOrientation(LinearLayout.VERTICAL);
+        ctaBox.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         etRideTitle = new EditText(this);
-        etRideTitle.setHint("Optional ride title (for optional Strava API)");
-        etRideTitle.setHintTextColor(C_MUTED);
+        etRideTitle.setHint("Ride title (optional)");
+        etRideTitle.setHintTextColor(C_TERTIARY);
         etRideTitle.setTextColor(C_TEXT);
-        etRideTitle.setTextSize(14f);
+        etRideTitle.setTextSize(14.5f);
         etRideTitle.setSingleLine(true);
-        etRideTitle.setBackground(roundedBg(Color.parseColor("#11151E"), C_BORDER, 8));
-        etRideTitle.setPadding(dp(12), dp(10), dp(12), dp(10));
+        etRideTitle.setBackground(roundedBg(C_FILL, 0, 12));
+        etRideTitle.setPadding(dp(14), dp(11), dp(14), dp(11));
         LinearLayout.LayoutParams etlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        etlp.bottomMargin = dp(10);
+        etlp.bottomMargin = dp(12);
         etRideTitle.setLayoutParams(etlp);
-        cardExport.addView(etRideTitle);
+        ctaBox.addView(etRideTitle);
 
-        btnUploadStrava = makeButton("Upload to Strava (Free — No Subscription)", C_ACCENT, Color.WHITE);
-        btnUploadStrava.setEnabled(false);
-        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ulp.bottomMargin = dp(8);
-        btnUploadStrava.setLayoutParams(ulp);
-        btnUploadStrava.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                onUploadStravaClicked();
-            }
-        });
-        cardExport.addView(btnUploadStrava);
+        btnUploadStrava = makePill("Upload to Strava (Free)", C_ACCENT, Color.WHITE, true);
+        setControlEnabled(btnUploadStrava, false);
+        btnUploadStrava.setOnClickListener(v -> onUploadStravaClicked());
+        ctaBox.addView(btnUploadStrava);
 
-        btnSaveLocal = makeButton("Save Merged .fit to Downloads Only", C_BTN_SEC, C_TEXT);
-        btnSaveLocal.setEnabled(false);
-        LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        svlp.bottomMargin = dp(10);
-        btnSaveLocal.setLayoutParams(svlp);
-        btnSaveLocal.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                onSaveLocalClicked();
-            }
-        });
-        cardExport.addView(btnSaveLocal);
-
-        // Intervals.icu Free Auto-Sync & Cloud Analytics Section
-        tvIntervalsStatus = new TextView(this);
-        tvIntervalsStatus.setTextColor(C_MUTED);
-        tvIntervalsStatus.setTextSize(12f);
-        tvIntervalsStatus.setPadding(0, dp(2), 0, dp(6));
-        cardExport.addView(tvIntervalsStatus);
-
-        LinearLayout icuRow = new LinearLayout(this);
-        icuRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams iclp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        iclp.bottomMargin = dp(8);
-        icuRow.setLayoutParams(iclp);
-
-        Button btnIntervalsSetup = makeButton("Intervals.icu Setup ($0)", C_BTN_SEC, C_TEXT);
-        btnIntervalsSetup.setTextSize(12.5f);
-        btnIntervalsSetup.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnIntervalsSetup.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showIntervalsSetupDialog();
-            }
-        });
-        icuRow.addView(btnIntervalsSetup);
-
-        View icSp = new View(this);
-        icSp.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1));
-        icuRow.addView(icSp);
-
-        btnUploadIntervals = makeButton("Upload to Intervals.icu", Color.parseColor("#0F766E"), Color.WHITE);
-        btnUploadIntervals.setTextSize(12.5f);
-        btnUploadIntervals.setEnabled(false);
-        btnUploadIntervals.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnUploadIntervals.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                onUploadIntervalsClicked();
-            }
-        });
-        icuRow.addView(btnUploadIntervals);
-        cardExport.addView(icuRow);
-
-        LinearLayout extraRow = new LinearLayout(this);
-        extraRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button btnWebUpload = makeButton("Open Strava in Chrome", C_BTN_SEC, C_MUTED);
-        btnWebUpload.setTextSize(12f);
-        btnWebUpload.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnWebUpload.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/upload/select")));
-            }
-        });
-        extraRow.addView(btnWebUpload);
-
-        View exSp = new View(this);
-        exSp.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1));
-        extraRow.addView(exSp);
-
-        Button btnApiOpt = makeButton("Strava API (Paid Sub)", C_BTN_SEC, C_MUTED);
-        btnApiOpt.setTextSize(12f);
-        btnApiOpt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnApiOpt.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showStravaSetupDialog();
-            }
-        });
-        extraRow.addView(btnApiOpt);
-        cardExport.addView(extraRow);
-
-        btnViewStrava = makeButton("Open Uploaded Ride on Strava", Color.parseColor("#14532D"), C_TEXT);
+        btnViewStrava = makePill("Open Uploaded Ride on Strava", C_GREEN, Color.BLACK, true);
         btnViewStrava.setVisibility(View.GONE);
         LinearLayout.LayoutParams vslp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        vslp.topMargin = dp(8);
+        vslp.topMargin = dp(10);
         btnViewStrava.setLayoutParams(vslp);
-        btnViewStrava.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (lastUploadedActivityId > 0L) {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://www.strava.com/activities/" + lastUploadedActivityId)));
-                }
+        btnViewStrava.setOnClickListener(v -> {
+            if (lastUploadedActivityId > 0L) {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.strava.com/activities/" + lastUploadedActivityId)));
             }
         });
-        cardExport.addView(btnViewStrava);
+        ctaBox.addView(btnViewStrava);
+        cardExport.addView(ctaBox);
 
-        tvStatus = new TextView(this);
-        tvStatus.setTextColor(C_MUTED);
-        tvStatus.setTextSize(12.5f);
-        tvStatus.setPadding(0, dp(10), 0, 0);
-        cardExport.addView(tvStatus);
+        cardExport.addView(makeInsetDivider());
+
+        // Row: Intervals.icu ($0 Free Cloud Auto-Sync)
+        LinearLayout icuRow = new LinearLayout(this);
+        icuRow.setOrientation(LinearLayout.HORIZONTAL);
+        icuRow.setGravity(Gravity.CENTER_VERTICAL);
+        icuRow.setPadding(dp(16), dp(13), dp(14), dp(13));
+
+        LinearLayout icuCol = new LinearLayout(this);
+        icuCol.setOrientation(LinearLayout.VERTICAL);
+        icuCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        icuCol.setPadding(0, 0, dp(8), 0);
+
+        TextView tvIcuTitle = new TextView(this);
+        tvIcuTitle.setText("Intervals.icu Cloud");
+        tvIcuTitle.setTextColor(C_TEXT);
+        tvIcuTitle.setTextSize(15f);
+        icuCol.addView(tvIcuTitle);
+
+        tvIntervalsStatus = new TextView(this);
+        tvIntervalsStatus.setTextColor(C_TERTIARY);
+        tvIntervalsStatus.setTextSize(12f);
+        tvIntervalsStatus.setPadding(0, dp(2), 0, 0);
+        icuCol.addView(tvIntervalsStatus);
+        icuRow.addView(icuCol);
+
+        TextView btnIcuSetup = makePill("Setup", C_FILL, C_TEXT, false);
+        btnIcuSetup.setOnClickListener(v -> showIntervalsSetupDialog());
+        icuRow.addView(btnIcuSetup);
+
+        btnUploadIntervals = makePill("Upload", C_BLUE, Color.WHITE, false);
+        setControlEnabled(btnUploadIntervals, false);
+        LinearLayout.LayoutParams uilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        uilp.leftMargin = dp(8);
+        btnUploadIntervals.setLayoutParams(uilp);
+        btnUploadIntervals.setOnClickListener(v -> onUploadIntervalsClicked());
+        icuRow.addView(btnUploadIntervals);
+        cardExport.addView(icuRow);
+
+        cardExport.addView(makeInsetDivider());
+
+        // Row: Save Merged .fit Locally
+        LinearLayout saveRow = new LinearLayout(this);
+        saveRow.setOrientation(LinearLayout.HORIZONTAL);
+        saveRow.setGravity(Gravity.CENTER_VERTICAL);
+        saveRow.setPadding(dp(16), dp(13), dp(14), dp(13));
+
+        LinearLayout saveCol = new LinearLayout(this);
+        saveCol.setOrientation(LinearLayout.VERTICAL);
+        saveCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvSaveTitle = new TextView(this);
+        tvSaveTitle.setText("Save Merged .fit Locally");
+        tvSaveTitle.setTextColor(C_TEXT);
+        tvSaveTitle.setTextSize(15f);
+        saveCol.addView(tvSaveTitle);
+
+        TextView tvSaveSub = new TextView(this);
+        tvSaveSub.setText("Downloads/XOSS_Merged/");
+        tvSaveSub.setTextColor(C_TERTIARY);
+        tvSaveSub.setTextSize(12f);
+        tvSaveSub.setPadding(0, dp(2), 0, 0);
+        saveCol.addView(tvSaveSub);
+        saveRow.addView(saveCol);
+
+        btnSaveLocal = makePill("Save", C_FILL, C_TEXT, false);
+        setControlEnabled(btnSaveLocal, false);
+        btnSaveLocal.setOnClickListener(v -> onSaveLocalClicked());
+        saveRow.addView(btnSaveLocal);
+        cardExport.addView(saveRow);
+
+        cardExport.addView(makeInsetDivider());
+
+        // Row: Auto-open uploader on share toggle
+        LinearLayout autoUpRow = new LinearLayout(this);
+        autoUpRow.setOrientation(LinearLayout.HORIZONTAL);
+        autoUpRow.setGravity(Gravity.CENTER_VERTICAL);
+        autoUpRow.setPadding(dp(16), dp(12), dp(14), dp(12));
+
+        LinearLayout autoUpCol = new LinearLayout(this);
+        autoUpCol.setOrientation(LinearLayout.VERTICAL);
+        autoUpCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        autoUpCol.setPadding(0, 0, dp(10), 0);
+
+        TextView tvAuTitle = new TextView(this);
+        tvAuTitle.setText("Auto-Open Uploader on Share");
+        tvAuTitle.setTextColor(C_TEXT);
+        tvAuTitle.setTextSize(15f);
+        autoUpCol.addView(tvAuTitle);
+
+        TextView tvAuSub = new TextView(this);
+        tvAuSub.setText("Launches Free Strava when HR overlap ≥ 70%");
+        tvAuSub.setTextColor(C_TERTIARY);
+        tvAuSub.setTextSize(12f);
+        tvAuSub.setPadding(0, dp(2), 0, 0);
+        autoUpCol.addView(tvAuSub);
+        autoUpRow.addView(autoUpCol);
+
+        Switch swAutoUpload = new Switch(this);
+        swAutoUpload.setChecked(isAutoUploadEnabled());
+        swAutoUpload.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            buttonView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(K_AUTO_UPLOAD, isChecked).apply();
+        });
+        autoUpRow.addView(swAutoUpload);
+        cardExport.addView(autoUpRow);
+
+        cardExport.addView(makeInsetDivider());
+
+        // Footer utility row: Open in Chrome | Strava API (Paid)
+        LinearLayout extraRow = new LinearLayout(this);
+        extraRow.setOrientation(LinearLayout.HORIZONTAL);
+        extraRow.setPadding(dp(8), dp(4), dp(8), dp(4));
+
+        TextView btnWebUpload = makeTextAction("Open in Chrome", C_SECONDARY);
+        btnWebUpload.setOnClickListener(v ->
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/upload/select"))));
+        extraRow.addView(btnWebUpload, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        View vDiv3 = new View(this);
+        vDiv3.setBackgroundColor(C_SEP);
+        LinearLayout.LayoutParams vdlp3 = new LinearLayout.LayoutParams(hairlinePx(), dp(20));
+        vdlp3.gravity = Gravity.CENTER_VERTICAL;
+        extraRow.addView(vDiv3, vdlp3);
+
+        TextView btnApiOpt = makeTextAction("Strava API (Paid)", C_TERTIARY);
+        btnApiOpt.setOnClickListener(v -> showStravaSetupDialog());
+        extraRow.addView(btnApiOpt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cardExport.addView(extraRow);
         root.addView(cardExport);
+
+        // Quiet inline status footer
+        tvStatus = new TextView(this);
+        tvStatus.setTextColor(C_TERTIARY);
+        tvStatus.setTextSize(12.5f);
+        tvStatus.setLineSpacing(dp(2), 1.0f);
+        tvStatus.setPadding(dp(6), dp(14), dp(6), dp(8));
+        root.addView(tvStatus);
 
         setContentView(scroll);
     }
+
+    private TextView makeTextAction(String label, int color) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(color);
+        tv.setTextSize(14f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(8), dp(12), dp(8), dp(12));
+        attachApplePressPhysics(tv, false);
+        return tv;
+    }
+
+    private void updateSegmentedOffsetVisual() {
+        for (int i = 0; i < segOffsetButtons.length; i++) {
+            TextView seg = segOffsetButtons[i];
+            if (seg == null) continue;
+            if (i == 2 && manualOffsetSec == 0L) {
+                seg.setBackground(roundedBg(C_FILL_ACTIVE, 0, 9));
+                seg.setTextColor(C_TEXT);
+            } else if (i == 2) {
+                seg.setBackground(null);
+                seg.setTextColor(C_BLUE);
+            } else {
+                seg.setBackground(null);
+                seg.setTextColor(C_SECONDARY);
+            }
+        }
+    }
+
+    private void confirmSkipOldRides() {
+        new AlertDialog.Builder(this)
+                .setTitle("Skip Old Rides on XOSS?")
+                .setMessage("Clears any unmerged queued files and marks all existing rides currently stored on your XOSS G+ Gen2 as skipped. Only new rides recorded after now will sync.")
+                .setPositiveButton("Skip Old Rides", (d, w) -> {
+                    int cleared = XossSyncStore.clearPendingFits(MainActivity.this);
+                    File latestReady = XossSyncStore.getLatestReadyFit(MainActivity.this);
+                    if (latestReady != null) {
+                        XossSyncStore.markUploadedReadyFile(MainActivity.this, latestReady.getName());
+                    }
+                    XossSyncStore.resetBaselineToNow(MainActivity.this);
+                    XossSyncStore.setLastStatus(MainActivity.this,
+                            "Cleared " + cleared + " cached ride(s). Existing rides on XOSS will be skipped.", false);
+                    refreshXossBleCard();
+                    if (XossSyncStore.isPaired(MainActivity.this)
+                            && XossBleSyncService.hasBlePermissions(MainActivity.this)) {
+                        XossBleSyncService.requestSync(MainActivity.this, false);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ── Intent Handling & Data Loading ────────────────────────────────────────
 
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
         Uri data = intent.getData();
 
-        // 1) Strava OAuth2 callback: xossfitmerger://localhost?code=...
         if (Intent.ACTION_VIEW.equals(action) && data != null && "xossfitmerger".equals(data.getScheme())) {
             String err = data.getQueryParameter("error");
             final String code = data.getQueryParameter("code");
             if (err != null && !err.isEmpty()) {
-                showStatus("Strava authorization cancelled: " + err, C_AMBER);
+                showStatus("Strava authorization cancelled: " + err, C_ORANGE);
                 return;
             }
             if (code != null && !code.isEmpty()) {
-                showStatus("Finishing Strava sign-in...", C_TEXT);
-                executor.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            final String name = StravaClient.exchangeCode(MainActivity.this, code);
-                            runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    refreshStravaHeader();
-                                    showStatus("Connected to Strava" + (name.isEmpty() ? "." : " as " + name + "."), C_GREEN);
-                                }
-                            });
-                        } catch (final Exception e) {
-                            runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    showStatus("Strava sign-in failed: " + e.getMessage(), C_RED);
-                                }
-                            });
-                        }
+                showStatus("Finishing Strava sign-in...", C_SECONDARY);
+                executor.execute(() -> {
+                    try {
+                        final String name = StravaClient.exchangeCode(MainActivity.this, code);
+                        runOnUiThread(() -> {
+                            refreshStravaHeader();
+                            showStatus("Connected to Strava" + (name.isEmpty() ? "." : " as " + name + "."), C_GREEN);
+                        });
+                    } catch (final Exception e) {
+                        runOnUiThread(() -> showStatus("Strava sign-in failed: " + e.getMessage(), C_RED));
                     }
                 });
             }
             return;
         }
 
-        // 2) Share Sheet from XOSS app (ACTION_SEND)
         if (Intent.ACTION_SEND.equals(action)) {
             Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             if (stream == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
@@ -805,7 +1111,6 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        // 3) Open .fit directly (ACTION_VIEW content://)
         if (Intent.ACTION_VIEW.equals(action) && data != null) {
             pendingAutoUpload = false;
             loadFitFromUri(data);
@@ -829,72 +1134,69 @@ public final class MainActivity extends Activity {
     }
 
     private void importHrBackupFromUri(final Uri uri) {
-        showStatus("Importing HR backup JSON...", C_TEXT);
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    byte[] raw = readAllBytes(uri);
-                    String txt = new String(raw, StandardCharsets.UTF_8);
-                    final HrAligner.HrSession s = HrAligner.HrSession.fromJson(txt);
-                    if (s == null) {
-                        throw new IllegalArgumentException("Not a valid Watch 4S HR backup JSON.");
-                    }
-                    HrSessionStore.saveImported(MainActivity.this, s);
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            reloadSessions(true);
-                            showStatus("Restored HR backup (" + s.heartrate.length + " samples).", C_GREEN);
-                        }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            showStatus("HR backup restore failed: " + e.getMessage(), C_RED);
-                        }
-                    });
+        showStatus("Importing HR backup JSON...", C_SECONDARY);
+        executor.execute(() -> {
+            try {
+                byte[] raw = readAllBytes(uri);
+                String txt = new String(raw, StandardCharsets.UTF_8);
+                final HrAligner.HrSession s = HrAligner.HrSession.fromJson(txt);
+                if (s == null) {
+                    throw new IllegalArgumentException("Not a valid Watch 4S HR backup JSON.");
                 }
+                HrSessionStore.saveImported(MainActivity.this, s);
+                runOnUiThread(() -> {
+                    lastSessionsSignature = "";
+                    reloadSessions(true);
+                    showStatus("Restored HR backup (" + s.heartrate.length + " samples).", C_GREEN);
+                });
+            } catch (final Exception e) {
+                runOnUiThread(() -> showStatus("HR backup restore failed: " + e.getMessage(), C_RED));
             }
         });
     }
 
     private void loadFitFromUri(final Uri uri) {
-        showStatus("Reading .fit file...", C_TEXT);
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final String name = queryDisplayName(uri);
-                    final byte[] bytes = readAllBytes(uri);
-                    final FitHrInjector.FitSummary summary = FitHrInjector.inspect(
-                            bytes, IntervalsClient.getMaxHr(MainActivity.this), IntervalsClient.getRestingHr(MainActivity.this));
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            currentRawFit = bytes;
-                            currentFitFilename = name;
-                            currentFitSummary = summary;
-                            manualOffsetSec = 0L;
-                            lastUploadedActivityId = 0L;
-                            btnViewStrava.setVisibility(View.GONE);
-                            updateFitCard();
-                            autoSelectMatchingSession();
-                            recomputeMerge();
-                            showStatus("Loaded " + name + " (" + summary.recordCount + " records).", C_GREEN);
-                        }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            showStatus("Could not parse .fit file: " + e.getMessage(), C_RED);
-                        }
-                    });
-                }
+        showStatus("Reading .fit file...", C_SECONDARY);
+        executor.execute(() -> {
+            try {
+                final String name = queryDisplayName(uri);
+                final byte[] bytes = readAllBytes(uri);
+                final FitHrInjector.FitSummary summary = FitHrInjector.inspect(
+                        bytes, IntervalsClient.getMaxHr(MainActivity.this), IntervalsClient.getRestingHr(MainActivity.this));
+                runOnUiThread(() -> applyLoadedFit(bytes, name, summary,
+                        "Loaded " + name + " (" + summary.recordCount + " records)."));
+            } catch (final Exception e) {
+                runOnUiThread(() -> showStatus("Could not parse .fit file: " + e.getMessage(), C_RED));
             }
         });
+    }
+
+    private void loadFitFromFile(final File f) {
+        executor.execute(() -> {
+            try {
+                final byte[] bytes = XossSyncStore.readBytes(f);
+                final FitHrInjector.FitSummary summary = FitHrInjector.inspect(
+                        bytes, IntervalsClient.getMaxHr(MainActivity.this), IntervalsClient.getRestingHr(MainActivity.this));
+                runOnUiThread(() -> applyLoadedFit(bytes, f.getName(), summary,
+                        "Loaded synced XOSS ride: " + f.getName() + "."));
+            } catch (final Exception e) {
+                runOnUiThread(() -> showStatus("Could not parse synced .fit: " + e.getMessage(), C_RED));
+            }
+        });
+    }
+
+    private void applyLoadedFit(byte[] bytes, String name, FitHrInjector.FitSummary summary, String msg) {
+        currentRawFit = bytes;
+        currentFitFilename = name;
+        currentFitSummary = summary;
+        manualOffsetSec = 0L;
+        lastUploadedActivityId = 0L;
+        updateSegmentedOffsetVisual();
+        btnViewStrava.setVisibility(View.GONE);
+        updateFitCard();
+        autoSelectMatchingSession();
+        recomputeMerge();
+        showStatus(msg, C_GREEN);
     }
 
     private void updateFitCard() {
@@ -903,22 +1205,10 @@ public final class MainActivity extends Activity {
         String startStr = s.firstTimestampUnixSec > 0
                 ? fmtDateTime.format(new Date(s.firstTimestampUnixSec * 1000L))
                 : "Unknown time";
-        double km = s.sessionDistanceM / 1000.0;
-        String movStr = formatDurationSec(s.effectiveMovingSec());
-        String elStr = formatDurationSec(s.effectiveElapsedSec());
-        String altNote = s.altitudeRecordCount > 0
-                ? String.format(Locale.US, "Elevation OK (+%dm, %.0f–%.0fm)",
-                        s.effectiveAscentM(), s.minElevationM, s.maxElevationM)
-                : "No altitude stream";
         String crcNote = (s.headerCrcValid && s.fileCrcValid) ? "CRC OK" : "CRC warning";
-
-        tvFitInfo.setText(String.format(Locale.US,
-                "%s\n%s  •  %.2f km  •  Mov %s / El %s  •  %d recs\n%s  •  Existing HR: %d  •  %s",
-                currentFitFilename, startStr, km, movStr, elStr, s.recordCount, altNote, s.existingHrCount, crcNote));
-        tvFitInfo.setTextColor(C_TEXT);
-
-        tvFitDevice.setText("FIT file_id: " + s.describeDevice());
-        tvFitDevice.setVisibility(View.VISIBLE);
+        tvFitInfo.setText(String.format(Locale.US, "%s  ·  %s\n%s  ·  %d recs  ·  %s",
+                currentFitFilename, startStr, s.describeDevice(), s.recordCount, crcNote));
+        tvFitInfo.setTextColor(C_SECONDARY);
     }
 
     private static String formatDurationSec(double sec) {
@@ -932,17 +1222,34 @@ public final class MainActivity extends Activity {
         return String.format(Locale.US, "%d:%02d", m, s);
     }
 
+    // Battery optimization: avoid re-parsing JSON & recomputing FIT on every onResume when unchanged
+    private void reloadSessionsIfChanged() {
+        List<HrAligner.HrSession> latest = HrSessionStore.loadAll(this);
+        String sig = latest.isEmpty() ? "empty" : (latest.size() + ":" + latest.get(0).startTimeMs + ":" + latest.get(0).heartrate.length);
+        if (sig.equals(lastSessionsSignature)) {
+            return;
+        }
+        applySessionsList(latest, false);
+    }
+
     private void reloadSessions(boolean autoMatch) {
-        hrSessions = HrSessionStore.loadAll(this);
+        applySessionsList(HrSessionStore.loadAll(this), autoMatch);
+    }
+
+    private void applySessionsList(List<HrAligner.HrSession> loaded, boolean autoMatch) {
+        hrSessions = loaded;
+        lastSessionsSignature = loaded.isEmpty() ? "empty"
+                : (loaded.size() + ":" + loaded.get(0).startTimeMs + ":" + loaded.get(0).heartrate.length);
+
         List<String> labels = new ArrayList<>();
         if (hrSessions.isEmpty()) {
-            labels.add("No Watch 4S HR sessions received yet");
+            labels.add("No Watch 4S HR sessions yet");
             selectedSessionIdx = -1;
-            tvSessionInfo.setText("Sync Watch 4S in Haylou Fun (use Spinning for XOSS rides — keeps watch-only Cycling/Runs/Walks syncing to Strava).");
+            tvSessionInfo.setText("Record Spinning on Watch 4S and sync in Haylou Fun.");
         } else {
             for (HrAligner.HrSession s : hrSessions) {
                 String dt = fmtDateTime.format(new Date(s.startTimeMs));
-                labels.add(String.format(Locale.US, "%s — %s (%d pts, avg %d bpm)",
+                labels.add(String.format(Locale.US, "%s — %s (%d pts · %d bpm)",
                         dt, s.sportTypeName(), s.heartrate.length, s.avgValidBpm()));
             }
             if (selectedSessionIdx < 0 || selectedSessionIdx >= hrSessions.size()) {
@@ -956,8 +1263,10 @@ public final class MainActivity extends Activity {
             public View getView(int position, View convertView, ViewGroup parent) {
                 View v = super.getView(position, convertView, parent);
                 if (v instanceof TextView) {
-                    ((TextView) v).setTextColor(C_TEXT);
-                    ((TextView) v).setTextSize(13.5f);
+                    TextView tv = (TextView) v;
+                    tv.setTextColor(C_TEXT);
+                    tv.setTextSize(13.5f);
+                    tv.setFontFeatureSettings("tnum");
                 }
                 return v;
             }
@@ -965,11 +1274,12 @@ public final class MainActivity extends Activity {
             @Override
             public View getDropDownView(int position, View convertView, ViewGroup parent) {
                 View v = super.getDropDownView(position, convertView, parent);
-                v.setBackgroundColor(C_CARD);
+                v.setBackgroundColor(C_SURFACE);
                 if (v instanceof TextView) {
-                    ((TextView) v).setTextColor(C_TEXT);
-                    ((TextView) v).setTextSize(13.5f);
-                    ((TextView) v).setPadding(dp(12), dp(12), dp(12), dp(12));
+                    TextView tv = (TextView) v;
+                    tv.setTextColor(C_TEXT);
+                    tv.setTextSize(14f);
+                    tv.setPadding(dp(14), dp(12), dp(14), dp(12));
                 }
                 return v;
             }
@@ -1006,44 +1316,48 @@ public final class MainActivity extends Activity {
         if (selectedSessionIdx < 0 || selectedSessionIdx >= hrSessions.size()) return;
         HrAligner.HrSession s = hrSessions.get(selectedSessionIdx);
         tvSessionInfo.setText(String.format(Locale.US,
-                "%s (type=%d)  •  %d samples (valid %d)  •  dt=%.2fs (raw interval=%ds)  •  %d–%d bpm",
-                s.sportTypeName(), s.sportType, s.heartrate.length, s.validSampleCount(),
-                s.effectiveIntervalSec(), s.hearrateInterval, s.minValidBpm(), s.maxValidBpm()));
+                "%d samples  ·  dt %.1fs  ·  %d–%d bpm",
+                s.validSampleCount(), s.effectiveIntervalSec(), s.minValidBpm(), s.maxValidBpm()));
     }
 
     private void recomputeMerge() {
         if (currentRawFit == null || currentFitSummary == null) {
             currentMerge = null;
+            metricGrid.setVisibility(View.GONE);
             sparklineView.setRideData(new int[0], new float[0], Float.NaN, Float.NaN, null);
-            tvRideAnalytics.setVisibility(View.GONE);
-            btnSaveLocal.setEnabled(false);
-            btnUploadStrava.setEnabled(false);
-            btnUploadIntervals.setEnabled(false);
+            tvMetrics.setText("Load a XOSS .fit ride to preview telemetry and HR alignment.");
+            tvMetrics.setTextColor(C_TERTIARY);
+            tvOffsetInfo.setText("Clock offset: Auto");
+            setControlEnabled(btnSaveLocal, false);
+            setControlEnabled(btnUploadStrava, false);
+            setControlEnabled(btnUploadIntervals, false);
             return;
         }
         if (selectedSessionIdx < 0 || selectedSessionIdx >= hrSessions.size()) {
             currentMerge = null;
             FitHrInjector.FitSummary s = currentFitSummary;
+            populateMetricGrid(s, s.nativeAvgBpm, s.nativeAnalytics);
             sparklineView.setRideData(
                     s.nativeHrSparklineBpm, s.elevationSparklineM, s.minElevationM, s.maxElevationM, s.nativeAnalytics);
             if (s.existingHrCount > 0) {
                 double pct = s.recordCount > 0 ? (s.existingHrCount * 100.0 / s.recordCount) : 0.0;
                 tvMetrics.setText(String.format(Locale.US,
-                        "Native Live HR: %.1f%% (%d/%d pts)  •  Avg %d  •  Max %d  •  Min %d bpm",
-                        pct, s.existingHrCount, s.recordCount, s.nativeAvgBpm, s.nativeMaxBpm, s.nativeMinBpm));
+                        "Native HR %.1f%%  ·  Avg %d  ·  Max %d  ·  Min %d bpm",
+                        pct, s.nativeAvgBpm, s.nativeMaxBpm, s.nativeMinBpm));
                 tvMetrics.setTextColor(C_GREEN);
             } else {
-                tvMetrics.setText("XOSS elevation loaded — sync Watch 4S in Haylou Fun to merge HR.");
-                tvMetrics.setTextColor(C_MUTED);
+                tvMetrics.setText("Elevation & speed ready — sync Watch 4S in Haylou Fun to add HR.");
+                tvMetrics.setTextColor(C_SECONDARY);
             }
-            updateRideAnalyticsText(s, s.nativeAnalytics);
-            tvOffsetInfo.setText("Elevation & speed ready · Waiting for Watch 4S HR session");
+            tvOffsetInfo.setText(String.format(Locale.US, "Elapsed %s  ·  Waiting for Watch 4S session",
+                    formatDurationSec(s.effectiveElapsedSec())));
             boolean canActRaw = s.existingHrCount > 0;
-            btnSaveLocal.setEnabled(canActRaw);
-            btnUploadStrava.setEnabled(canActRaw);
-            btnUploadIntervals.setEnabled(canActRaw && IntervalsClient.isConfigured(this));
+            setControlEnabled(btnSaveLocal, canActRaw);
+            setControlEnabled(btnUploadStrava, canActRaw);
+            setControlEnabled(btnUploadIntervals, canActRaw && IntervalsClient.isConfigured(this));
             return;
         }
+
         final byte[] fitSnapshot = currentRawFit;
         final HrAligner.HrSession sess = hrSessions.get(selectedSessionIdx);
         final long offsetSnapshot = manualOffsetSec;
@@ -1051,85 +1365,68 @@ public final class MainActivity extends Activity {
         final int restHr = IntervalsClient.getRestingHr(this);
         updateSelectedSessionDetails();
 
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final FitHrInjector.MergeResult mr = FitHrInjector.injectHeartRate(
-                            fitSnapshot, sess, offsetSnapshot, maxHr, restHr);
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            currentMerge = mr;
-                            FitHrInjector.FitSummary s = mr.originalSummary;
-                            sparklineView.setRideData(
-                                    mr.sparklineBpm, s.elevationSparklineM, s.minElevationM, s.maxElevationM, mr.analytics);
-                            double cov = mr.coveragePct();
-                            int covColor = cov >= 85.0 ? C_GREEN : (cov >= 50.0 ? C_AMBER : C_RED);
-                            tvMetrics.setText(String.format(Locale.US,
-                                    "HR Coverage: %.1f%% (%d/%d pts)  •  Avg %d  •  Max %d  •  Min %d bpm",
-                                    cov, mr.matchedRecords, mr.totalRecords, mr.avgBpm, mr.maxBpm, mr.minBpm));
-                            tvMetrics.setTextColor(covColor);
-                            updateRideAnalyticsText(s, mr.analytics);
+        executor.execute(() -> {
+            try {
+                final FitHrInjector.MergeResult mr = FitHrInjector.injectHeartRate(
+                        fitSnapshot, sess, offsetSnapshot, maxHr, restHr);
+                runOnUiThread(() -> {
+                    currentMerge = mr;
+                    FitHrInjector.FitSummary s = mr.originalSummary;
+                    populateMetricGrid(s, mr.avgBpm, mr.analytics);
+                    sparklineView.setRideData(
+                            mr.sparklineBpm, s.elevationSparklineM, s.minElevationM, s.maxElevationM, mr.analytics);
 
-                            long tzH = mr.alignment.autoTzShiftSec / 3600L;
-                            String warn = cov < 80.0 ? "  •  Warning: low overlap — check session or offset" : "";
-                            tvOffsetInfo.setText(String.format(Locale.US,
-                                    "Auto TZ shift: %+dh  •  Manual offset: %+ds  •  Cadence: %.2fs%s",
-                                    tzH, mr.alignment.manualOffsetSec, mr.alignment.intervalSec, warn));
+                    double cov = mr.coveragePct();
+                    int covColor = cov >= 85.0 ? C_GREEN : (cov >= 50.0 ? C_ORANGE : C_RED);
+                    tvMetrics.setText(String.format(Locale.US,
+                            "HR Overlap %.1f%% (%d/%d)  ·  Avg %d  ·  Max %d  ·  Min %d bpm",
+                            cov, mr.matchedRecords, mr.totalRecords, mr.avgBpm, mr.maxBpm, mr.minBpm));
+                    tvMetrics.setTextColor(covColor);
 
-                            boolean ready = mr.mergedFit != null && mr.mergedFit.length > 16;
-                            btnSaveLocal.setEnabled(ready);
-                            btnUploadStrava.setEnabled(ready);
-                            btnUploadIntervals.setEnabled(ready && IntervalsClient.isConfigured(MainActivity.this));
+                    long tzH = mr.alignment.autoTzShiftSec / 3600L;
+                    String warn = cov < 80.0 ? "  ·  Low overlap" : "";
+                    tvOffsetInfo.setText(String.format(Locale.US,
+                            "Elapsed %s  ·  TZ %+dh  ·  Offset %+ds  ·  Zones %d/%d%s",
+                            formatDurationSec(s.effectiveElapsedSec()), tzH, mr.alignment.manualOffsetSec,
+                            mr.analytics.maxHrUsed, mr.analytics.restingHrUsed, warn));
 
-                            if (pendingAutoUpload) {
-                                pendingAutoUpload = false;
-                                if (ready && cov >= 70.0) {
-                                    onUploadStravaClicked();
-                                } else {
-                                    showStatus("Auto-upload paused (HR coverage " + String.format(Locale.US, "%.0f%%", cov)
-                                            + "). Sync Watch 4S in Haylou Fun or adjust offset, then tap Upload.", C_AMBER);
-                                }
-                            }
+                    boolean ready = mr.mergedFit != null && mr.mergedFit.length > 16;
+                    setControlEnabled(btnSaveLocal, ready);
+                    setControlEnabled(btnUploadStrava, ready);
+                    setControlEnabled(btnUploadIntervals, ready && IntervalsClient.isConfigured(MainActivity.this));
+
+                    if (pendingAutoUpload) {
+                        pendingAutoUpload = false;
+                        if (ready && cov >= 70.0) {
+                            onUploadStravaClicked();
+                        } else {
+                            showStatus("Auto-upload paused (" + String.format(Locale.US, "%.0f%%", cov)
+                                    + " overlap). Adjust offset or check Watch 4S session.", C_ORANGE);
                         }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            currentMerge = null;
-                            showStatus("Merge failed: " + e.getMessage(), C_RED);
-                        }
-                    });
-                }
+                    }
+                });
+            } catch (final Exception e) {
+                runOnUiThread(() -> {
+                    currentMerge = null;
+                    showStatus("Merge failed: " + e.getMessage(), C_RED);
+                });
             }
         });
     }
 
-    private void updateRideAnalyticsText(FitHrInjector.FitSummary s, FitHrInjector.RideAnalytics a) {
+    private void populateMetricGrid(FitHrInjector.FitSummary s, int avgBpm, FitHrInjector.RideAnalytics a) {
         if (s == null) {
-            tvRideAnalytics.setVisibility(View.GONE);
+            metricGrid.setVisibility(View.GONE);
             return;
         }
-        StringBuilder sb = new StringBuilder();
-        sb.append("Moving ").append(formatDurationSec(s.effectiveMovingSec()))
-                .append(" / Elapsed ").append(formatDurationSec(s.effectiveElapsedSec()));
-        if (s.avgSpeedKmh > 0.5) {
-            sb.append(String.format(Locale.US, "  •  %.1f km/h avg", s.avgSpeedKmh));
-            if (s.maxSpeedKmh > s.avgSpeedKmh) {
-                sb.append(String.format(Locale.US, " (max %.1f)", s.maxSpeedKmh));
-            }
-        }
-        if (s.altitudeRecordCount > 0) {
-            sb.append(String.format(Locale.US, "  •  +%dm elev", s.effectiveAscentM()));
-        }
-        if (a != null && a.totalHrSec > 0) {
-            sb.append(String.format(Locale.US, "\nLoad: TRIMP %.0f (%s)  •  MaxHR %d / Rest %d",
-                    a.trimp, a.loadLabel(), a.maxHrUsed, a.restingHrUsed));
-        }
-        tvRideAnalytics.setText(sb.toString());
-        tvRideAnalytics.setVisibility(View.VISIBLE);
+        metricGrid.setVisibility(View.VISIBLE);
+        tvMetricDist.setText(String.format(Locale.US, "%.2f km", s.sessionDistanceM / 1000.0));
+        tvMetricTime.setText(formatDurationSec(s.effectiveMovingSec()));
+        tvMetricHr.setText(avgBpm > 0 ? (avgBpm + " bpm") : "—");
+        tvMetricElev.setText(s.altitudeRecordCount > 0 ? ("+" + s.effectiveAscentM() + " m") : "—");
+        tvMetricSpeed.setText(s.avgSpeedKmh > 0.5 ? String.format(Locale.US, "%.1f km/h", s.avgSpeedKmh) : "—");
+        tvMetricLoad.setText((a != null && a.totalHrSec > 0)
+                ? String.format(Locale.US, "%.0f %s", a.trimp, a.loadLabel()) : "—");
     }
 
     private byte[] getActiveFitBytesForExport() {
@@ -1173,30 +1470,19 @@ public final class MainActivity extends Activity {
         return "Downloads/XOSS_Merged/" + filename;
     }
 
+    // ── Export & Cloud Actions ────────────────────────────────────────────────
+
     private void onSaveLocalClicked() {
         final byte[] fitBytes = getActiveFitBytesForExport();
         if (fitBytes == null) return;
         final String filename = buildOutputFilename();
-        showStatus("Saving " + filename + "...", C_TEXT);
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final String path = saveFitToDownloads(fitBytes, filename);
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            showStatus("Saved " + path + " (" + fitBytes.length + " bytes, CRC verified).", C_GREEN);
-                        }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            showStatus("Save failed: " + e.getMessage(), C_RED);
-                        }
-                    });
-                }
+        showStatus("Saving " + filename + "...", C_SECONDARY);
+        executor.execute(() -> {
+            try {
+                final String path = saveFitToDownloads(fitBytes, filename);
+                runOnUiThread(() -> showStatus("Saved " + path + " (CRC verified).", C_GREEN));
+            } catch (final Exception e) {
+                runOnUiThread(() -> showStatus("Save failed: " + e.getMessage(), C_RED));
             }
         });
     }
@@ -1207,97 +1493,71 @@ public final class MainActivity extends Activity {
         final FitHrInjector.MergeResult mr = currentMerge;
         final String filename = buildOutputFilename();
 
-        // If user has optional paid Strava API connected, upload directly via OAuth API
         if (StravaClient.isConnected(this)) {
             final String title = etRideTitle.getText() != null ? etRideTitle.getText().toString() : "";
-            btnUploadStrava.setEnabled(false);
-            showStatus("Saving local backup and uploading via Strava API...", C_TEXT);
-            executor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    String localPath = "";
-                    try {
-                        localPath = saveFitToDownloads(fitBytes, filename);
-                    } catch (Exception ignored) {}
-                    final String savedPath = localPath;
-                    try {
-                        final StravaClient.UploadOutcome out = StravaClient.uploadFit(
-                                MainActivity.this, fitBytes, filename, title);
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                btnUploadStrava.setEnabled(true);
-                                if (out.error != null && !out.error.isEmpty()) {
-                                    showStatus("Strava API rejected upload: " + out.error
-                                            + (savedPath.isEmpty() ? "" : "\nLocal copy saved: " + savedPath), C_RED);
-                                } else if (out.activityId > 0L) {
-                                    lastUploadedActivityId = out.activityId;
-                                    btnViewStrava.setVisibility(View.VISIBLE);
-                                    showStatus("Uploaded to Strava (activity #" + out.activityId + ")."
-                                            + (savedPath.isEmpty() ? "" : "\nLocal backup: " + savedPath), C_GREEN);
-                                } else {
-                                    showStatus("Upload queued on Strava (id #" + out.uploadId + "): " + out.status
-                                            + (savedPath.isEmpty() ? "" : "\nLocal backup: " + savedPath), C_GREEN);
-                                }
-                            }
-                        });
-                    } catch (final Exception e) {
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                btnUploadStrava.setEnabled(true);
-                                showStatus("Strava API error: " + e.getMessage()
-                                        + (savedPath.isEmpty() ? "" : "\nFallback copy saved at " + savedPath), C_RED);
-                            }
-                        });
-                    }
+            setControlEnabled(btnUploadStrava, false);
+            showStatus("Uploading via Strava API...", C_SECONDARY);
+            executor.execute(() -> {
+                String localPath = "";
+                try {
+                    localPath = saveFitToDownloads(fitBytes, filename);
+                } catch (Exception ignored) {}
+                final String savedPath = localPath;
+                try {
+                    final StravaClient.UploadOutcome out = StravaClient.uploadFit(
+                            MainActivity.this, fitBytes, filename, title);
+                    runOnUiThread(() -> {
+                        setControlEnabled(btnUploadStrava, true);
+                        if (out.error != null && !out.error.isEmpty()) {
+                            showStatus("Strava rejected upload: " + out.error, C_RED);
+                        } else if (out.activityId > 0L) {
+                            lastUploadedActivityId = out.activityId;
+                            btnViewStrava.setVisibility(View.VISIBLE);
+                            showStatus("Uploaded to Strava (#" + out.activityId + ")."
+                                    + (savedPath.isEmpty() ? "" : " Backup: " + savedPath), C_GREEN);
+                        } else {
+                            showStatus("Upload queued on Strava (#" + out.uploadId + "): " + out.status, C_GREEN);
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(() -> {
+                        setControlEnabled(btnUploadStrava, true);
+                        showStatus("Strava API error: " + e.getMessage(), C_RED);
+                    });
                 }
             });
             return;
         }
 
-        // Default ($0 Free — No Strava Subscription!): stage merged .fit (Downloads + ready_to_upload)
-        // and open built-in Free Strava Web Uploader with zero file-picking!
-        btnUploadStrava.setEnabled(false);
-        showStatus("Staging " + filename + " for Free Strava Uploader...", C_TEXT);
+        setControlEnabled(btnUploadStrava, false);
+        showStatus("Staging " + filename + " for Strava...", C_SECONDARY);
         final String summaryStr = mr != null
                 ? String.format(Locale.US, "Avg %d bpm · Max %d bpm · %.0f%% HR", mr.avgBpm, mr.maxBpm, mr.coveragePct())
-                : String.format(Locale.US, "Native Live HR · Avg %d bpm · Max %d bpm",
+                : String.format(Locale.US, "Avg %d bpm · Max %d bpm",
                         currentFitSummary.nativeAvgBpm, currentFitSummary.nativeMaxBpm);
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final File staged = XossSyncStore.stageMergedFit(MainActivity.this, filename, fitBytes);
-                    // Also auto-archive to Intervals.icu in background if configured & auto-upload is ON
-                    String icuNote = "";
-                    if (IntervalsClient.isConfigured(MainActivity.this) && IntervalsClient.isAutoUploadEnabled(MainActivity.this)) {
-                        try {
-                            String title = etRideTitle.getText() != null ? etRideTitle.getText().toString() : "";
-                            IntervalsClient.UploadResult icu = IntervalsClient.uploadFit(MainActivity.this, fitBytes, filename, title);
-                            if (icu.ok) icuNote = " · Intervals.icu synced";
-                        } catch (Exception ignored) {}
-                    }
-                    final String finalIcuNote = icuNote;
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            btnUploadStrava.setEnabled(true);
-                            refreshXossBleCard();
-                            showStatus("Saved Downloads/XOSS_Merged/" + staged.getName() + finalIcuNote
-                                    + " — opening Free Strava Uploader.", C_GREEN);
-                            openFreeStravaWebUploader(staged.getName(), summaryStr);
-                        }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            btnUploadStrava.setEnabled(true);
-                            showStatus("Could not stage merged .fit: " + e.getMessage(), C_RED);
-                        }
-                    });
+        executor.execute(() -> {
+            try {
+                final File staged = XossSyncStore.stageMergedFit(MainActivity.this, filename, fitBytes);
+                String icuNote = "";
+                if (IntervalsClient.isConfigured(MainActivity.this) && IntervalsClient.isAutoUploadEnabled(MainActivity.this)) {
+                    try {
+                        String title = etRideTitle.getText() != null ? etRideTitle.getText().toString() : "";
+                        IntervalsClient.UploadResult icu = IntervalsClient.uploadFit(MainActivity.this, fitBytes, filename, title);
+                        if (icu.ok) icuNote = " · Intervals.icu synced";
+                    } catch (Exception ignored) {}
                 }
+                final String finalIcuNote = icuNote;
+                runOnUiThread(() -> {
+                    setControlEnabled(btnUploadStrava, true);
+                    refreshXossBleCard();
+                    showStatus("Saved " + staged.getName() + finalIcuNote + ".", C_GREEN);
+                    openFreeStravaWebUploader(staged.getName(), summaryStr);
+                });
+            } catch (final Exception e) {
+                runOnUiThread(() -> {
+                    setControlEnabled(btnUploadStrava, true);
+                    showStatus("Could not stage merged .fit: " + e.getMessage(), C_RED);
+                });
             }
         });
     }
@@ -1309,32 +1569,64 @@ public final class MainActivity extends Activity {
         startActivity(i);
     }
 
+    // ── Header, XOSS BLE, & Intervals.icu State Refresh ───────────────────────
+
+    private void refreshStravaHeader() {
+        if (StravaClient.isConnected(this)) {
+            String name = StravaClient.getAthleteName(this);
+            tvHeaderSubtitle.setText("Strava API connected" + (name.isEmpty() ? "" : " · " + name));
+            tvHeaderSubtitle.setTextColor(C_GREEN);
+        } else {
+            tvHeaderSubtitle.setText("$0 Free Strava · Opportunistic BLE");
+            tvHeaderSubtitle.setTextColor(C_TERTIARY);
+        }
+    }
+
     private void refreshXossBleCard() {
         if (tvXossDevice == null) return;
         if (XossSyncStore.isPaired(this)) {
-            tvXossDevice.setText("Paired: " + XossSyncStore.getPairedName(this)
-                    + " (" + XossSyncStore.getPairedMac(this) + ")");
-            tvXossDevice.setTextColor(C_GREEN);
-            btnSyncXoss.setEnabled(true);
+            tvXossDevice.setText(XossSyncStore.getPairedName(this));
+            dotXossStatus.setBackground(roundedBg(C_GREEN, 0, 5));
+            setControlEnabled(btnSyncXoss, true);
         } else {
-            tvXossDevice.setText("No XOSS bike computer paired yet (turn XOSS on & tap Pair)");
-            tvXossDevice.setTextColor(C_MUTED);
-            btnSyncXoss.setEnabled(false);
+            tvXossDevice.setText("No XOSS Paired");
+            dotXossStatus.setBackground(roundedBg(C_TERTIARY, 0, 5));
+            setControlEnabled(btnSyncXoss, false);
         }
         long lastMs = XossSyncStore.getLastSyncMs(this);
-        String when = lastMs > 0L ? (" [" + fmtDateTime.format(new Date(lastMs)) + "]") : "";
+        String when = lastMs > 0L ? (" · " + fmtDateTime.format(new Date(lastMs))) : "";
         int pendingCount = XossSyncStore.listPendingFits(this).size();
-        String pend = pendingCount > 0 ? (" · " + pendingCount + " ride(s) awaiting Watch 4S HR") : "";
-        tvXossStatus.setText("Status: " + XossSyncStore.getLastStatus(this) + when + pend);
+        String pend = pendingCount > 0 ? ("\n" + pendingCount + " ride(s) awaiting Watch 4S HR") : "";
+        tvXossStatus.setText(XossSyncStore.getLastStatus(this) + when + pend);
 
         File latestReady = XossSyncStore.getLatestReadyFit(this);
         if (latestReady != null) {
-            btnUploadLatestReady.setText("Upload Ready Ride: " + latestReady.getName() + " (Free Web)");
-            btnUploadLatestReady.setVisibility(View.VISIBLE);
+            tvHeroReadySub.setText(latestReady.getName() + " · Tap Choose Files -> Save");
+            heroReadyBanner.setVisibility(View.VISIBLE);
         } else {
-            btnUploadLatestReady.setVisibility(View.GONE);
+            heroReadyBanner.setVisibility(View.GONE);
         }
     }
+
+    private void refreshIntervalsCard() {
+        if (tvIntervalsStatus == null) return;
+        int maxHr = IntervalsClient.getMaxHr(this);
+        int restHr = IntervalsClient.getRestingHr(this);
+        if (IntervalsClient.isConfigured(this)) {
+            String nm = IntervalsClient.getAthleteName(this);
+            String autoStr = IntervalsClient.isAutoUploadEnabled(this) ? "Auto-sync ON" : "Manual";
+            tvIntervalsStatus.setText((nm.isEmpty() ? "Connected" : nm) + " · " + autoStr + " · " + maxHr + "/" + restHr + " bpm");
+            tvIntervalsStatus.setTextColor(C_GREEN);
+        } else {
+            tvIntervalsStatus.setText("$0 free backup & analytics · Zones " + maxHr + "/" + restHr + " bpm");
+            tvIntervalsStatus.setTextColor(C_TERTIARY);
+        }
+        if (btnUploadIntervals != null) {
+            setControlEnabled(btnUploadIntervals, getActiveFitBytesForExport() != null && IntervalsClient.isConfigured(this));
+        }
+    }
+
+    // ── BLE Permissions & XOSS Scanner ────────────────────────────────────────
 
     private boolean ensureBlePermissions(int actionIfNeeded) {
         List<String> needed = new ArrayList<>();
@@ -1366,154 +1658,12 @@ public final class MainActivity extends Activity {
         int act = pendingPermAction;
         pendingPermAction = 0;
         if (!XossBleSyncService.hasBlePermissions(this)) {
-            showStatus("Bluetooth (Nearby Devices) permission is required for direct XOSS BLE sync.", C_AMBER);
+            showStatus("Nearby Devices permission is required for XOSS BLE sync.", C_ORANGE);
             return;
         }
         if (act == 1) showXossPairScannerDialog();
         else if (act == 2) startSyncXossFlow();
         else if (act == 3) XossBleSyncService.updatePassiveScanRegistration(this);
-    }
-
-    // ── Intervals.icu Free Auto-Sync & HR Zone Settings ────────────────────────
-
-    private void refreshIntervalsCard() {
-        if (tvIntervalsStatus == null) return;
-        int maxHr = IntervalsClient.getMaxHr(this);
-        int restHr = IntervalsClient.getRestingHr(this);
-        if (IntervalsClient.isConfigured(this)) {
-            String nm = IntervalsClient.getAthleteName(this);
-            String autoStr = IntervalsClient.isAutoUploadEnabled(this) ? "Auto-sync ON" : "Manual only";
-            tvIntervalsStatus.setText("Intervals.icu: Connected"
-                    + (nm.isEmpty() ? "" : " (" + nm + ")") + " · " + autoStr
-                    + " · Zones " + maxHr + "/" + restHr + " bpm");
-            tvIntervalsStatus.setTextColor(C_GREEN);
-        } else {
-            tvIntervalsStatus.setText("Intervals.icu ($0 Free Cloud Backup & Analytics): Not configured · Zones "
-                    + maxHr + "/" + restHr + " bpm");
-            tvIntervalsStatus.setTextColor(C_MUTED);
-        }
-        if (btnUploadIntervals != null) {
-            btnUploadIntervals.setEnabled(getActiveFitBytesForExport() != null && IntervalsClient.isConfigured(this));
-        }
-    }
-
-    private void showIntervalsSetupDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(12), dp(20), dp(8));
-
-        TextView help = new TextView(this);
-        help.setText("Intervals.icu gives $0 free automatic background uploads, CTL/ATL/TSB Fitness charts, HR Zones, and permanent .fit archiving:\n\n"
-                + "1. Sign in free at intervals.icu\n"
-                + "2. Open Settings -> Developer Settings -> API Key\n"
-                + "3. Paste your API Key below and tap Save & Verify.");
-        help.setTextSize(12.5f);
-        help.setPadding(0, 0, 0, dp(10));
-        box.addView(help);
-
-        final EditText etKey = new EditText(this);
-        etKey.setHint("Intervals.icu Personal API Key");
-        etKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        etKey.setText(IntervalsClient.getApiKey(this));
-        box.addView(etKey);
-
-        final Switch swAuto = new Switch(this);
-        swAuto.setText("Auto-upload every merged ride in background (0 taps)");
-        swAuto.setChecked(IntervalsClient.isAutoUploadEnabled(this));
-        swAuto.setPadding(0, dp(8), 0, dp(8));
-        box.addView(swAuto);
-
-        LinearLayout hrRow = new LinearLayout(this);
-        hrRow.setOrientation(LinearLayout.HORIZONTAL);
-        final EditText etMaxHr = new EditText(this);
-        etMaxHr.setHint("Max HR (190)");
-        etMaxHr.setInputType(InputType.TYPE_CLASS_NUMBER);
-        etMaxHr.setText(String.valueOf(IntervalsClient.getMaxHr(this)));
-        etMaxHr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        hrRow.addView(etMaxHr);
-
-        final EditText etRestHr = new EditText(this);
-        etRestHr.setHint("Rest HR (60)");
-        etRestHr.setInputType(InputType.TYPE_CLASS_NUMBER);
-        etRestHr.setText(String.valueOf(IntervalsClient.getRestingHr(this)));
-        etRestHr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        hrRow.addView(etRestHr);
-        box.addView(hrRow);
-
-        AlertDialog.Builder dlg = new AlertDialog.Builder(this)
-                .setTitle("Intervals.icu & HR Zones Setup")
-                .setView(box)
-                .setPositiveButton("Save & Verify", (d, which) -> {
-                    IntervalsClient.setAutoUploadEnabled(MainActivity.this, swAuto.isChecked());
-                    try {
-                        int mx = Integer.parseInt(etMaxHr.getText().toString().trim());
-                        int rs = Integer.parseInt(etRestHr.getText().toString().trim());
-                        IntervalsClient.saveHrSettings(MainActivity.this, mx, rs);
-                    } catch (NumberFormatException ignored) {}
-
-                    final String key = etKey.getText().toString().trim();
-                    if (key.isEmpty()) {
-                        refreshIntervalsCard();
-                        recomputeMerge();
-                        showStatus("Saved HR Zone thresholds (Max " + IntervalsClient.getMaxHr(MainActivity.this)
-                                + " / Rest " + IntervalsClient.getRestingHr(MainActivity.this) + " bpm).", C_GREEN);
-                        return;
-                    }
-                    showStatus("Verifying Intervals.icu API key...", C_TEXT);
-                    executor.execute(() -> {
-                        try {
-                            final IntervalsProtocol.AthleteProfile prof = IntervalsClient.verifyAndSaveKey(MainActivity.this, key);
-                            runOnUiThread(() -> {
-                                refreshIntervalsCard();
-                                recomputeMerge();
-                                String who = prof.name.isEmpty() ? prof.id : prof.name;
-                                showStatus("Intervals.icu connected" + (who.isEmpty() ? "!" : " as " + who + "!")
-                                        + " Auto-upload is " + (IntervalsClient.isAutoUploadEnabled(MainActivity.this) ? "ON." : "OFF."),
-                                        C_GREEN);
-                            });
-                        } catch (final Exception e) {
-                            runOnUiThread(() -> showStatus("Intervals.icu verification failed: " + e.getMessage(), C_RED));
-                        }
-                    });
-                })
-                .setNegativeButton("Cancel", null);
-
-        if (IntervalsClient.isConfigured(this)) {
-            dlg.setNeutralButton("Disconnect", (d, w) -> {
-                IntervalsClient.disconnect(MainActivity.this);
-                refreshIntervalsCard();
-                showStatus("Disconnected Intervals.icu.", C_MUTED);
-            });
-        }
-        dlg.show();
-    }
-
-    private void onUploadIntervalsClicked() {
-        final byte[] fitBytes = getActiveFitBytesForExport();
-        if (fitBytes == null) return;
-        if (!IntervalsClient.isConfigured(this)) {
-            showIntervalsSetupDialog();
-            return;
-        }
-        final String filename = buildOutputFilename();
-        final String title = etRideTitle.getText() != null ? etRideTitle.getText().toString() : "";
-        btnUploadIntervals.setEnabled(false);
-        showStatus("Uploading " + filename + " to Intervals.icu...", C_TEXT);
-        executor.execute(() -> {
-            try {
-                final IntervalsClient.UploadResult res = IntervalsClient.uploadFit(
-                        MainActivity.this, fitBytes, filename, title);
-                runOnUiThread(() -> {
-                    btnUploadIntervals.setEnabled(true);
-                    showStatus(res.message, res.ok ? C_GREEN : C_AMBER);
-                });
-            } catch (final Exception e) {
-                runOnUiThread(() -> {
-                    btnUploadIntervals.setEnabled(true);
-                    showStatus("Intervals.icu upload failed: " + e.getMessage(), C_RED);
-                });
-            }
-        });
     }
 
     private void startPairXossFlow() {
@@ -1527,10 +1677,10 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!ensureBlePermissions(2)) return;
-        showStatus("Starting direct BLE sync with " + XossSyncStore.getPairedName(this) + "...", C_TEXT);
+        showStatus("Connecting to " + XossSyncStore.getPairedName(this) + "...", C_SECONDARY);
         boolean ok = XossBleSyncService.requestSync(this, false);
         if (!ok) {
-            showStatus("Could not start BLE sync service — verify Bluetooth is ON.", C_AMBER);
+            showStatus("Could not start BLE sync — verify Bluetooth is on.", C_ORANGE);
         }
     }
 
@@ -1538,7 +1688,7 @@ public final class MainActivity extends Activity {
         BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adapter = bm == null ? null : bm.getAdapter();
         if (adapter == null || !adapter.isEnabled()) {
-            Toast.makeText(this, "Turn on Bluetooth first, then power on your XOSS G+ Gen2.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Turn on Bluetooth and power on your XOSS G+ Gen2.", Toast.LENGTH_LONG).show();
             return;
         }
         final BluetoothLeScanner scanner = adapter.getBluetoothLeScanner();
@@ -1554,7 +1704,7 @@ public final class MainActivity extends Activity {
         final ArrayAdapter<String> listAdapter = new ArrayAdapter<>(
                 this, android.R.layout.simple_list_item_1, displayList);
 
-        displayList.add("Scanning for XOSS G+ Gen2 (turn unit ON)...");
+        displayList.add("Scanning for XOSS G+ Gen2 (power unit on)...");
 
         final boolean[] scanning = {true};
         final ScanCallback cb = new ScanCallback() {
@@ -1581,9 +1731,8 @@ public final class MainActivity extends Activity {
                     }
                 }
                 boolean looksXoss = hasXossSvc || XossProtocol.looksLikeXossDevice(name);
-                if (!looksXoss && (name == null || name.trim().isEmpty())) {
-                    return; // Skip anonymous background BLE beacons
-                }
+                if (!looksXoss && (name == null || name.trim().isEmpty())) return;
+
                 String labelName = (name == null || name.trim().isEmpty()) ? "XOSS Device" : name.trim();
                 boolean changed = !foundNames.containsKey(mac) || (!Boolean.TRUE.equals(foundIsXoss.get(mac)) && looksXoss);
                 foundNames.put(mac, labelName);
@@ -1593,11 +1742,10 @@ public final class MainActivity extends Activity {
                 mainHandler.post(() -> {
                     macOrder.clear();
                     displayList.clear();
-                    // Show matching XOSS units first
                     for (Map.Entry<String, String> e : foundNames.entrySet()) {
                         if (Boolean.TRUE.equals(foundIsXoss.get(e.getKey()))) {
                             macOrder.add(e.getKey());
-                            displayList.add("★ " + e.getValue() + "  (" + e.getKey() + ")  [XOSS]");
+                            displayList.add(e.getValue() + "  (" + e.getKey() + ")  [XOSS]");
                         }
                     }
                     for (Map.Entry<String, String> e : foundNames.entrySet()) {
@@ -1622,17 +1770,17 @@ public final class MainActivity extends Activity {
 
         try {
             ScanSettings settings = new ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
                     .build();
             scanner.startScan(null, settings, cb);
-            mainHandler.postDelayed(stopScan, 12_000L);
+            mainHandler.postDelayed(stopScan, 10_000L);
         } catch (SecurityException se) {
             Toast.makeText(this, "Bluetooth scan permission denied.", Toast.LENGTH_SHORT).show();
             return;
         }
 
         AlertDialog.Builder dlg = new AlertDialog.Builder(this)
-                .setTitle("Select Your XOSS G+ Gen2")
+                .setTitle("Select XOSS Bike Computer")
                 .setAdapter(listAdapter, (d, which) -> {
                     stopScan.run();
                     if (which >= 0 && which < macOrder.size()) {
@@ -1641,14 +1789,14 @@ public final class MainActivity extends Activity {
                         XossSyncStore.savePairedDevice(MainActivity.this, mac, nm);
                         XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
                         refreshXossBleCard();
-                        showStatus("Paired " + nm + " (" + mac + ")! Tap 'Sync XOSS Now' to test.", C_GREEN);
+                        showStatus("Paired " + nm + " (" + mac + "). Tap Sync to baseline.", C_GREEN);
                     }
                 })
                 .setNegativeButton("Cancel", (d, w) -> stopScan.run())
                 .setOnDismissListener(d -> stopScan.run());
 
         if (XossSyncStore.isPaired(this)) {
-            dlg.setNeutralButton("Forget Paired", (d, w) -> {
+            dlg.setNeutralButton("Forget Unit", (d, w) -> {
                 stopScan.run();
                 XossSyncStore.clearPairedDevice(MainActivity.this);
                 XossBleSyncService.updatePassiveScanRegistration(MainActivity.this);
@@ -1658,41 +1806,123 @@ public final class MainActivity extends Activity {
         dlg.show();
     }
 
-    private void loadFitFromFile(final File f) {
-        executor.execute(() -> {
-            try {
-                final byte[] bytes = XossSyncStore.readBytes(f);
-                final FitHrInjector.FitSummary summary = FitHrInjector.inspect(
-                        bytes, IntervalsClient.getMaxHr(MainActivity.this), IntervalsClient.getRestingHr(MainActivity.this));
-                runOnUiThread(() -> {
-                    currentRawFit = bytes;
-                    currentFitFilename = f.getName();
-                    currentFitSummary = summary;
-                    manualOffsetSec = 0L;
-                    lastUploadedActivityId = 0L;
-                    btnViewStrava.setVisibility(View.GONE);
-                    updateFitCard();
-                    autoSelectMatchingSession();
-                    recomputeMerge();
-                    showStatus("Loaded synced XOSS ride: " + f.getName() + " (" + summary.recordCount + " records).", C_GREEN);
-                });
-            } catch (final Exception e) {
-                runOnUiThread(() -> showStatus("Could not parse synced .fit: " + e.getMessage(), C_RED));
-            }
-        });
+    // ── Intervals.icu & Optional Strava API Dialogs ───────────────────────────
+
+    private void showIntervalsSetupDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(12), dp(20), dp(8));
+
+        TextView help = new TextView(this);
+        help.setText("Intervals.icu provides $0 automatic background uploads, CTL/ATL/TSB Fitness charts, HR Zones, and permanent .fit archiving:\n\n"
+                + "1. Sign in free at intervals.icu\n"
+                + "2. Open Settings → Developer Settings → API Key\n"
+                + "3. Paste your API Key below and tap Save & Verify.");
+        help.setTextSize(12.5f);
+        help.setPadding(0, 0, 0, dp(10));
+        box.addView(help);
+
+        final EditText etKey = new EditText(this);
+        etKey.setHint("Intervals.icu Personal API Key");
+        etKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        etKey.setText(IntervalsClient.getApiKey(this));
+        box.addView(etKey);
+
+        final Switch swAuto = new Switch(this);
+        swAuto.setText("Auto-upload every merged ride (0 taps)");
+        swAuto.setChecked(IntervalsClient.isAutoUploadEnabled(this));
+        swAuto.setPadding(0, dp(8), 0, dp(8));
+        box.addView(swAuto);
+
+        LinearLayout hrRow = new LinearLayout(this);
+        hrRow.setOrientation(LinearLayout.HORIZONTAL);
+        final EditText etMaxHr = new EditText(this);
+        etMaxHr.setHint("Max HR (190)");
+        etMaxHr.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etMaxHr.setText(String.valueOf(IntervalsClient.getMaxHr(this)));
+        etMaxHr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hrRow.addView(etMaxHr);
+
+        final EditText etRestHr = new EditText(this);
+        etRestHr.setHint("Rest HR (60)");
+        etRestHr.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etRestHr.setText(String.valueOf(IntervalsClient.getRestingHr(this)));
+        etRestHr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hrRow.addView(etRestHr);
+        box.addView(hrRow);
+
+        AlertDialog.Builder dlg = new AlertDialog.Builder(this)
+                .setTitle("Intervals.icu & HR Zones")
+                .setView(box)
+                .setPositiveButton("Save & Verify", (d, which) -> {
+                    IntervalsClient.setAutoUploadEnabled(MainActivity.this, swAuto.isChecked());
+                    try {
+                        int mx = Integer.parseInt(etMaxHr.getText().toString().trim());
+                        int rs = Integer.parseInt(etRestHr.getText().toString().trim());
+                        IntervalsClient.saveHrSettings(MainActivity.this, mx, rs);
+                    } catch (NumberFormatException ignored) {}
+
+                    final String key = etKey.getText().toString().trim();
+                    if (key.isEmpty()) {
+                        refreshIntervalsCard();
+                        recomputeMerge();
+                        showStatus("Saved HR Zones (" + IntervalsClient.getMaxHr(MainActivity.this)
+                                + "/" + IntervalsClient.getRestingHr(MainActivity.this) + " bpm).", C_GREEN);
+                        return;
+                    }
+                    showStatus("Verifying Intervals.icu API key...", C_SECONDARY);
+                    executor.execute(() -> {
+                        try {
+                            final IntervalsProtocol.AthleteProfile prof = IntervalsClient.verifyAndSaveKey(MainActivity.this, key);
+                            runOnUiThread(() -> {
+                                refreshIntervalsCard();
+                                recomputeMerge();
+                                String who = prof.name.isEmpty() ? prof.id : prof.name;
+                                showStatus("Intervals.icu connected" + (who.isEmpty() ? "." : " as " + who + "."), C_GREEN);
+                            });
+                        } catch (final Exception e) {
+                            runOnUiThread(() -> showStatus("Intervals.icu error: " + e.getMessage(), C_RED));
+                        }
+                    });
+                })
+                .setNegativeButton("Cancel", null);
+
+        if (IntervalsClient.isConfigured(this)) {
+            dlg.setNeutralButton("Disconnect", (d, w) -> {
+                IntervalsClient.disconnect(MainActivity.this);
+                refreshIntervalsCard();
+                showStatus("Disconnected Intervals.icu.", C_TERTIARY);
+            });
+        }
+        dlg.show();
     }
 
-    private void refreshStravaHeader() {
-        if (StravaClient.isConnected(this)) {
-            String name = StravaClient.getAthleteName(this);
-            tvStravaBadge.setText("Strava API: Connected" + (name.isEmpty() ? "" : " (" + name + ")"));
-            tvStravaBadge.setTextColor(C_GREEN);
-            btnStravaSetup.setText("Free Web");
-        } else {
-            tvStravaBadge.setText("Free Strava Web Uploader ready ($0 · No subscription needed)");
-            tvStravaBadge.setTextColor(C_GREEN);
-            btnStravaSetup.setText("Free Strava");
+    private void onUploadIntervalsClicked() {
+        final byte[] fitBytes = getActiveFitBytesForExport();
+        if (fitBytes == null) return;
+        if (!IntervalsClient.isConfigured(this)) {
+            showIntervalsSetupDialog();
+            return;
         }
+        final String filename = buildOutputFilename();
+        final String title = etRideTitle.getText() != null ? etRideTitle.getText().toString() : "";
+        setControlEnabled(btnUploadIntervals, false);
+        showStatus("Uploading to Intervals.icu...", C_SECONDARY);
+        executor.execute(() -> {
+            try {
+                final IntervalsClient.UploadResult res = IntervalsClient.uploadFit(
+                        MainActivity.this, fitBytes, filename, title);
+                runOnUiThread(() -> {
+                    setControlEnabled(btnUploadIntervals, true);
+                    showStatus(res.message, res.ok ? C_GREEN : C_ORANGE);
+                });
+            } catch (final Exception e) {
+                runOnUiThread(() -> {
+                    setControlEnabled(btnUploadIntervals, true);
+                    showStatus("Intervals.icu upload failed: " + e.getMessage(), C_RED);
+                });
+            }
+        });
     }
 
     private void showStravaSetupDialog() {
@@ -1701,17 +1931,16 @@ public final class MainActivity extends Activity {
         box.setPadding(dp(20), dp(12), dp(20), dp(8));
 
         TextView help = new TextView(this);
-        help.setText("Optional Strava API setup (requires a paid Strava Subscription to create an API app — free Strava accounts should use the built-in 'Upload to Strava (Free)' Web Uploader instead!):\n\n"
+        help.setText("Optional Strava API setup (requires a paid Strava Subscription — free accounts should use Upload to Strava (Free)):\n\n"
                 + "1. Visit strava.com/settings/api\n"
                 + "2. Set Authorization Callback Domain to: localhost\n"
-                + "3. Paste your Client ID and Client Secret below.\n"
-                + "4. Tap Connect Strava.");
+                + "3. Paste your Client ID and Client Secret below.");
         help.setTextSize(12.5f);
         help.setPadding(0, 0, 0, dp(10));
         box.addView(help);
 
         final EditText etId = new EditText(this);
-        etId.setHint("Strava Client ID (numbers)");
+        etId.setHint("Strava Client ID");
         etId.setInputType(InputType.TYPE_CLASS_NUMBER);
         etId.setText(StravaClient.getClientId(this));
         box.addView(etId);
@@ -1723,36 +1952,29 @@ public final class MainActivity extends Activity {
         box.addView(etSecret);
 
         AlertDialog.Builder dlg = new AlertDialog.Builder(this)
-                .setTitle("Strava API Connection")
+                .setTitle("Strava API (Paid Sub)")
                 .setView(box)
-                .setPositiveButton("Connect Strava", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        String cid = etId.getText().toString().trim();
-                        String csec = etSecret.getText().toString().trim();
-                        if (cid.isEmpty() || csec.isEmpty()) {
-                            showStatus("Enter both Client ID and Client Secret first.", C_AMBER);
-                            return;
-                        }
-                        StravaClient.saveCredentials(MainActivity.this, cid, csec);
-                        Intent auth = new Intent(Intent.ACTION_VIEW, StravaClient.buildAuthorizeUri(cid));
-                        // Hint Chrome Custom Tabs extras when Chrome is default browser
-                        Bundle extras = new Bundle();
-                        extras.putBinder("android.support.customtabs.extra.SESSION", null);
-                        auth.putExtras(extras);
-                        startActivity(auth);
+                .setPositiveButton("Connect", (d, which) -> {
+                    String cid = etId.getText().toString().trim();
+                    String csec = etSecret.getText().toString().trim();
+                    if (cid.isEmpty() || csec.isEmpty()) {
+                        showStatus("Enter both Client ID and Client Secret.", C_ORANGE);
+                        return;
                     }
+                    StravaClient.saveCredentials(MainActivity.this, cid, csec);
+                    Intent auth = new Intent(Intent.ACTION_VIEW, StravaClient.buildAuthorizeUri(cid));
+                    Bundle extras = new Bundle();
+                    extras.putBinder("android.support.customtabs.extra.SESSION", null);
+                    auth.putExtras(extras);
+                    startActivity(auth);
                 })
                 .setNegativeButton("Cancel", null);
 
         if (StravaClient.isConnected(this)) {
-            dlg.setNeutralButton("Disconnect", new android.content.DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(android.content.DialogInterface d, int which) {
-                    StravaClient.disconnect(MainActivity.this);
-                    refreshStravaHeader();
-                    showStatus("Disconnected Strava account.", C_MUTED);
-                }
+            dlg.setNeutralButton("Disconnect", (d, which) -> {
+                StravaClient.disconnect(MainActivity.this);
+                refreshStravaHeader();
+                showStatus("Disconnected Strava API.", C_TERTIARY);
             });
         }
         dlg.show();

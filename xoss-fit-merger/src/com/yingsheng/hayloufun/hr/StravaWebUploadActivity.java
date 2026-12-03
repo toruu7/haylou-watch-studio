@@ -6,9 +6,15 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -16,7 +22,6 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -26,17 +31,22 @@ import java.io.File;
 
 /**
  * Built-in $0 Free Strava Web Uploader (no Strava API key or paid subscription required).
- *
- * Loads https://www.strava.com/upload/select inside a persistent-cookie WebView.
- * When the user taps "Choose Files", WebChromeClient.onShowFileChooser immediately
- * supplies the staged merged .fit file via MergedFitProvider (content://) with zero
- * file-picker hunting. The user reviews the parsed ride and taps "Save & View".
+ * Styled with Apple iOS dark navigation chrome, full WindowInsets support, and strict
+ * WebView pause/destroy lifecycle hygiene so Chromium consumes 0% background battery once closed.
  */
 public final class StravaWebUploadActivity extends Activity {
 
     public static final String EXTRA_FIT_FILE_NAME = "fit_file_name";
     public static final String EXTRA_FIT_SUMMARY = "fit_summary";
     private static final String STRAVA_UPLOAD_URL = "https://www.strava.com/upload/select";
+
+    private static final int C_BG = Color.parseColor("#000000");
+    private static final int C_BAR = Color.parseColor("#1C1C1E");
+    private static final int C_SEP = Color.parseColor("#2C2C2E");
+    private static final int C_PILL = Color.parseColor("#2C2C2E");
+    private static final int C_BLUE = Color.parseColor("#0A84FF");
+    private static final int C_GREEN = Color.parseColor("#30D158");
+    private static final int C_MUTED = Color.parseColor("#AEAEB2");
 
     private WebView webView;
     private ProgressBar progressBar;
@@ -57,78 +67,89 @@ public final class StravaWebUploadActivity extends Activity {
             if (latest != null) stagedFileName = latest.getName();
         }
 
-        LinearLayout root = new LinearLayout(this);
+        final LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#0D1117"));
+        root.setBackgroundColor(C_BG);
 
-        // Top control & status bar
-        LinearLayout bar = new LinearLayout(this);
+        // Apple-style Dark Navigation Chrome
+        final LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackgroundColor(Color.parseColor("#161B22"));
-        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        bar.setBackgroundColor(C_BAR);
+        bar.setPadding(dp(16), dp(12), dp(16), dp(12));
 
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("Free Strava Uploader");
+        title.setText("Strava Upload");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(16f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        topRow.addView(title, tlp);
+        title.setTextSize(17f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setLetterSpacing(-0.015f);
+        topRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button btnChrome = smallBtn("Chrome", "#30363D");
-        btnChrome.setOnClickListener(v -> {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(STRAVA_UPLOAD_URL)));
-        });
+        TextView btnChrome = makePill("Chrome", C_PILL, C_MUTED);
+        btnChrome.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(STRAVA_UPLOAD_URL))));
         topRow.addView(btnChrome);
 
-        Button btnReload = smallBtn("Upload Page", "#1F6FEB");
+        TextView btnReload = makePill("Reload", C_PILL, Color.WHITE);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.leftMargin = dp(6);
+        rlp.leftMargin = dp(8);
         btnReload.setOnClickListener(v -> {
             fileSuppliedOnce = false;
             webView.loadUrl(STRAVA_UPLOAD_URL);
         });
         topRow.addView(btnReload, rlp);
 
-        Button btnClose = smallBtn("Done", "#238636");
+        TextView btnClose = makePill("Done", C_BLUE, Color.WHITE);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = dp(6);
+        clp.leftMargin = dp(8);
         btnClose.setOnClickListener(v -> finish());
         topRow.addView(btnClose, clp);
 
         bar.addView(topRow);
 
         tvBanner = new TextView(this);
-        tvBanner.setTextColor(Color.parseColor("#8B949E"));
-        tvBanner.setTextSize(12f);
-        tvBanner.setPadding(0, dp(6), 0, 0);
+        tvBanner.setTextColor(C_MUTED);
+        tvBanner.setTextSize(12.5f);
+        tvBanner.setLineSpacing(dp(2), 1.0f);
+        tvBanner.setPadding(0, dp(8), 0, 0);
         if (stagedFileName != null) {
-            String info = "Ready: " + stagedFileName
-                    + (summary != null && !summary.isEmpty() ? "  (" + summary + ")" : "")
-                    + "\nTap 'Choose Files' below — this merged .fit attaches automatically! (Use Strava email/password or email code for 1st login; cookies stay saved.)";
+            String info = "Staged: " + stagedFileName
+                    + (summary != null && !summary.isEmpty() ? "  ·  " + summary : "")
+                    + "\nTap 'Choose Files' — your merged .fit attaches automatically.";
             tvBanner.setText(info);
         } else {
-            tvBanner.setText("No merged .fit staged yet — merge a ride first, or pick one manually from Downloads/XOSS_Merged/.");
+            tvBanner.setText("No merged .fit staged yet — merge a ride first or pick from Downloads/XOSS_Merged/.");
         }
         bar.addView(tvBanner);
-
         root.addView(bar);
+
+        // 0.5dp Apple hairline separator
+        View sep = new View(this);
+        sep.setBackgroundColor(C_SEP);
+        root.addView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2)));
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
-        progressBar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
+        progressBar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
         root.addView(progressBar);
 
         webView = new WebView(this);
-        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        root.addView(webView, wlp);
+        webView.setBackgroundColor(C_BG);
+        root.addView(webView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                bar.setPadding(dp(16), sys.top + dp(10), dp(16), dp(12));
+                root.setPadding(0, 0, 0, sys.bottom);
+                return insets;
+            });
+        }
 
         setContentView(root);
         configureWebView();
@@ -156,12 +177,7 @@ public final class StravaWebUploadActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request == null ? null : request.getUrl();
                 if (uri == null) return false;
-                String scheme = uri.getScheme();
-                // Keep http/https inside the uploader; don't bounce into Strava native app deep links
-                if ("strava".equalsIgnoreCase(scheme)) {
-                    return true;
-                }
-                return false;
+                return "strava".equalsIgnoreCase(uri.getScheme());
             }
 
             @Override
@@ -169,7 +185,6 @@ public final class StravaWebUploadActivity extends Activity {
                 super.onPageFinished(view, url);
                 CookieManager.getInstance().flush();
                 if (url == null) return;
-                // After first-time sign-in, Strava redirects to /dashboard — take the user straight to /upload/select!
                 if (!redirectedAfterLogin && !fileSuppliedOnce
                         && (url.contains("strava.com/dashboard") || url.contains("strava.com/onboarding"))) {
                     redirectedAfterLogin = true;
@@ -178,8 +193,8 @@ public final class StravaWebUploadActivity extends Activity {
                     if (stagedFileName != null && !stagedFileName.isEmpty()) {
                         XossSyncStore.markUploadedReadyFile(StravaWebUploadActivity.this, stagedFileName);
                     }
-                    tvBanner.setTextColor(Color.parseColor("#3FB950"));
-                    tvBanner.setText("Uploaded to Strava! Cleared from pending queue. Tap 'Done' to return.");
+                    tvBanner.setTextColor(C_GREEN);
+                    tvBanner.setText("Uploaded to Strava and cleared from queue. Tap Done to return.");
                 }
             }
         });
@@ -188,7 +203,7 @@ public final class StravaWebUploadActivity extends Activity {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 progressBar.setProgress(newProgress);
-                progressBar.setVisibility(newProgress >= 100 ? ProgressBar.GONE : ProgressBar.VISIBLE);
+                progressBar.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
             }
 
             @Override
@@ -200,41 +215,59 @@ public final class StravaWebUploadActivity extends Activity {
                         Uri contentUri = MergedFitProvider.uriForFileName(stagedFileName);
                         filePathCallback.onReceiveValue(new Uri[]{contentUri});
                         fileSuppliedOnce = true;
-                        tvBanner.setTextColor(Color.parseColor("#3FB950"));
-                        tvBanner.setText("Attached " + stagedFileName + " automatically! Wait a moment for Strava to parse it, then tap 'Save & View'.");
+                        tvBanner.setTextColor(C_GREEN);
+                        tvBanner.setText("Attached " + stagedFileName + " — wait for Strava to parse, then tap Save & View.");
                         Toast.makeText(StravaWebUploadActivity.this,
-                                "Attached " + stagedFileName + " — tap Save & View!", Toast.LENGTH_SHORT).show();
+                                "Attached " + stagedFileName, Toast.LENGTH_SHORT).show();
                         return true;
                     }
                 }
                 filePathCallback.onReceiveValue(null);
                 Toast.makeText(StravaWebUploadActivity.this,
-                        "No staged .fit found. Save/merge a ride first.", Toast.LENGTH_LONG).show();
+                        "No staged .fit found. Merge a ride first.", Toast.LENGTH_LONG).show();
                 return true;
             }
         });
     }
 
-    private Button smallBtn(String text, String hexBg) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setTextColor(Color.WHITE);
-        b.setAllCaps(false);
-        b.setTextSize(12f);
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setPadding(dp(10), dp(6), dp(10), dp(6));
+    private TextView makePill(String text, int bgColor, int textColor) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(textColor);
+        tv.setTextSize(13f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(12), dp(7), dp(12), dp(7));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor(hexBg));
-        bg.setCornerRadius(dp(6));
-        b.setBackground(bg);
-        return b;
+        bg.setColor(bgColor);
+        bg.setCornerRadius(dp(16));
+        tv.setBackground(bg);
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        tv.setOnTouchListener((v, ev) -> {
+            if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                v.animate().scaleX(0.95f).scaleY(0.95f).alpha(0.82f).setDuration(80).start();
+            } else if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) {
+                v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150)
+                        .setInterpolator(new DecelerateInterpolator(2.2f)).start();
+            }
+            return false;
+        });
+        return tv;
     }
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
+            webView.resumeTimers();
+        }
     }
 
     @Override
@@ -243,6 +276,27 @@ public final class StravaWebUploadActivity extends Activity {
         try {
             CookieManager.getInstance().flush();
         } catch (Throwable ignored) {}
+        if (webView != null) {
+            webView.onPause();
+            webView.pauseTimers();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            try {
+                ViewGroup parent = (ViewGroup) webView.getParent();
+                if (parent != null) parent.removeView(webView);
+                webView.stopLoading();
+                webView.loadUrl("about:blank");
+                webView.clearHistory();
+                webView.removeAllViews();
+                webView.destroy();
+            } catch (Throwable ignored) {}
+            webView = null;
+        }
+        super.onDestroy();
     }
 
     @Override

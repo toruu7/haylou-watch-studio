@@ -38,6 +38,8 @@ public final class XossBleSyncService extends Service {
 
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
     private static final int PASSIVE_SCAN_REQ_CODE = 7721;
+    private static final long SYNC_WATCHDOG_MS = 90_000L;
+    private static final long MOTION_BACKOFF_EXTRA_MS = 15L * 60_000L; // +15 min extra cooldown when actively riding
 
     public static boolean isRunning() {
         return RUNNING.get();
@@ -118,14 +120,16 @@ public final class XossBleSyncService extends Service {
                 filters.add(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(XossProtocol.SERVICE_XOSS)).build());
             }
 
+            // Battery-optimized opportunistic scan: 0% extra active BLE radio duty cycle!
+            // Piggybacks on OS/Haylou Fun scans and pairs with HrExportReceiver post-ride triggers.
             ScanSettings settings = new ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+                    .setScanMode(ScanSettings.SCAN_MODE_OPPORTUNISTIC)
                     .setCallbackType(ScanSettings.CALLBACK_TYPE_FIRST_MATCH)
                     .setMatchMode(ScanSettings.MATCH_MODE_STICKY)
                     .setNumOfMatches(ScanSettings.MATCH_NUM_ONE_ADVERTISEMENT)
                     .build();
             int rc = scanner.startScan(filters, settings, pi);
-            Log.i(TAG, "Registered passive XOSS BLE auto-scan for " + mac + " (rc=" + rc + ")");
+            Log.i(TAG, "Registered ultra-low-power opportunistic XOSS BLE scan for " + mac + " (rc=" + rc + ")");
         } catch (Throwable t) {
             Log.w(TAG, "Could not register passive BLE scan: " + t.getMessage());
         }
@@ -167,10 +171,22 @@ public final class XossBleSyncService extends Service {
         }
 
         final boolean downloadAll = intent != null && intent.getBooleanExtra(EXTRA_DOWNLOAD_ALL, false);
+        final android.os.Handler watchdog = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable watchdogKill = () -> {
+            if (RUNNING.compareAndSet(true, false)) {
+                Log.w(TAG, "BLE sync watchdog expired after 90s — stopping service to protect battery.");
+                XossSyncStore.setLastStatus(XossBleSyncService.this, "Sync timed out — stopped to save battery.", false);
+                stopForeground(true);
+                stopSelf(startId);
+            }
+        };
+        watchdog.postDelayed(watchdogKill, SYNC_WATCHDOG_MS);
+
         new Thread(() -> {
             try {
                 runSyncWork(downloadAll);
             } finally {
+                watchdog.removeCallbacks(watchdogKill);
                 RUNNING.set(false);
                 stopForeground(true);
                 stopSelf(startId);
@@ -198,7 +214,9 @@ public final class XossBleSyncService extends Service {
             finalMsg = res.message + " Waiting for Watch 4S HR sync in Haylou Fun (or open app to review).";
         }
         XossSyncStore.setLastStatus(this, finalMsg, res.connected);
-        XossSyncStore.setLastScanTriggerMs(this, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        // If XOSS is actively recording (STATE_MOTION), back off extra 15 min so we don't wake either radio mid-ride!
+        XossSyncStore.setLastScanTriggerMs(this, res.deviceBusy ? (now + MOTION_BACKOFF_EXTRA_MS) : now);
 
         String latestFitPath = res.downloadedFiles.isEmpty() ? null : res.downloadedFiles.get(0).getAbsolutePath();
         String mergedName = merge.latestMergedFile == null ? null : merge.latestMergedFile.getName();

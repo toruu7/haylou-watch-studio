@@ -50,14 +50,16 @@ public final class HrExportReceiver extends BroadcastReceiver {
         uiNotify.setPackage(context.getPackageName());
         context.sendBroadcast(uiNotify);
 
-        // Run auto-merge check (and optional BLE sync trigger for recent rides) off the main thread
+        // Run auto-merge check off the main thread; only wake XOSS BLE radio for recent Spinning
+        // (type == 18) rides finished within 2h, avoiding wasted BLE connections on watch-only rides.
         final Context appCtx = context.getApplicationContext();
-        final boolean isRecentRide = (System.currentTimeMillis() - startTime) < 6L * 3600_000L;
+        final long refMs = endTime > 0L ? endTime : startTime;
+        final boolean isRecentSpinning = (sportType == 18) && ((System.currentTimeMillis() - refMs) < 2L * 3600_000L);
         final PendingResult pr = goAsync();
         new Thread(() -> {
             try {
                 XossSyncStore.AutoMergeOutcome outcome = XossSyncStore.tryAutoMergePending(appCtx);
-                if (outcome.mergedCount == 0 && isRecentRide
+                if (outcome.mergedCount == 0 && isRecentSpinning
                         && XossSyncStore.isPaired(appCtx) && XossSyncStore.isAutoBleEnabled(appCtx)) {
                     long now = System.currentTimeMillis();
                     if ((now - XossSyncStore.getLastScanTriggerMs(appCtx)) >= BLE_TRIGGER_COOLDOWN_MS) {

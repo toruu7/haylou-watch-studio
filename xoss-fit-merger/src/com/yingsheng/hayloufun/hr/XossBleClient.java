@@ -32,10 +32,10 @@ import java.util.concurrent.TimeUnit;
 public final class XossBleClient {
 
     private static final String TAG = "XossBleClient";
-    private static final long CONNECT_TIMEOUT_MS = 14_000L;
-    private static final long GATT_OP_TIMEOUT_MS = 6_000L;
-    private static final long CMD_TIMEOUT_MS = 6_000L;
-    private static final long PACKET_TIMEOUT_MS = 5_500L;
+    private static final long CONNECT_TIMEOUT_MS = 9_000L;
+    private static final long GATT_OP_TIMEOUT_MS = 5_000L;
+    private static final long CMD_TIMEOUT_MS = 5_500L;
+    private static final long PACKET_TIMEOUT_MS = 5_000L;
     private static final int MAX_NEW_PER_SYNC = 5;
 
     public interface ProgressListener {
@@ -118,6 +118,11 @@ public final class XossBleClient {
                 return new SyncResult(true, true, 0, 0, downloaded,
                         "XOSS is actively recording a ride — will sync after you stop & save.");
             }
+
+            // Switch to high-priority BLE link ONLY after confirming device is idle (saves radio power)
+            try {
+                if (gatt != null) gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
+            } catch (Throwable ignored) {}
 
             // 2. Download workout list (workouts.json on Gen2; fallback to filelist.txt)
             emit("Reading workout list from XOSS...");
@@ -221,11 +226,8 @@ public final class XossBleClient {
         // Negotiate larger MTU (247/512) for fast YMODEM transfers; non-fatal if ignored
         mtuLatch = new CountDownLatch(1);
         if (gatt.requestMtu(512)) {
-            mtuLatch.await(2500, TimeUnit.MILLISECONDS);
+            mtuLatch.await(1500, TimeUnit.MILLISECONDS);
         }
-        try {
-            gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
-        } catch (Throwable ignored) {}
 
         if (!gatt.discoverServices()) return false;
         if (!servicesLatch.await(GATT_OP_TIMEOUT_MS, TimeUnit.MILLISECONDS) || !servicesOk) {
