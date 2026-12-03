@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.yingsheng.hayloufun.hr"
-    android:versionCode="2"
-    android:versionName="2.0.0">
+    android:versionCode="3"
+    android:versionName="3.0.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -19,6 +19,7 @@
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -98,6 +99,12 @@
         <!-- Short-lived BLE sync service for pulling new .fit files directly from XOSS G+ Gen2 -->
         <service
             android:name=".XossBleSyncService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- Live BLE Heart Rate Bridge (Watch 4S -> S24 0x180D GATT Server -> XOSS G+ Gen2) -->
+        <service
+            android:name=".WatchHrBridgeService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 

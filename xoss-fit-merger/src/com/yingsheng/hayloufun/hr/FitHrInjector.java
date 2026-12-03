@@ -51,6 +51,45 @@ public final class FitHrInjector {
         return crc & 0xFFFF;
     }
 
+    public static final int DEFAULT_MAX_HR = 190;
+    public static final int DEFAULT_RESTING_HR = 60;
+
+    /**
+     * Ride HR Zones (Z1–Z5) and Banister TRIMP training-load summary computed from
+     * per-record timestamps and heart rate samples.
+     */
+    public static final class RideAnalytics {
+        public final int maxHrUsed;
+        public final int restingHrUsed;
+        public final int[] zoneSec;    // length 5: Z1..Z5 seconds
+        public final float[] zonePct;  // length 5: Z1..Z5 percentage (0..100)
+        public final int totalHrSec;
+        public final double trimp;
+
+        public RideAnalytics(int maxHrUsed, int restingHrUsed, int[] zoneSec, float[] zonePct,
+                int totalHrSec, double trimp) {
+            this.maxHrUsed = maxHrUsed;
+            this.restingHrUsed = restingHrUsed;
+            this.zoneSec = zoneSec;
+            this.zonePct = zonePct;
+            this.totalHrSec = totalHrSec;
+            this.trimp = trimp;
+        }
+
+        public static RideAnalytics empty(int maxHr, int restingHr) {
+            return new RideAnalytics(maxHr, restingHr, new int[5], new float[5], 0, 0.0);
+        }
+
+        public String loadLabel() {
+            if (totalHrSec <= 0) return "No HR";
+            if (trimp < 35.0) return "Recovery";
+            if (trimp < 75.0) return "Moderate";
+            if (trimp < 125.0) return "Solid";
+            if (trimp < 190.0) return "Hard";
+            return "Peak";
+        }
+    }
+
     public static final class FitSummary {
         public int protocolVersion;
         public int profileVersion;
@@ -73,6 +112,37 @@ public final class FitHrInjector {
         public int sessionAscentM;
         public boolean headerCrcValid;
         public boolean fileCrcValid;
+
+        // Extended ride telemetry extracted from FIT record stream
+        public double computedElapsedSec;
+        public double computedMovingSec;
+        public double avgSpeedKmh;
+        public double maxSpeedKmh;
+        public float[] elevationSparklineM = new float[0];
+        public float minElevationM = Float.NaN;
+        public float maxElevationM = Float.NaN;
+        public int computedAscentM;
+        public int[] nativeHrSparklineBpm = new int[0];
+        public int nativeAvgBpm;
+        public int nativeMaxBpm;
+        public int nativeMinBpm;
+        public RideAnalytics nativeAnalytics = RideAnalytics.empty(DEFAULT_MAX_HR, DEFAULT_RESTING_HR);
+
+        public double effectiveElapsedSec() {
+            if (sessionElapsedSec > 0.0) return sessionElapsedSec;
+            if (computedElapsedSec > 0.0) return computedElapsedSec;
+            return Math.max(0.0, lastTimestampUnixSec - firstTimestampUnixSec);
+        }
+
+        public double effectiveMovingSec() {
+            if (computedMovingSec > 0.0) return computedMovingSec;
+            if (sessionTimerSec > 0.0) return sessionTimerSec;
+            return effectiveElapsedSec();
+        }
+
+        public int effectiveAscentM() {
+            return sessionAscentM > 0 ? sessionAscentM : computedAscentM;
+        }
 
         public String describeDevice() {
             StringBuilder sb = new StringBuilder();
@@ -99,6 +169,7 @@ public final class FitHrInjector {
         public final int maxBpm;
         public final int minBpm;
         public final int[] sparklineBpm;
+        public final RideAnalytics analytics;
 
         public MergeResult(
                 byte[] mergedFit,
@@ -109,7 +180,8 @@ public final class FitHrInjector {
                 int avgBpm,
                 int maxBpm,
                 int minBpm,
-                int[] sparklineBpm) {
+                int[] sparklineBpm,
+                RideAnalytics analytics) {
             this.mergedFit = mergedFit;
             this.originalSummary = originalSummary;
             this.alignment = alignment;
@@ -119,6 +191,7 @@ public final class FitHrInjector {
             this.maxBpm = maxBpm;
             this.minBpm = minBpm;
             this.sparklineBpm = sparklineBpm;
+            this.analytics = analytics != null ? analytics : RideAnalytics.empty(DEFAULT_MAX_HR, DEFAULT_RESTING_HR);
         }
 
         public double coveragePct() {
@@ -239,9 +312,13 @@ public final class FitHrInjector {
 
     /**
      * Inspects a FIT file without modifying it, returning device metadata, timestamp bounds,
-     * altitude/GPS flags, and existing HR count.
+     * altitude/GPS/elevation profile, moving vs. elapsed time, and native HR analytics.
      */
     public static FitSummary inspect(byte[] fit) {
+        return inspect(fit, DEFAULT_MAX_HR, DEFAULT_RESTING_HR);
+    }
+
+    public static FitSummary inspect(byte[] fit, int maxHr, int restingHr) {
         HeaderInfo hdr = parseHeader(fit);
         FitSummary sum = new FitSummary();
         sum.protocolVersion = hdr.protocolVersion;
@@ -253,6 +330,23 @@ public final class FitHrInjector {
         int pos = hdr.headerSize;
         int end = hdr.headerSize + hdr.dataSize;
         long lastFitTs = 0L;
+
+        List<Long> recTs = new ArrayList<>();
+        List<Integer> recNativeHr = new ArrayList<>();
+        List<Float> recElevM = new ArrayList<>();
+
+        long prevRecUnixSec = 0L;
+        double prevDistM = -1.0;
+        double movingSec = 0.0;
+        double maxSpeedMps = 0.0;
+        long nativeHrSum = 0L;
+        int nativeHrMin = Integer.MAX_VALUE;
+        int nativeHrMax = 0;
+
+        float minAlt = Float.POSITIVE_INFINITY;
+        float maxAlt = Float.NEGATIVE_INFINITY;
+        float ascentRefAlt = Float.NaN;
+        double smoothedAscentM = 0.0;
 
         while (pos < end) {
             int rh = fit[pos++] & 0xFF;
@@ -308,8 +402,9 @@ public final class FitHrInjector {
                     if (sum.deviceInfoName.isEmpty() && !dname.isEmpty()) sum.deviceInfoName = dname;
                 } else if (def.globalMsgNum == MSG_RECORD) {
                     sum.recordCount++;
+                    long unixSec = 0L;
                     if (msgFitTs > 0L) {
-                        long unixSec = msgFitTs + FIT_EPOCH_OFFSET_SEC;
+                        unixSec = msgFitTs + FIT_EPOCH_OFFSET_SEC;
                         if (sum.firstTimestampUnixSec == 0L || unixSec < sum.firstTimestampUnixSec) {
                             sum.firstTimestampUnixSec = unixSec;
                         }
@@ -317,21 +412,106 @@ public final class FitHrInjector {
                             sum.lastTimestampUnixSec = unixSec;
                         }
                     }
+                    recTs.add(unixSec);
+
+                    int hrVal = HrAligner.HR_INVALID;
                     FieldDef fHr = def.findField(3);
                     if (fHr != null && fHr.size == 1) {
                         int hr = fit[pos + fHr.offset] & 0xFF;
-                        if (hr != 0xFF && hr > 0) sum.existingHrCount++;
+                        if (hr != 0xFF && hr > 0) {
+                            sum.existingHrCount++;
+                            hrVal = hr;
+                            nativeHrSum += hr;
+                            if (hr < nativeHrMin) nativeHrMin = hr;
+                            if (hr > nativeHrMax) nativeHrMax = hr;
+                        }
                     }
+                    recNativeHr.add(hrVal);
+
                     FieldDef fLat = def.findField(0);
                     if (fLat != null && fLat.size == 4) {
                         int lat = (int) readUInt32(fit, pos + fLat.offset, def.arch);
                         if (lat != 0x7FFFFFFF) sum.gpsRecordCount++;
                     }
-                    FieldDef fAlt = def.findField(2);
+
+                    // Decode altitude (prefer enhanced_altitude field 78 over altitude field 2)
+                    float altM = Float.NaN;
                     FieldDef fEnhAlt = def.findField(78);
-                    boolean hasAlt = (fAlt != null && fAlt.size == 2 && readUInt16(fit, pos + fAlt.offset, def.arch) != 0xFFFF)
-                            || (fEnhAlt != null && fEnhAlt.size == 4 && readUInt32(fit, pos + fEnhAlt.offset, def.arch) != 0xFFFFFFFFL);
-                    if (hasAlt) sum.altitudeRecordCount++;
+                    if (fEnhAlt != null && fEnhAlt.size == 4) {
+                        long rawEnh = readUInt32(fit, pos + fEnhAlt.offset, def.arch);
+                        if (rawEnh != 0xFFFFFFFFL) {
+                            altM = (rawEnh / 5.0f) - 500.0f;
+                        }
+                    }
+                    if (Float.isNaN(altM)) {
+                        FieldDef fAlt = def.findField(2);
+                        if (fAlt != null && fAlt.size == 2) {
+                            int rawAlt = readUInt16(fit, pos + fAlt.offset, def.arch);
+                            if (rawAlt != 0xFFFF) {
+                                altM = (rawAlt / 5.0f) - 500.0f;
+                            }
+                        }
+                    }
+                    if (!Float.isNaN(altM) && altM > -450.0f && altM < 9000.0f) {
+                        sum.altitudeRecordCount++;
+                        recElevM.add(altM);
+                        if (altM < minAlt) minAlt = altM;
+                        if (altM > maxAlt) maxAlt = altM;
+                        if (Float.isNaN(ascentRefAlt)) {
+                            ascentRefAlt = altM;
+                        } else if (altM - ascentRefAlt >= 1.5f) {
+                            smoothedAscentM += (altM - ascentRefAlt);
+                            ascentRefAlt = altM;
+                        } else if (ascentRefAlt - altM >= 1.5f) {
+                            ascentRefAlt = altM;
+                        }
+                    } else {
+                        recElevM.add(Float.NaN);
+                    }
+
+                    // Decode speed (enhanced_speed field 73 or speed field 6) & distance (field 5) for moving time
+                    double speedMps = -1.0;
+                    FieldDef fEnhSpd = def.findField(73);
+                    if (fEnhSpd != null && fEnhSpd.size == 4) {
+                        long rawSpd = readUInt32(fit, pos + fEnhSpd.offset, def.arch);
+                        if (rawSpd != 0xFFFFFFFFL) speedMps = rawSpd / 1000.0;
+                    }
+                    if (speedMps < 0.0) {
+                        FieldDef fSpd = def.findField(6);
+                        if (fSpd != null && fSpd.size == 2) {
+                            int rawSpd = readUInt16(fit, pos + fSpd.offset, def.arch);
+                            if (rawSpd != 0xFFFF) speedMps = rawSpd / 1000.0;
+                        }
+                    }
+                    if (speedMps > maxSpeedMps && speedMps < 45.0) {
+                        maxSpeedMps = speedMps;
+                    }
+
+                    double curDistM = -1.0;
+                    FieldDef fDist = def.findField(5);
+                    if (fDist != null && fDist.size == 4) {
+                        long rawDist = readUInt32(fit, pos + fDist.offset, def.arch);
+                        if (rawDist != 0xFFFFFFFFL) curDistM = rawDist / 100.0;
+                    }
+
+                    if (unixSec > 0L && prevRecUnixSec > 0L) {
+                        long dt = unixSec - prevRecUnixSec;
+                        if (dt > 0L && dt <= 30L) {
+                            boolean isMoving;
+                            if (speedMps >= 0.0) {
+                                isMoving = speedMps >= 0.85;
+                            } else if (curDistM >= 0.0 && prevDistM >= 0.0) {
+                                isMoving = ((curDistM - prevDistM) / dt) >= 0.85;
+                            } else {
+                                isMoving = dt <= 5L;
+                            }
+                            if (isMoving) {
+                                movingSec += dt;
+                            }
+                        }
+                    }
+                    if (unixSec > 0L) prevRecUnixSec = unixSec;
+                    if (curDistM >= 0.0) prevDistM = curDistM;
                 } else if (def.globalMsgNum == MSG_SESSION) {
                     long el = readUInt32Field(fit, pos, def, 7);
                     long tm = readUInt32Field(fit, pos, def, 8);
@@ -346,6 +526,36 @@ public final class FitHrInjector {
                 pos += payloadLen;
             }
         }
+
+        sum.computedElapsedSec = (sum.firstTimestampUnixSec > 0L && sum.lastTimestampUnixSec >= sum.firstTimestampUnixSec)
+                ? (sum.lastTimestampUnixSec - sum.firstTimestampUnixSec)
+                : 0.0;
+        sum.computedMovingSec = movingSec;
+        double effDist = sum.sessionDistanceM > 0.0 ? sum.sessionDistanceM : Math.max(0.0, prevDistM);
+        if (sum.sessionDistanceM <= 0.0 && effDist > 0.0) {
+            sum.sessionDistanceM = effDist;
+        }
+        double effMov = sum.effectiveMovingSec();
+        if (effDist > 0.0 && effMov > 0.0) {
+            sum.avgSpeedKmh = (effDist / effMov) * 3.6;
+        }
+        sum.maxSpeedKmh = maxSpeedMps * 3.6;
+
+        if (sum.altitudeRecordCount > 0) {
+            sum.minElevationM = minAlt;
+            sum.maxElevationM = maxAlt;
+            sum.computedAscentM = (int) Math.round(smoothedAscentM);
+            sum.elevationSparklineM = buildElevationSparkline(recElevM, 120);
+        }
+        if (sum.existingHrCount > 0) {
+            sum.nativeAvgBpm = (int) Math.round((double) nativeHrSum / sum.existingHrCount);
+            sum.nativeMaxBpm = nativeHrMax;
+            sum.nativeMinBpm = nativeHrMin == Integer.MAX_VALUE ? 0 : nativeHrMin;
+            sum.nativeHrSparklineBpm = buildSparkline(recNativeHr, 120);
+            sum.nativeAnalytics = computeRideAnalytics(recTs, recNativeHr, maxHr, restingHr);
+        } else {
+            sum.nativeAnalytics = RideAnalytics.empty(maxHr, restingHr);
+        }
         return sum;
     }
 
@@ -357,7 +567,16 @@ public final class FitHrInjector {
             byte[] rawFit,
             HrAligner.HrSession hrSession,
             long manualOffsetSec) {
-        FitSummary summary = inspect(rawFit);
+        return injectHeartRate(rawFit, hrSession, manualOffsetSec, DEFAULT_MAX_HR, DEFAULT_RESTING_HR);
+    }
+
+    public static MergeResult injectHeartRate(
+            byte[] rawFit,
+            HrAligner.HrSession hrSession,
+            long manualOffsetSec,
+            int maxHr,
+            int restingHr) {
+        FitSummary summary = inspect(rawFit, maxHr, restingHr);
         HrAligner.AlignmentResult alignment = HrAligner.align(
                 hrSession, summary.firstTimestampUnixSec, summary.lastTimestampUnixSec, manualOffsetSec);
 
@@ -581,9 +800,88 @@ public final class FitHrInjector {
         int fileCrc = computeCrc16(out, 0, 14 + newBody.length);
         writeUInt16LE(out, 14 + newBody.length, fileCrc);
 
+        RideAnalytics analytics = computeRideAnalytics(recUnixSecList, recBpmList, maxHr, restingHr);
         return new MergeResult(
                 out, summary, alignment,
-                recBpmList.size(), matched, displayAvg, displayMax, displayMin, sparkline);
+                recBpmList.size(), matched, displayAvg, displayMax, displayMin, sparkline, analytics);
+    }
+
+    /**
+     * Computes 5-zone HR time distribution (Z1 <60%, Z2 60-70%, Z3 70-80%, Z4 80-90%, Z5 >=90% of Max HR)
+     * and Banister TRIMP load score while capping stop gaps at 15s so red-light pauses don't inflate zones.
+     */
+    public static RideAnalytics computeRideAnalytics(
+            List<Long> recUnixSec, List<Integer> recBpm, int maxHr, int restingHr) {
+        int safeMax = Math.max(130, Math.min(225, maxHr));
+        int safeRest = Math.max(35, Math.min(safeMax - 30, restingHr));
+        int n = Math.min(recUnixSec == null ? 0 : recUnixSec.size(), recBpm == null ? 0 : recBpm.size());
+        if (n == 0) {
+            return RideAnalytics.empty(safeMax, safeRest);
+        }
+        int[] zSec = new int[5];
+        int totalSec = 0;
+        double trimp = 0.0;
+        double hrReserveSpan = safeMax - safeRest;
+
+        for (int i = 0; i < n; i++) {
+            int bpm = recBpm.get(i);
+            if (bpm == HrAligner.HR_INVALID || bpm < 25 || bpm > 240) {
+                continue;
+            }
+            int dtSec = 1;
+            if (i > 0) {
+                long t0 = recUnixSec.get(i - 1);
+                long t1 = recUnixSec.get(i);
+                if (t0 > 0L && t1 > t0) {
+                    dtSec = (int) Math.min(15L, t1 - t0);
+                }
+            }
+            double pctMax = (bpm * 100.0) / safeMax;
+            int z;
+            if (pctMax < 60.0) z = 0;
+            else if (pctMax < 70.0) z = 1;
+            else if (pctMax < 80.0) z = 2;
+            else if (pctMax < 90.0) z = 3;
+            else z = 4;
+
+            zSec[z] += dtSec;
+            totalSec += dtSec;
+
+            double hrr = (bpm - safeRest) / hrReserveSpan;
+            if (hrr < 0.0) hrr = 0.0;
+            else if (hrr > 1.15) hrr = 1.15;
+            trimp += (dtSec / 60.0) * hrr * 0.64 * Math.exp(1.92 * hrr);
+        }
+
+        float[] zPct = new float[5];
+        if (totalSec > 0) {
+            for (int i = 0; i < 5; i++) {
+                zPct[i] = (zSec[i] * 100.0f) / totalSec;
+            }
+        }
+        return new RideAnalytics(safeMax, safeRest, zSec, zPct, totalSec, trimp);
+    }
+
+    private static float[] buildElevationSparkline(List<Float> recElevM, int maxBuckets) {
+        int n = recElevM.size();
+        if (n == 0) return new float[0];
+        int buckets = Math.min(maxBuckets, n);
+        float[] out = new float[buckets];
+        for (int b = 0; b < buckets; b++) {
+            int i0 = (int) ((long) b * n / buckets);
+            int i1 = Math.max(i0 + 1, (int) ((long) (b + 1) * n / buckets));
+            double sum = 0.0;
+            int cnt = 0;
+            for (int i = i0; i < i1 && i < n; i++) {
+                float v = recElevM.get(i);
+                if (!Float.isNaN(v)) {
+                    sum += v;
+                    cnt++;
+                }
+            }
+            out[b] = cnt > 0 ? (float) (sum / cnt) : Float.NaN;
+        }
+        return out;
     }
 
     private static int[] computeLapHrStats(

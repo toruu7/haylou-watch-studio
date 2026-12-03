@@ -299,10 +299,11 @@ public final class XossSyncStore {
     }
 
     /**
-     * Scans any pending XOSS .fit files downloaded over BLE against Watch 4S HR sessions.
-     * Whenever a match achieves >= 70% HR coverage, injects HR losslessly, saves to
-     * Downloads/XOSS_Merged/, stages for Strava Web Upload, and notifies the user
-     * (or auto-uploads via Strava API if a paid API token is configured).
+     * Scans any pending XOSS .fit files downloaded over BLE against Watch 4S HR sessions
+     * (or passes them straight through if they already contain >= 70% native live HR recorded
+     * via the S24 Live HR Bridge!). Saves to Downloads/XOSS_Merged/, auto-uploads in the
+     * background to Intervals.icu (if configured), stages for Free Strava Web Upload, and
+     * notifies the user (or auto-uploads via Strava API if a paid API token is configured).
      */
     public static synchronized AutoMergeOutcome tryAutoMergePending(Context ctx) {
         List<File> pending = listPendingFits(ctx);
@@ -310,9 +311,6 @@ public final class XossSyncStore {
             return new AutoMergeOutcome(0, null, "");
         }
         List<HrAligner.HrSession> sessions = HrSessionStore.loadAll(ctx);
-        if (sessions.isEmpty()) {
-            return new AutoMergeOutcome(0, null, "");
-        }
 
         Set<String> alreadyMerged = getMergedNames(ctx);
         int merged = 0;
@@ -331,36 +329,64 @@ public final class XossSyncStore {
                 if (summary.recordCount == 0 || summary.firstTimestampUnixSec <= 0L) {
                     continue;
                 }
-                HrAligner.HrSession session = HrAligner.pickBestSession(
-                        sessions, summary.firstTimestampUnixSec, summary.lastTimestampUnixSec);
-                if (session == null) continue;
-
-                FitHrInjector.MergeResult mr = FitHrInjector.injectHeartRate(fitBytes, session, 0L);
-                if (mr.mergedFit == null || mr.coveragePct() < AUTO_MERGE_MIN_COVERAGE || mr.matchedRecords == 0) {
-                    continue;
-                }
 
                 String base = rawFile.getName();
                 if (base.toLowerCase(Locale.US).endsWith(".fit")) {
                     base = base.substring(0, base.length() - 4);
                 }
-                String outName = base + "_with_hr.fit";
-                File readyFile = stageMergedFit(ctx, outName, mr.mergedFit);
+
+                byte[] finalFitBytes;
+                String outName;
+                double nativeHrPct = (summary.existingHrCount * 100.0) / summary.recordCount;
+                if (nativeHrPct >= AUTO_MERGE_MIN_COVERAGE && summary.existingHrCount > 0) {
+                    // Ride already carries live HR from the S24 BLE HR Bridge (or a chest strap)
+                    finalFitBytes = fitBytes;
+                    outName = base + "_live_hr.fit";
+                    latestSummary = String.format(Locale.US,
+                            "%.2f km · Live HR %.0f%%",
+                            summary.sessionDistanceM / 1000.0, nativeHrPct);
+                } else {
+                    if (sessions.isEmpty()) continue;
+                    HrAligner.HrSession session = HrAligner.pickBestSession(
+                            sessions, summary.firstTimestampUnixSec, summary.lastTimestampUnixSec);
+                    if (session == null) continue;
+
+                    FitHrInjector.MergeResult mr = FitHrInjector.injectHeartRate(fitBytes, session, 0L);
+                    if (mr.mergedFit == null || mr.coveragePct() < AUTO_MERGE_MIN_COVERAGE || mr.matchedRecords == 0) {
+                        continue;
+                    }
+                    finalFitBytes = mr.mergedFit;
+                    outName = base + "_with_hr.fit";
+                    latestSummary = String.format(Locale.US,
+                            "%.2f km · Avg %d bpm · Max %d bpm · %.0f%% HR",
+                            summary.sessionDistanceM / 1000.0, mr.avgBpm, mr.maxBpm, mr.coveragePct());
+                }
+
+                File readyFile = stageMergedFit(ctx, outName, finalFitBytes);
 
                 markMergedName(ctx, rawFile.getName());
                 rawFile.delete();
                 merged++;
                 latestReady = readyFile;
 
-                latestSummary = String.format(Locale.US,
-                        "%.2f km · Avg %d bpm · Max %d bpm · %.0f%% HR",
-                        summary.sessionDistanceM / 1000.0, mr.avgBpm, mr.maxBpm, mr.coveragePct());
+                // Zero-tap free cloud analytics & permanent backup via Intervals.icu (if configured)
+                if (IntervalsClient.isConfigured(ctx) && IntervalsClient.isAutoUploadEnabled(ctx)) {
+                    try {
+                        IntervalsClient.UploadResult icu = IntervalsClient.uploadFit(ctx, finalFitBytes, outName, "");
+                        if (icu.ok) {
+                            latestSummary = latestSummary + " · Intervals.icu ✓";
+                            Log.i(TAG, "Auto-uploaded to Intervals.icu: " + outName + " (" + icu.message + ")");
+                        }
+                    } catch (Exception icuErr) {
+                        Log.w(TAG, "Intervals.icu auto-upload failed: " + icuErr.getMessage());
+                    }
+                }
 
                 // If user has optional paid Strava OAuth API connected, upload automatically in background;
                 // otherwise post a 1-tap notification to open the built-in Free Strava Web Uploader!
                 if (StravaClient.isConnected(ctx)) {
                     try {
-                        StravaClient.UploadOutcome up = StravaClient.uploadFit(ctx, mr.mergedFit, outName, "");
+                        StravaClient.UploadOutcome up = StravaClient.uploadFit(ctx, finalFitBytes, outName, "");
                         if (up.error == null || up.error.isEmpty()) {
                             String url = up.activityId > 0L
                                     ? "https://www.strava.com/activities/" + up.activityId
@@ -388,7 +414,7 @@ public final class XossSyncStore {
                             latestSummary + " · Tap Choose Files -> Save",
                             null);
                 }
-                Log.i(TAG, "Auto-merged BLE XOSS ride: " + outName + " (" + latestSummary + ")");
+                Log.i(TAG, "Auto-processed BLE XOSS ride: " + outName + " (" + latestSummary + ")");
             } catch (Exception e) {
                 Log.w(TAG, "Auto-merge failed for " + rawFile.getName() + ": " + e.getMessage());
             }
