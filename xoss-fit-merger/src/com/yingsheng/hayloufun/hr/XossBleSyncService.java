@@ -185,12 +185,14 @@ public final class XossBleSyncService extends Service {
 
         new Thread(() -> {
             XossSyncTileService.requestTileRefresh(this);
+            XossHomeWidgetProvider.requestRefreshAll(this);
             try {
                 runSyncWork(downloadAll);
             } finally {
                 watchdog.removeCallbacks(watchdogKill);
                 RUNNING.set(false);
                 XossSyncTileService.requestTileRefresh(this);
+                XossHomeWidgetProvider.requestRefreshAll(this);
                 stopForeground(true);
                 stopSelf(startId);
             }

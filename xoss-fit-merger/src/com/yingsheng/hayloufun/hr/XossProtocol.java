@@ -31,14 +31,23 @@ public final class XossProtocol {
     public static final UUID SERVICE_BATTERY = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb");
     public static final UUID CHAR_BATTERY_LEVEL = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb");
 
-    // XLinkCommand opcodes (CHAR_CMD 6e400004)
+    // XLinkCommand opcodes (CHAR_CMD 6e400004) — verified against co.xoss Lx/p;
     public static final byte STATE_IDLE = 0x04;
     public static final byte CMD_GET_FILE = 0x05;
     public static final byte STATE_POSTING = 0x06;
+    public static final byte CMD_SEND_FILE = 0x07;
+    public static final byte STATE_RECEIVING = 0x08;
+    public static final byte CMD_REQUEST_MEMORY_CAPACITY = 0x09;
+    public static final byte STATE_DEVICE_MEMORY_CAPACITY = 0x0A;
+    public static final byte CMD_DELETE_FILE = 0x0D;
+    public static final byte STATE_DEL_FILE_SUCCESSFUL = 0x0E;
     public static final byte STATE_FILE_NOT_FOUND = 0x12;
     public static final byte STATE_OUT_OF_MEMORY = 0x13;
     public static final byte STATE_NOT_IDLE = 0x14;
     public static final byte CMD_ABORT = 0x1F;
+    public static final byte CMD_SEND_TIME = 0x56;
+    public static final byte CMD_REQUEST_EPHEMERIS_EXPIRED_TIME = 0x77;
+    public static final byte CMD_RESPONSE_EPHEMERIS_STATUS = 0x78;
     public static final byte STATE_MOTION = (byte) 0xAC;
     public static final byte CMD_REQUEST_DEVICE_STATE = (byte) 0xFF;
 
@@ -51,8 +60,14 @@ public final class XossProtocol {
     public static final byte YM_CAN = 0x18;
     public static final byte YM_C   = 0x43; // 'C'
 
+    // Head-unit virtual filesystem entries (co.imxingzhe.xlink.core.model.data.file.XLinkFile)
     public static final String FILE_WORKOUTS_JSON = "workouts.json";
     public static final String FILE_WORKOUTS_LEGACY = "filelist.txt";
+    public static final String FILE_OFFLINE_GNSS = "offline.gnss";
+    public static final String FILE_SETTINGS_JSON = "settings.json";
+    public static final String FILE_SETTING_LEGACY = "Setting.json";
+    public static final String FILE_GEAR_PROFILE = "gear_profile.json";
+    public static final String FILE_PANELS_JSON = "panels.json";
 
     // XOSS YMODEM CRC-16 nibble lookup table (identical to Garmin FIT / Modbus LSB-first 0xA001)
     private static final int[] CRC_TABLE = {
@@ -98,12 +113,294 @@ public final class XossProtocol {
         return buildCommand(CMD_GET_FILE, fileName.getBytes(StandardCharsets.UTF_8));
     }
 
+    public static byte[] buildSendFileCommand(String fileName) {
+        return buildCommand(CMD_SEND_FILE, fileName.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Builds XOSS CMD_SEND_TIME (0x56) with 8-byte payload: [4B UTC sec LE, 4B Local sec LE].
+     * Verified against co.xoss XossService.sendTime.
+     */
+    public static byte[] buildSendTimeCommand(long utcSeconds, long localSeconds) {
+        byte[] payload = new byte[8];
+        putUInt32LE(payload, 0, utcSeconds);
+        putUInt32LE(payload, 4, localSeconds);
+        return buildCommand(CMD_SEND_TIME, payload);
+    }
+
+    public static byte[] buildRequestEphemerisExpiredCommand() {
+        return buildCommand(CMD_REQUEST_EPHEMERIS_EXPIRED_TIME, null);
+    }
+
+    public static byte[] buildRequestMemoryCapacityCommand() {
+        return buildCommand(CMD_REQUEST_MEMORY_CAPACITY, null);
+    }
+
     public static byte[] buildRequestStateCommand() {
         return buildCommand(CMD_REQUEST_DEVICE_STATE, null);
     }
 
     public static byte[] buildAbortCommand() {
         return buildCommand(CMD_ABORT, null);
+    }
+
+    /**
+     * Builds a 133-byte XOSS YMODEM Block 0 upload packet ("<fileName> <fileSize>" zero-padded
+     * to 128 bytes + 2-byte big-endian CRC-16). Verified byte-for-byte against co.xoss rj.b.d / rj.c.
+     */
+    public static byte[] buildYmodemHeaderBlock0(String fileName, long fileSize) {
+        byte[] hdrBytes = (fileName + " " + fileSize).getBytes(StandardCharsets.UTF_8);
+        return buildYmodemDataPacket(0, hdrBytes, 0, Math.min(128, hdrBytes.length), false);
+    }
+
+    /**
+     * Builds a complete XOSS YMODEM SOH (133B) or STX (1029B) data packet with zero-padding
+     * and 2-byte big-endian CRC-16 trailer. Verified against co.xoss rj.c.<init>.
+     */
+    public static byte[] buildYmodemDataPacket(int seq, byte[] src, int offset, int length, boolean use1k) {
+        int blockSize = use1k ? 1024 : 128;
+        byte[] pkt = new byte[3 + blockSize + 2];
+        pkt[0] = use1k ? YM_STX : YM_SOH;
+        pkt[1] = (byte) (seq & 0xFF);
+        pkt[2] = (byte) ((~seq) & 0xFF);
+        if (src != null && length > 0 && offset < src.length) {
+            int copy = Math.min(blockSize, Math.min(length, src.length - offset));
+            System.arraycopy(src, offset, pkt, 3, copy);
+        }
+        int crc = crc16(pkt, 3, blockSize);
+        pkt[3 + blockSize] = (byte) ((crc >>> 8) & 0xFF);
+        pkt[4 + blockSize] = (byte) (crc & 0xFF);
+        return pkt;
+    }
+
+    public static long readUInt32LE(byte[] b, int off) {
+        if (b == null || off < 0 || off + 4 > b.length) return -1L;
+        return (b[off] & 0xFFL)
+                | ((b[off + 1] & 0xFFL) << 8)
+                | ((b[off + 2] & 0xFFL) << 16)
+                | ((b[off + 3] & 0xFFL) << 24);
+    }
+
+    public static long readUInt64LE(byte[] b, int off) {
+        if (b == null || off < 0 || off + 8 > b.length) return 0L;
+        return (readUInt32LE(b, off) & 0xFFFFFFFFL) | ((readUInt32LE(b, off + 4) & 0xFFFFFFFFL) << 32);
+    }
+
+    private static void putUInt32LE(byte[] b, int off, long val) {
+        b[off] = (byte) (val & 0xFFL);
+        b[off + 1] = (byte) ((val >>> 8) & 0xFFL);
+        b[off + 2] = (byte) ((val >>> 16) & 0xFFL);
+        b[off + 3] = (byte) ((val >>> 24) & 0xFFL);
+    }
+
+    /**
+     * Decodes the 28-byte XOSS CHAR_FEATURES (6e400005) hardware capability bitmask.
+     * Layout verified against co.imxingzhe.xlink.core.model.data.XossFeatures.
+     */
+    public static final class XossFeaturesInfo {
+        public final long basicRaw;
+        public final int screenRaw;
+        public final int navRaw;
+        public final int mapRaw;
+        public final long sensorRaw;
+
+        public final boolean gnss;
+        public final boolean offlineEphemeris;
+        public final boolean bleOta;
+        public final boolean autoSync;
+        public final boolean teamMode;
+        public final boolean airTag;
+        public final boolean customKey;
+        public final boolean customSportScreen;
+        public final boolean antSensor;
+        public final boolean bleSensor;
+        public final boolean hrSensor;
+        public final boolean cadenceSpeedSensor;
+        public final boolean powerSensor;
+
+        public XossFeaturesInfo(long basicRaw, int screenRaw, int navRaw, int mapRaw, long sensorRaw) {
+            this.basicRaw = basicRaw;
+            this.screenRaw = screenRaw;
+            this.navRaw = navRaw;
+            this.mapRaw = mapRaw;
+            this.sensorRaw = sensorRaw;
+
+            this.gnss = (basicRaw & (1L << 0)) != 0;
+            this.offlineEphemeris = (basicRaw & (1L << 1)) != 0;
+            this.bleOta = (basicRaw & (1L << 2)) != 0;
+            this.autoSync = (basicRaw & (1L << 4)) != 0;
+            this.teamMode = (basicRaw & (1L << 7)) != 0;
+            this.airTag = (basicRaw & (1L << 8)) != 0;
+            this.customKey = (basicRaw & (1L << 10)) != 0;
+            this.customSportScreen = (screenRaw & (1 << 2)) != 0;
+            this.antSensor = (sensorRaw & (1L << 0)) != 0;
+            this.bleSensor = (sensorRaw & (1L << 1)) != 0;
+            this.hrSensor = (sensorRaw & (1L << 2)) != 0;
+            this.cadenceSpeedSensor = (sensorRaw & (1L << 3)) != 0;
+            this.powerSensor = (sensorRaw & (1L << 4)) != 0;
+        }
+
+        public List<String> summaryTags() {
+            List<String> tags = new ArrayList<>();
+            if (gnss) tags.add("GNSS");
+            if (offlineEphemeris) tags.add("AGPS");
+            if (bleOta) tags.add("BLE OTA");
+            if (customSportScreen) tags.add("Custom Screens");
+            if (antSensor) tags.add("ANT+");
+            if (bleSensor) tags.add("BLE Sensors");
+            if (hrSensor) tags.add("HR");
+            if (cadenceSpeedSensor) tags.add("Speed/Cadence");
+            if (powerSensor) tags.add("Power");
+            if (airTag) tags.add("FindMy");
+            if (customKey) tags.add("Custom Keys");
+            return tags;
+        }
+    }
+
+    public static XossFeaturesInfo parseFeatures(byte[] raw) {
+        if (raw == null || raw.length < 28) return null;
+        long basic = readUInt64LE(raw, 0);
+        int screen = (int) readUInt32LE(raw, 8);
+        int nav = (int) readUInt32LE(raw, 12);
+        int map = (int) readUInt32LE(raw, 16);
+        long sensor = readUInt64LE(raw, 20);
+        return new XossFeaturesInfo(basic, screen, nav, map, sensor);
+    }
+
+    /**
+     * Pure-Java representation and safe in-place JSON patcher for XOSS head-unit settings
+     * (settings.json on newer firmware and Setting.json on legacy G+ Gen2 firmware).
+     */
+    public static final class DeviceSettings {
+        public final String sourceFileName; // "settings.json" or "Setting.json"
+        public final String rawJson;
+        public int autoPause;      // 0 = Off, 1 = On (or threshold cm/s)
+        public int backlight;      // 0 = Auto, 1 = On, 2 = Off (or seconds)
+        public boolean keytone;    // true = On, false = Off
+        public int unit;           // 0 = Metric (km/h), 1 = Imperial (mph)
+        public int gpsModel;       // 0 = GPS, 1 = GPS+GLONASS/BDS, etc.
+        public int wheelSizeMm;    // e.g. 2096 mm (700x23c) or 2136 mm (700x28c), 0 if absent
+
+        public DeviceSettings(String sourceFileName, String rawJson, int autoPause, int backlight,
+                              boolean keytone, int unit, int gpsModel, int wheelSizeMm) {
+            this.sourceFileName = sourceFileName;
+            this.rawJson = rawJson;
+            this.autoPause = autoPause;
+            this.backlight = backlight;
+            this.keytone = keytone;
+            this.unit = unit;
+            this.gpsModel = gpsModel;
+            this.wheelSizeMm = wheelSizeMm;
+        }
+    }
+
+    public static DeviceSettings parseDeviceSettings(String fileName, String json) {
+        if (json == null || json.trim().isEmpty()) return null;
+        int ap = extractJsonInt(json, "auto_pause", 1);
+        int bl = extractJsonInt(json, "backlight", 0);
+        boolean kt = extractJsonBool(json, "keytone", true);
+        int un = extractJsonInt(json, "unit", 0);
+        int gps = extractJsonInt(json, "gps_model", 1);
+        int wheel = extractJsonInt(json, "wheel_size", 0);
+        return new DeviceSettings(fileName, json, ap, bl, kt, un, gps, wheel);
+    }
+
+    /**
+     * Safely updates edited keys inside the original settings JSON while preserving all
+     * unknown firmware metadata (sn, device_model, version, display_profiles, lap, etc.).
+     */
+    public static String patchDeviceSettingsJson(DeviceSettings s) {
+        if (s == null) return "{}";
+        String out = (s.rawJson == null || s.rawJson.trim().isEmpty())
+                ? "{\"settings\":{\"auto_pause\":1,\"backlight\":0,\"keytone\":true,\"unit\":0,\"gps_model\":1}}"
+                : s.rawJson;
+        out = replaceJsonNumber(out, "auto_pause", s.autoPause);
+        out = replaceJsonNumber(out, "backlight", s.backlight);
+        out = replaceJsonBool(out, "keytone", s.keytone);
+        out = replaceJsonNumber(out, "unit", s.unit);
+        out = replaceJsonNumber(out, "gps_model", s.gpsModel);
+        if (s.wheelSizeMm > 0) {
+            out = replaceJsonNumber(out, "wheel_size", s.wheelSizeMm);
+        }
+        return out;
+    }
+
+    private static int extractJsonInt(String json, String key, int defVal) {
+        String pat = "\"" + key + "\"";
+        int idx = json.indexOf(pat);
+        if (idx < 0) return defVal;
+        int colon = json.indexOf(':', idx + pat.length());
+        if (colon < 0) return defVal;
+        int p = colon + 1;
+        while (p < json.length() && Character.isWhitespace(json.charAt(p))) p++;
+        if (p < json.length() && json.startsWith("true", p)) return 1;
+        if (p < json.length() && json.startsWith("false", p)) return 0;
+        int start = p;
+        if (p < json.length() && json.charAt(p) == '-') p++;
+        while (p < json.length() && json.charAt(p) >= '0' && json.charAt(p) <= '9') p++;
+        if (p == start || (p == start + 1 && json.charAt(start) == '-')) return defVal;
+        try {
+            return Integer.parseInt(json.substring(start, p));
+        } catch (NumberFormatException e) {
+            return defVal;
+        }
+    }
+
+    private static boolean extractJsonBool(String json, String key, boolean defVal) {
+        String pat = "\"" + key + "\"";
+        int idx = json.indexOf(pat);
+        if (idx < 0) return defVal;
+        int colon = json.indexOf(':', idx + pat.length());
+        if (colon < 0) return defVal;
+        int p = colon + 1;
+        while (p < json.length() && Character.isWhitespace(json.charAt(p))) p++;
+        if (json.startsWith("true", p)) return true;
+        if (json.startsWith("false", p)) return false;
+        if (p < json.length() && json.charAt(p) == '1') return true;
+        if (p < json.length() && json.charAt(p) == '0') return false;
+        return defVal;
+    }
+
+    private static String replaceJsonNumber(String json, String key, int newVal) {
+        String pat = "\"" + key + "\"";
+        int idx = json.indexOf(pat);
+        if (idx < 0) return json;
+        int colon = json.indexOf(':', idx + pat.length());
+        if (colon < 0) return json;
+        int p = colon + 1;
+        while (p < json.length() && Character.isWhitespace(json.charAt(p))) p++;
+        int start = p;
+        if (json.startsWith("true", p)) {
+            return json.substring(0, start) + (newVal != 0 ? "true" : "false") + json.substring(start + 4);
+        }
+        if (json.startsWith("false", p)) {
+            return json.substring(0, start) + (newVal != 0 ? "true" : "false") + json.substring(start + 5);
+        }
+        if (p < json.length() && json.charAt(p) == '-') p++;
+        while (p < json.length() && json.charAt(p) >= '0' && json.charAt(p) <= '9') p++;
+        if (p == start) return json;
+        return json.substring(0, start) + newVal + json.substring(p);
+    }
+
+    private static String replaceJsonBool(String json, String key, boolean newVal) {
+        String pat = "\"" + key + "\"";
+        int idx = json.indexOf(pat);
+        if (idx < 0) return json;
+        int colon = json.indexOf(':', idx + pat.length());
+        if (colon < 0) return json;
+        int p = colon + 1;
+        while (p < json.length() && Character.isWhitespace(json.charAt(p))) p++;
+        if (json.startsWith("true", p)) {
+            return json.substring(0, p) + (newVal ? "true" : "false") + json.substring(p + 4);
+        }
+        if (json.startsWith("false", p)) {
+            return json.substring(0, p) + (newVal ? "true" : "false") + json.substring(p + 5);
+        }
+        // Some older firmwares encode keytone as 0/1 integer
+        if (p < json.length() && (json.charAt(p) == '0' || json.charAt(p) == '1')) {
+            return json.substring(0, p) + (newVal ? "1" : "0") + json.substring(p + 1);
+        }
+        return json;
     }
 
     public static final class CommandFrame {

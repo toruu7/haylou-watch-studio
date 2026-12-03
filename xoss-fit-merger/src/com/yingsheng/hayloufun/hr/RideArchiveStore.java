@@ -36,10 +36,29 @@ public final class RideArchiveStore {
         public final double trimp;
         public boolean stravaUploaded;
         public boolean intervalsUploaded;
+        public final double avgSpeedKmh;
+        public final double startLat;
+        public final double startLon;
+        public final double midLat;
+        public final double midLon;
+        public final double endLat;
+        public final double endLon;
 
         public RideRecord(String fileName, String title, long rideStartMs, double distanceKm,
                           double movingSec, int ascentM, int avgBpm, double trimp,
                           boolean stravaUploaded, boolean intervalsUploaded) {
+            this(fileName, title, rideStartMs, distanceKm, movingSec, ascentM, avgBpm, trimp,
+                    stravaUploaded, intervalsUploaded,
+                    movingSec > 10.0 ? (distanceKm / (movingSec / 3600.0)) : 0.0,
+                    Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN);
+        }
+
+        public RideRecord(String fileName, String title, long rideStartMs, double distanceKm,
+                          double movingSec, int ascentM, int avgBpm, double trimp,
+                          boolean stravaUploaded, boolean intervalsUploaded,
+                          double avgSpeedKmh,
+                          double startLat, double startLon, double midLat, double midLon,
+                          double endLat, double endLon) {
             this.fileName = fileName;
             this.title = title == null ? "" : title;
             this.rideStartMs = rideStartMs;
@@ -50,6 +69,19 @@ public final class RideArchiveStore {
             this.trimp = trimp;
             this.stravaUploaded = stravaUploaded;
             this.intervalsUploaded = intervalsUploaded;
+            this.avgSpeedKmh = avgSpeedKmh;
+            this.startLat = startLat;
+            this.startLon = startLon;
+            this.midLat = midLat;
+            this.midLon = midLon;
+            this.endLat = endLat;
+            this.endLon = endLon;
+        }
+
+        public RideInsights.RouteFingerprint toFingerprint() {
+            return new RideInsights.RouteFingerprint(
+                    fileName, rideStartMs, distanceKm, movingSec, avgSpeedKmh, avgBpm,
+                    startLat, startLon, midLat, midLon, endLat, endLon);
         }
     }
 
@@ -124,8 +156,16 @@ public final class RideArchiveStore {
                 list.remove(i);
             }
         }
+        double avgSpd = summary != null ? summary.avgSpeedKmh : (movSec > 10.0 ? distKm / (movSec / 3600.0) : 0.0);
+        double sLat = summary != null ? summary.startLatDeg : Double.NaN;
+        double sLon = summary != null ? summary.startLonDeg : Double.NaN;
+        double mLat = summary != null ? summary.midLatDeg : Double.NaN;
+        double mLon = summary != null ? summary.midLonDeg : Double.NaN;
+        double eLat = summary != null ? summary.endLatDeg : Double.NaN;
+        double eLon = summary != null ? summary.endLonDeg : Double.NaN;
+
         list.add(new RideRecord(safe, resolvedTitle, startMs, distKm, movSec, ascent, avgBpm, trimp,
-                existingStrava, existingIcu));
+                existingStrava, existingIcu, avgSpd, sLat, sLon, mLat, mLon, eLat, eLon));
         Collections.sort(list, (a, b) -> Long.compare(b.rideStartMs, a.rideStartMs));
         while (list.size() > MAX_ENTRIES) {
             RideRecord dropped = list.remove(list.size() - 1);
@@ -133,6 +173,9 @@ public final class RideArchiveStore {
             if (old.isFile()) old.delete();
         }
         saveAll(ctx, list);
+        // Accumulate unique ride distance onto Bike Maintenance tracker & refresh home widget
+        MaintenanceStore.recordRideKmOnce(ctx, safe, distKm);
+        XossHomeWidgetProvider.requestRefreshAll(ctx);
     }
 
     public static synchronized void markUploaded(Context ctx, String fileName, boolean strava, boolean intervals) {
@@ -161,19 +204,38 @@ public final class RideArchiveStore {
                 if (o == null) continue;
                 String fn = o.optString("fn", "");
                 if (fn.isEmpty()) continue;
+                double mov = o.optDouble("mov", 0.0);
+                double km = o.optDouble("km", 0.0);
+                double spd = o.has("spd") ? o.optDouble("spd", 0.0) : (mov > 10.0 ? km / (mov / 3600.0) : 0.0);
                 out.add(new RideRecord(
                         fn,
                         o.optString("t", ""),
                         o.optLong("ts", 0L),
-                        o.optDouble("km", 0.0),
-                        o.optDouble("mov", 0.0),
+                        km,
+                        mov,
                         o.optInt("asc", 0),
                         o.optInt("hr", 0),
                         o.optDouble("trimp", 0.0),
                         o.optBoolean("str", false),
-                        o.optBoolean("icu", false)));
+                        o.optBoolean("icu", false),
+                        spd,
+                        o.has("slat") ? o.optDouble("slat", Double.NaN) : Double.NaN,
+                        o.has("slon") ? o.optDouble("slon", Double.NaN) : Double.NaN,
+                        o.has("mlat") ? o.optDouble("mlat", Double.NaN) : Double.NaN,
+                        o.has("mlon") ? o.optDouble("mlon", Double.NaN) : Double.NaN,
+                        o.has("elat") ? o.optDouble("elat", Double.NaN) : Double.NaN,
+                        o.has("elon") ? o.optDouble("elon", Double.NaN) : Double.NaN));
             }
         } catch (Throwable ignored) {}
+        return out;
+    }
+
+    public static List<RideInsights.RouteFingerprint> loadRouteFingerprints(Context ctx) {
+        List<RideRecord> all = loadAll(ctx);
+        List<RideInsights.RouteFingerprint> out = new ArrayList<>(all.size());
+        for (RideRecord r : all) {
+            out.add(r.toFingerprint());
+        }
         return out;
     }
 
@@ -233,6 +295,13 @@ public final class RideArchiveStore {
                 o.put("trimp", r.trimp);
                 o.put("str", r.stravaUploaded);
                 o.put("icu", r.intervalsUploaded);
+                o.put("spd", r.avgSpeedKmh);
+                if (!Double.isNaN(r.startLat)) o.put("slat", r.startLat);
+                if (!Double.isNaN(r.startLon)) o.put("slon", r.startLon);
+                if (!Double.isNaN(r.midLat)) o.put("mlat", r.midLat);
+                if (!Double.isNaN(r.midLon)) o.put("mlon", r.midLon);
+                if (!Double.isNaN(r.endLat)) o.put("elat", r.endLat);
+                if (!Double.isNaN(r.endLon)) o.put("elon", r.endLon);
                 arr.put(o);
             }
             ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)

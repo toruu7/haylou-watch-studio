@@ -38,6 +38,21 @@ public final class MergedFitProvider extends ContentProvider {
                 .build();
     }
 
+    public static Uri uriForGpxExport(String gpxFileName) {
+        return new Uri.Builder()
+                .scheme("content")
+                .authority(AUTHORITY)
+                .appendPath("gpx")
+                .appendPath(XossSyncStore.sanitizeFileName(gpxFileName))
+                .build();
+    }
+
+    public static File getGpxExportDir(android.content.Context ctx) {
+        File dir = new File(ctx.getApplicationContext().getFilesDir(), "gpx_exports");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
     @Override
     public boolean onCreate() {
         return true;
@@ -55,6 +70,9 @@ public final class MergedFitProvider extends ContentProvider {
         String name;
         if (segs.size() == 2 && "card".equals(segs.get(0))) {
             dir = RideCardExporter.getShareCardsDir(getContext());
+            name = segs.get(1);
+        } else if (segs.size() == 2 && "gpx".equals(segs.get(0))) {
+            dir = getGpxExportDir(getContext());
             name = segs.get(1);
         } else if (segs.size() == 1) {
             dir = XossSyncStore.getReadyDir(getContext());
@@ -99,9 +117,10 @@ public final class MergedFitProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        if (uri != null && uri.getLastPathSegment() != null
-                && uri.getLastPathSegment().toLowerCase(java.util.Locale.US).endsWith(".png")) {
-            return "image/png";
+        if (uri != null && uri.getLastPathSegment() != null) {
+            String low = uri.getLastPathSegment().toLowerCase(java.util.Locale.US);
+            if (low.endsWith(".png")) return "image/png";
+            if (low.endsWith(".gpx")) return "application/gpx+xml";
         }
         return "application/octet-stream";
     }

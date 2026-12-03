@@ -1,7 +1,10 @@
+import com.yingsheng.hayloufun.hr.FitGpxExporter;
 import com.yingsheng.hayloufun.hr.FitHrInjector;
 import com.yingsheng.hayloufun.hr.FluidPhysics;
 import com.yingsheng.hayloufun.hr.HrAligner;
 import com.yingsheng.hayloufun.hr.IntervalsProtocol;
+import com.yingsheng.hayloufun.hr.RideInsights;
+import com.yingsheng.hayloufun.hr.WeatherProtocol;
 import com.yingsheng.hayloufun.hr.XossProtocol;
 
 import java.io.ByteArrayOutputStream;
@@ -463,7 +466,184 @@ public final class FitHrInjectorTest {
                         && Math.abs(wm.tsb - (-5.7)) < 0.05,
                 "Intervals.icu wellness CTL/ATL/TSB Form math");
 
-        System.out.println("ALL " + passed + " FIT + HR ALIGNER + INTERVALS.ICU + XOSS + FLUID PHYSICS TESTS PASSED!");
+        // Test 14: Direct XOSS Head-Unit BLE Protocol (Clock Sync, AGPS Upload YMODEM, Features, Settings)
+        byte[] sendFileCmd = XossProtocol.buildSendFileCommand(XossProtocol.FILE_OFFLINE_GNSS);
+        XossProtocol.CommandFrame sfParsed = XossProtocol.parseCommand(sendFileCmd);
+        check(sfParsed != null && sfParsed.checksumValid && sfParsed.opcode == XossProtocol.CMD_SEND_FILE
+                        && XossProtocol.FILE_OFFLINE_GNSS.equals(new String(sfParsed.payload, StandardCharsets.UTF_8)),
+                "CMD_SEND_FILE (0x07) frame & XOR checksum");
+
+        long testUtc = 1_765_000_000L;
+        long testLocal = testUtc + 6 * 3600L;
+        byte[] timeCmd = XossProtocol.buildSendTimeCommand(testUtc, testLocal);
+        XossProtocol.CommandFrame tfParsed = XossProtocol.parseCommand(timeCmd);
+        check(tfParsed != null && tfParsed.checksumValid && tfParsed.opcode == XossProtocol.CMD_SEND_TIME
+                        && tfParsed.payload.length == 8
+                        && XossProtocol.readUInt32LE(tfParsed.payload, 0) == testUtc
+                        && XossProtocol.readUInt32LE(tfParsed.payload, 4) == testLocal,
+                "CMD_SEND_TIME (0x56) dual UTC+Local LE encoding");
+
+        XossProtocol.CommandFrame ephCmd = XossProtocol.parseCommand(XossProtocol.buildRequestEphemerisExpiredCommand());
+        check(ephCmd != null && ephCmd.checksumValid && ephCmd.opcode == XossProtocol.CMD_REQUEST_EPHEMERIS_EXPIRED_TIME,
+                "CMD_REQUEST_EPHEMERIS_EXPIRED_TIME (0x77) frame");
+
+        byte[] blk0 = XossProtocol.buildYmodemHeaderBlock0("offline.gnss", 24576L);
+        check(blk0.length == 133 && blk0[0] == XossProtocol.YM_SOH, "YMODEM upload Block 0 is 133B SOH");
+        XossProtocol.YmodemPacketAssembler upAsm = new XossProtocol.YmodemPacketAssembler();
+        java.util.List<XossProtocol.YmodemPacket> upPkts = upAsm.feed(blk0);
+        check(upPkts.size() == 1 && upPkts.get(0).crcValid, "YMODEM Block 0 round-trips with valid big-endian CRC-16");
+        XossProtocol.HeaderInfo upHdr = XossProtocol.parseHeaderBlock0(upPkts.get(0).data);
+        check(upHdr != null && "offline.gnss".equals(upHdr.fileName) && upHdr.fileSize == 24576L,
+                "YMODEM Block 0 space-separated filename + size verified");
+
+        byte[] sampleBin = new byte[1024];
+        for (int i = 0; i < sampleBin.length; i++) sampleBin[i] = (byte) ((i * 37) & 0xFF);
+        byte[] upStxPkt = XossProtocol.buildYmodemDataPacket(1, sampleBin, 0, sampleBin.length, true);
+        check(upStxPkt.length == 1029 && upStxPkt[0] == XossProtocol.YM_STX, "YMODEM STX upload packet is 1029B");
+        upAsm.reset();
+        java.util.List<XossProtocol.YmodemPacket> stxOut = upAsm.feed(upStxPkt);
+        check(stxOut.size() == 1 && stxOut.get(0).crcValid && stxOut.get(0).seq == 1
+                        && java.util.Arrays.equals(sampleBin, stxOut.get(0).data),
+                "YMODEM STX 1024B packet round-trips intact");
+
+        byte[] rawFeat = new byte[28];
+        rawFeat[0] = (byte) ((1 << 0) | (1 << 1) | (1 << 2)); // gnss + agps + bleOta
+        rawFeat[1] = (byte) ((1 << 0) | (1 << 2)); // bit 8 airTag + bit 10 customKey
+        rawFeat[8] = (byte) (1 << 2); // customSportScreen
+        rawFeat[20] = (byte) ((1 << 0) | (1 << 2) | (1 << 4)); // ant + hr + power
+        XossProtocol.XossFeaturesInfo feats = XossProtocol.parseFeatures(rawFeat);
+        check(feats != null && feats.gnss && feats.offlineEphemeris && feats.bleOta
+                        && feats.airTag && feats.customKey && feats.customSportScreen
+                        && feats.antSensor && feats.hrSensor && feats.powerSensor && !feats.bleSensor,
+                "28-byte XossFeatures (6e400005) bitmask decoding");
+
+        String origCfg = "{\"sn\":\"XN8999\",\"settings\":{\"auto_pause\":1,\"backlight\":0,\"keytone\":true,\"unit\":0,\"gps_model\":1,\"wheel_size\":2096,\"custom_flag\":42}}";
+        XossProtocol.DeviceSettings ds = XossProtocol.parseDeviceSettings(XossProtocol.FILE_SETTINGS_JSON, origCfg);
+        check(ds != null && ds.autoPause == 1 && ds.backlight == 0 && ds.keytone && ds.unit == 0 && ds.wheelSizeMm == 2096,
+                "DeviceSettings JSON parser");
+        ds.autoPause = 0;
+        ds.backlight = 2;
+        ds.keytone = false;
+        ds.unit = 1;
+        ds.wheelSizeMm = 2136;
+        String patchedCfg = XossProtocol.patchDeviceSettingsJson(ds);
+        XossProtocol.DeviceSettings ds2 = XossProtocol.parseDeviceSettings(XossProtocol.FILE_SETTINGS_JSON, patchedCfg);
+        check(ds2 != null && ds2.autoPause == 0 && ds2.backlight == 2 && !ds2.keytone && ds2.unit == 1
+                        && ds2.wheelSizeMm == 2136 && patchedCfg.contains("\"sn\":\"XN8999\"")
+                        && patchedCfg.contains("\"custom_flag\":42"),
+                "DeviceSettings in-place JSON patcher preserves unknown firmware fields");
+
+        // Test 15: RideInsights (Best Splits, Peak HR, Auto-Detected Climbs, Aerobic Decoupling, Repeat-Route PR)
+        int insN = 1200; // 20 minutes @ 1Hz, 8 m/s (~28.8 km/h) -> 9.6 km
+        long[] insT = new long[insN];
+        double[] insD = new double[insN];
+        float[] insE = new float[insN];
+        float[] insS = new float[insN];
+        int[] insHr = new int[insN];
+        int[] insSteadyHr = new int[insN];
+        for (int i = 0; i < insN; i++) {
+            insT[i] = 1_765_000_000L + i;
+            insD[i] = i * 8.0;
+            insS[i] = 8.0f;
+            // Sustained 600m climb from idx 200..275 (+30m -> 5.0% grade)
+            if (i < 200) insE[i] = 20.0f;
+            else if (i <= 275) insE[i] = 20.0f + ((i - 200) * (30.0f / 75.0f));
+            else insE[i] = 50.0f;
+            insHr[i] = (i < 600) ? 140 : 158; // noticeable 2nd-half cardiac drift
+            insSteadyHr[i] = 145;
+        }
+        RideInsights.InsightsReport rep = RideInsights.analyze(insT, insD, insE, insS, insHr);
+        check(rep.bestSplits.size() >= 2 && "1 km".equals(rep.bestSplits.get(0).label)
+                        && Math.abs(rep.bestSplits.get(0).speedKmh - 28.8) < 0.5,
+                "RideInsights best 1km & 5km splits (" + rep.bestSplits.size() + " splits)");
+        check(rep.peakHrs.size() >= 2 && rep.peakHrs.get(0).avgBpm == 158,
+                "RideInsights peak 1m & 5m HR (" + rep.peakHrs.get(0).avgBpm + " bpm)");
+        check(!rep.climbs.isEmpty(), "RideInsights auto-detected sustained climb (count=" + rep.climbs.size() + ")");
+        check(rep.climbs.get(0).gainM >= 22.0 && rep.climbs.get(0).avgGradePct >= 3.5
+                        && rep.climbs.get(0).vamMPerHr > 500,
+                "RideInsights climb metrics valid (gain=" + Math.round(rep.climbs.get(0).gainM) + "m, VAM=" + rep.climbs.get(0).vamMPerHr + ")");
+        check(rep.decoupling.valid && rep.decoupling.driftPct > 8.0 && "High Drift".equals(rep.decoupling.ratingLabel()),
+                "RideInsights aerobic decoupling flags high drift (" + String.format(java.util.Locale.US, "%.1f%%", rep.decoupling.driftPct) + ")");
+        RideInsights.DecouplingStats steadyDec = RideInsights.computeDecoupling(insT, insS, insSteadyHr);
+        check(steadyDec.valid && Math.abs(steadyDec.driftPct) < 1.0 && "Solid Base".equals(steadyDec.ratingLabel()),
+                "RideInsights aerobic decoupling confirms Solid Base when steady");
+
+        RideInsights.RouteFingerprint fpNow = new RideInsights.RouteFingerprint(
+                "today.fit", 1_765_500_000_000L, 25.0, 3000.0, 30.0, 148,
+                23.800, 90.400, 23.850, 90.420, 23.801, 90.401);
+        RideInsights.RouteFingerprint fpOld = new RideInsights.RouteFingerprint(
+                "last_week.fit", 1_765_000_000_000L, 24.5, 3150.0, 28.0, 152,
+                23.801, 90.400, 23.851, 90.421, 23.800, 90.402);
+        RideInsights.RouteFingerprint fpFar = new RideInsights.RouteFingerprint(
+                "other_city.fit", 1_764_000_000_000L, 25.0, 3000.0, 32.0, 150,
+                24.500, 91.200, 24.550, 91.250, 24.500, 91.200);
+        RideInsights.RouteMatchResult prMatch = RideInsights.matchRepeatRoute(
+                fpNow, java.util.Arrays.asList(fpOld, fpFar));
+        check(prMatch != null && prMatch.priorCount == 1 && prMatch.isPr
+                        && Math.abs(prMatch.speedDeltaVsBestKmh - 2.0) < 0.05 && prMatch.hrDeltaVsBestBpm == -4,
+                "RideInsights repeat-route PR matching ignores distant routes & computes speed/HR delta");
+
+        // Test 16: WeatherProtocol (Open-Meteo Archive vs Forecast URLs, JSON parsing & Wind Vector Math)
+        String archUrl = WeatherProtocol.buildOpenMeteoUrl(23.81, 90.41, 1_760_000_000L, 1_765_000_000L);
+        String foreUrl = WeatherProtocol.buildOpenMeteoUrl(23.81, 90.41, 1_764_995_000L, 1_765_000_000L);
+        check(archUrl.startsWith("https://archive-api.open-meteo.com/v1/archive?"),
+                "WeatherProtocol selects Open-Meteo Archive for >48h old rides");
+        check(foreUrl.startsWith("https://api.open-meteo.com/v1/forecast?") && foreUrl.contains("past_days=3"),
+                "WeatherProtocol selects Open-Meteo Forecast for recent rides");
+        double bearNorth = WeatherProtocol.computeBearingDeg(23.80, 90.40, 23.90, 90.40);
+        double bearEast = WeatherProtocol.computeBearingDeg(23.80, 90.40, 23.80, 90.50);
+        check((bearNorth < 2.0 || bearNorth > 358.0) && Math.abs(bearEast - 90.0) < 2.0,
+                "WeatherProtocol compass bearing math (N/E)");
+
+        String omJson = "{\"hourly\":{\"time\":[\"2026-12-03T06:00\",\"2026-12-03T07:00\"],"
+                + "\"temperature_2m\":[21.5,24.0],\"relative_humidity_2m\":[68,62],"
+                + "\"wind_speed_10m\":[14.0,18.0],\"wind_direction_10m\":[5.0,10.0],\"weather_code\":[0,61]}}";
+        long dec3_07utc = 1_796_281_200L; // 2026-12-03T07:00:00Z
+        WeatherProtocol.RideWeather wHead = WeatherProtocol.parseOpenMeteoResponse(omJson, dec3_07utc, 0.0);
+        WeatherProtocol.RideWeather wTail = WeatherProtocol.parseOpenMeteoResponse(omJson, dec3_07utc, 180.0);
+        WeatherProtocol.RideWeather wCross = WeatherProtocol.parseOpenMeteoResponse(omJson, dec3_07utc, 90.0);
+        check(wHead != null && Math.abs(wHead.tempC - 24.0) < 0.01 && "Rain".equals(wHead.conditionLabel)
+                        && wHead.windRelationLabel.contains("Headwind"),
+                "WeatherProtocol Headwind & WMO Rain parsing (" + (wHead != null ? wHead.compactBadge() : "null") + ")");
+        check(wTail != null && wTail.windRelationLabel.contains("Tailwind") && wTail.headwindComponentKmh < -10.0,
+                "WeatherProtocol Tailwind vector math");
+        check(wCross != null && wCross.windRelationLabel.contains("Crosswind"),
+                "WeatherProtocol Crosswind vector math");
+
+        // Test 17: .fit Power Tools (Visual Trim, Car-Tail Auto-Detect, Chronological Stitch, GPX 1.1 Export)
+        float[] carSpds = new float[100];
+        for (int i = 0; i < 100; i++) carSpds[i] = i < 75 ? 7.5f : 18.0f; // 64.8 km/h car tail at idx 75
+        int carIdx = FitHrInjector.suggestCarTrimEndIndex(carSpds);
+        check(carIdx >= 70 && carIdx <= 76, "Car-drive tail auto-detector (>55 km/h) snapped at idx " + carIdx);
+        float[] normalSpds = new float[100];
+        java.util.Arrays.fill(normalSpds, 8.0f);
+        check(FitHrInjector.suggestCarTrimEndIndex(normalSpds) < 0,
+                "Car-drive tail detector ignores normal cycling speeds");
+
+        FitHrInjector.PrivacyCropResult manTrim = FitHrInjector.trimByIndexRange(richMerge.mergedFit, 20, 140);
+        FitHrInjector.FitSummary manTrimSum = FitHrInjector.inspect(manTrim.croppedFit, 190, 60);
+        check(manTrim.wasModified() && manTrimSum.headerCrcValid && manTrimSum.fileCrcValid
+                        && manTrimSum.recordCount == 121 && manTrimSum.sessionDistanceM < richSum.sessionDistanceM,
+                "Visual index-range FIT trim rebases distance & updates session totals with valid CRCs");
+
+        byte[] fitPart2 = buildSyntheticXossFit(rideStart + 3600L, false, true, true, false);
+        byte[] stitched = FitHrInjector.stitchFits(fitPart2, richMerge.mergedFit); // deliberately reversed order!
+        FitHrInjector.FitSummary stitchSum = FitHrInjector.inspect(stitched, 190, 60);
+        FitHrInjector.FitSummary part2Sum = FitHrInjector.inspect(fitPart2, 190, 60);
+        check(stitchSum.headerCrcValid && stitchSum.fileCrcValid
+                        && stitchSum.recordCount == richSum.recordCount + part2Sum.recordCount
+                        && stitchSum.firstTimestampUnixSec == richSum.firstTimestampUnixSec
+                        && stitchSum.sessionDistanceM > richSum.sessionDistanceM + part2Sum.sessionDistanceM * 0.9,
+                "Chronological FIT stitcher orders rides, shifts Part 2 distance & merges session totals");
+
+        String gpxXml = FitGpxExporter.toGpxXml(richMerge.mergedFit, "Morning & Hill Loop");
+        check(gpxXml.startsWith("<?xml") && gpxXml.contains("<gpx version=\"1.1\"")
+                        && gpxXml.contains("<name>Morning &amp; Hill Loop</name>")
+                        && gpxXml.contains("<trkpt lat=") && gpxXml.contains("<ele>")
+                        && gpxXml.contains("<time>") && gpxXml.contains("<gpxtpx:hr>"),
+                "GPX 1.1 XML exporter emits escaped title, coordinates, elevation, timestamps & HR");
+
+        System.out.println("ALL " + passed + " FIT + INSIGHTS + WEATHER + GPX + XOSS BLE + INTERVALS + PHYSICS TESTS PASSED!");
     }
 
     private static byte[] buildYmodemPacket(byte header, int seq, byte[] payload) {

@@ -44,6 +44,21 @@ public final class RideCardExporter {
             int[] routeHr,
             FitHrInjector.RideAnalytics analytics,
             boolean transparentSticker) throws Exception {
+        return exportRideCard(ctx, rideTitle, summary, avgBpm, maxBpm, hrSparkline, routeHr,
+                analytics, null, transparentSticker);
+    }
+
+    public static Uri exportRideCard(
+            Context ctx,
+            String rideTitle,
+            FitHrInjector.FitSummary summary,
+            int avgBpm,
+            int maxBpm,
+            int[] hrSparkline,
+            int[] routeHr,
+            FitHrInjector.RideAnalytics analytics,
+            WeatherProtocol.RideWeather weather,
+            boolean transparentSticker) throws Exception {
         final int W = 1080;
         final int H = 1350;
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
@@ -90,6 +105,9 @@ public final class RideCardExporter {
         long tsMs = (summary != null && summary.firstTimestampUnixSec > 0L)
                 ? summary.firstTimestampUnixSec * 1000L : System.currentTimeMillis();
         String dateStr = new SimpleDateFormat("EEEE, MMM d · HH:mm", Locale.getDefault()).format(new Date(tsMs));
+        if (weather != null) {
+            dateStr = dateStr + "  ·  " + weather.compactBadge();
+        }
         c.drawText(dateStr, 110f, 214f, pSub);
 
         // Hero Visual Region: GPS Route Map (if available) or Dual HR + Elevation Ribbon

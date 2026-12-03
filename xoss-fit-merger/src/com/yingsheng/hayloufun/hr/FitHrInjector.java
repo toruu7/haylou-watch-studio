@@ -138,6 +138,19 @@ public final class FitHrInjector {
         public int[] routeNativeHr = new int[0];
         public double startLatDeg = Double.NaN;
         public double startLonDeg = Double.NaN;
+        public double midLatDeg = Double.NaN;
+        public double midLonDeg = Double.NaN;
+        public double endLatDeg = Double.NaN;
+        public double endLonDeg = Double.NaN;
+        public double rideBearingDeg = Double.NaN;
+
+        // Per-record telemetry series for Best Efforts, Auto Climbs, Decoupling & Visual Trim
+        public long[] seriesTimeSec = new long[0];
+        public double[] seriesDistM = new double[0];
+        public float[] seriesElevM = new float[0];
+        public float[] seriesSpeedMps = new float[0];
+        public int[] seriesNativeHr = new int[0];
+        public RideInsights.InsightsReport nativeInsights;
 
         public double effectiveElapsedSec() {
             if (sessionElapsedSec > 0.0) return sessionElapsedSec;
@@ -182,6 +195,7 @@ public final class FitHrInjector {
         public final int[] sparklineBpm;
         public final int[] routeMergedHr;
         public final RideAnalytics analytics;
+        public final RideInsights.InsightsReport insights;
 
         public MergeResult(
                 byte[] mergedFit,
@@ -195,7 +209,7 @@ public final class FitHrInjector {
                 int[] sparklineBpm,
                 RideAnalytics analytics) {
             this(mergedFit, originalSummary, alignment, totalRecords, matchedRecords,
-                    avgBpm, maxBpm, minBpm, sparklineBpm, new int[0], analytics);
+                    avgBpm, maxBpm, minBpm, sparklineBpm, new int[0], analytics, null);
         }
 
         public MergeResult(
@@ -209,7 +223,8 @@ public final class FitHrInjector {
                 int minBpm,
                 int[] sparklineBpm,
                 int[] routeMergedHr,
-                RideAnalytics analytics) {
+                RideAnalytics analytics,
+                RideInsights.InsightsReport insights) {
             this.mergedFit = mergedFit;
             this.originalSummary = originalSummary;
             this.alignment = alignment;
@@ -221,6 +236,7 @@ public final class FitHrInjector {
             this.sparklineBpm = sparklineBpm;
             this.routeMergedHr = routeMergedHr != null ? routeMergedHr : new int[0];
             this.analytics = analytics != null ? analytics : RideAnalytics.empty(DEFAULT_MAX_HR, DEFAULT_RESTING_HR);
+            this.insights = insights;
         }
 
         public double coveragePct() {
@@ -372,6 +388,9 @@ public final class FitHrInjector {
 
         long prevRecUnixSec = 0L;
         double prevDistM = -1.0;
+        double haversineAccumM = 0.0;
+        double prevGpsLat = Double.NaN;
+        double prevGpsLon = Double.NaN;
         double movingSec = 0.0;
         double maxSpeedMps = 0.0;
         long nativeHrSum = 0L;
@@ -549,6 +568,16 @@ public final class FitHrInjector {
                         long rawDist = readUInt32(fit, pos + fDist.offset, def.arch);
                         if (rawDist != 0xFFFFFFFFL) curDistM = rawDist / 100.0;
                     }
+                    if (!Float.isNaN(curLatDeg) && !Float.isNaN(curLonDeg)) {
+                        if (!Double.isNaN(prevGpsLat) && !Double.isNaN(prevGpsLon)) {
+                            double stepM = haversineMeters(prevGpsLat, prevGpsLon, curLatDeg, curLonDeg);
+                            if (stepM > 0.0 && stepM < 500.0) {
+                                haversineAccumM += stepM;
+                            }
+                        }
+                        prevGpsLat = curLatDeg;
+                        prevGpsLon = curLonDeg;
+                    }
 
                     if (unixSec > 0L && prevRecUnixSec > 0L) {
                         long dt = unixSec - prevRecUnixSec;
@@ -568,9 +597,10 @@ public final class FitHrInjector {
                     }
                     if (unixSec > 0L) prevRecUnixSec = unixSec;
                     if (curDistM >= 0.0) prevDistM = curDistM;
+                    double effectiveDistM = prevDistM >= 0.0 ? prevDistM : (haversineAccumM > 0.0 ? haversineAccumM : -1.0);
                     float spdKmhF = (speedMps >= 0.0 && speedMps < 45.0) ? (float) (speedMps * 3.6) : Float.NaN;
                     recSpeedKmh.add(spdKmhF);
-                    recDistKm.add(prevDistM >= 0.0 ? (float) (prevDistM / 1000.0) : Float.NaN);
+                    recDistKm.add(effectiveDistM >= 0.0 ? (float) (effectiveDistM / 1000.0) : Float.NaN);
                     if (!Float.isNaN(curLatDeg) && !Float.isNaN(curLonDeg)) {
                         gpsLatDeg.add(curLatDeg);
                         gpsLonDeg.add(curLonDeg);
@@ -617,7 +647,46 @@ public final class FitHrInjector {
         sum.elapsedSparklineSec = buildElapsedSparkline(recTs, sum.firstTimestampUnixSec, 120);
         if (gpsLatDeg.size() >= 2) {
             downsampleRoute(gpsLatDeg, gpsLonDeg, gpsSpeedKmh, gpsNativeHr, 240, sum);
+            int gn = gpsLatDeg.size();
+            sum.midLatDeg = gpsLatDeg.get(gn / 2);
+            sum.midLonDeg = gpsLonDeg.get(gn / 2);
+            sum.endLatDeg = gpsLatDeg.get(gn - 1);
+            sum.endLonDeg = gpsLonDeg.get(gn - 1);
+            // Outbound bearing from start -> midpoint (or start -> end if linear) for wind vector
+            double distMid = haversineMeters(sum.startLatDeg, sum.startLonDeg, sum.midLatDeg, sum.midLonDeg);
+            double distEnd = haversineMeters(sum.startLatDeg, sum.startLonDeg, sum.endLatDeg, sum.endLonDeg);
+            if (distEnd >= 300.0 && distEnd >= distMid * 0.8) {
+                sum.rideBearingDeg = WeatherProtocol.computeBearingDeg(
+                        sum.startLatDeg, sum.startLonDeg, sum.endLatDeg, sum.endLonDeg);
+            } else if (distMid >= 150.0) {
+                sum.rideBearingDeg = WeatherProtocol.computeBearingDeg(
+                        sum.startLatDeg, sum.startLonDeg, sum.midLatDeg, sum.midLonDeg);
+            }
         }
+
+        // Populate full-resolution telemetry series for RideInsights & Trim slider
+        int rn = recTs.size();
+        sum.seriesTimeSec = new long[rn];
+        sum.seriesDistM = new double[rn];
+        sum.seriesElevM = new float[rn];
+        sum.seriesSpeedMps = new float[rn];
+        sum.seriesNativeHr = new int[rn];
+        double runningDist = 0.0;
+        for (int i = 0; i < rn; i++) {
+            sum.seriesTimeSec[i] = recTs.get(i);
+            float dKm = recDistKm.get(i);
+            if (!Float.isNaN(dKm)) {
+                runningDist = dKm * 1000.0;
+            }
+            sum.seriesDistM[i] = runningDist;
+            sum.seriesElevM[i] = recElevM.get(i);
+            float sKmh = recSpeedKmh.get(i);
+            sum.seriesSpeedMps[i] = Float.isNaN(sKmh) ? Float.NaN : (sKmh / 3.6f);
+            sum.seriesNativeHr[i] = recNativeHr.get(i);
+        }
+        sum.nativeInsights = RideInsights.analyze(
+                sum.seriesTimeSec, sum.seriesDistM, sum.seriesElevM, sum.seriesSpeedMps, sum.seriesNativeHr);
+
         if (sum.existingHrCount > 0) {
             sum.nativeAvgBpm = (int) Math.round((double) nativeHrSum / sum.existingHrCount);
             sum.nativeMaxBpm = nativeHrMax;
@@ -889,9 +958,17 @@ public final class FitHrInjector {
 
         RideAnalytics analytics = computeRideAnalytics(recUnixSecList, recBpmList, maxHr, restingHr);
         int[] routeHrArr = downsampleIntList(gpsMergedHr, summary.routeLatDeg.length);
+        int[] mergedHrSeries = new int[recBpmList.size()];
+        for (int i = 0; i < recBpmList.size(); i++) {
+            mergedHrSeries[i] = recBpmList.get(i);
+        }
+        RideInsights.InsightsReport mergedInsights = RideInsights.analyze(
+                summary.seriesTimeSec, summary.seriesDistM, summary.seriesElevM,
+                summary.seriesSpeedMps, mergedHrSeries);
         return new MergeResult(
                 out, summary, alignment,
-                recBpmList.size(), matched, displayAvg, displayMax, displayMin, sparkline, routeHrArr, analytics);
+                recBpmList.size(), matched, displayAvg, displayMax, displayMin,
+                sparkline, routeHrArr, analytics, mergedInsights);
     }
 
     public static final double SEMICIRCLE_TO_DEG = 180.0 / 2147483648.0;
@@ -1243,6 +1320,425 @@ public final class FitHrInjector {
         writeUInt16LE(out, 14 + newBody.length, computeCrc16(out, 0, 14 + newBody.length));
 
         return new PrivacyCropResult(out, trimStartCnt, trimEndCnt, (keepEnd - keepStart + 1));
+    }
+
+    /**
+     * Detects a forgotten-to-stop car-drive tail (sustained speed > 55 km/h near the end of a ride)
+     * and returns the recommended last bike-ride record index, or -1 if no car tail is detected.
+     */
+    public static int suggestCarTrimEndIndex(float[] speedMps) {
+        if (speedMps == null || speedMps.length < 30) return -1;
+        int n = speedMps.length;
+        // Scan backwards in the final 35% of the ride for sustained >= 15.3 m/s (~55 km/h)
+        int minSearch = (int) (n * 0.65);
+        int run = 0;
+        int firstCarIdx = -1;
+        for (int i = n - 1; i >= minSearch; i--) {
+            float s = speedMps[i];
+            if (!Float.isNaN(s) && s >= 15.3f) {
+                run++;
+                if (run >= 8) {
+                    firstCarIdx = i;
+                }
+            } else if (firstCarIdx >= 0 && !Float.isNaN(s) && s < 2.0f) {
+                // Found the stop/load-into-car pause just before driving away
+                return Math.max(10, i);
+            } else if (firstCarIdx < 0) {
+                run = 0;
+            }
+        }
+        return firstCarIdx > 15 ? (firstCarIdx - 1) : -1;
+    }
+
+    /**
+     * Trims a binary FIT file to records [keepStartIdx .. keepEndIdx] inclusive, cleanly updates
+     * MSG_SESSION totals (start_time, timestamp, total_elapsed_time, total_timer_time,
+     * total_distance, total_ascent), and recalculates valid FIT header + file CRC-16.
+     */
+    public static PrivacyCropResult trimByIndexRange(byte[] fit, int keepStartIdx, int keepEndIdx) {
+        HeaderInfo hdr = parseHeader(fit);
+        LocalDef[] defs = new LocalDef[16];
+        int pos = hdr.headerSize;
+        int end = hdr.headerSize + hdr.dataSize;
+        long lastFitTs = 0L;
+
+        List<Long> recFitTs = new ArrayList<>();
+        List<Double> recDistM = new ArrayList<>();
+        List<Float> recAltM = new ArrayList<>();
+        List<Boolean> recCompressed = new ArrayList<>();
+        List<Integer> recHr = new ArrayList<>();
+
+        while (pos < end) {
+            int rh = fit[pos++] & 0xFF;
+            if ((rh & 0x80) == 0 && (rh & 0x40) != 0) {
+                LocalDef def = readDefinition(fit, pos, rh);
+                defs[def.localType] = def;
+                pos += defByteLength(def);
+            } else {
+                boolean comp = (rh & 0x80) != 0;
+                int localType = comp ? ((rh >>> 5) & 0x03) : (rh & 0x0F);
+                long compTs = -1L;
+                if (comp) {
+                    compTs = applyCompressedTs(lastFitTs, rh & 0x1F);
+                    lastFitTs = compTs;
+                }
+                LocalDef def = defs[localType];
+                FieldDef tsField = def.findField(253);
+                long msgFitTs = compTs;
+                if (tsField != null && tsField.size == 4) {
+                    long rawTs = readUInt32(fit, pos + tsField.offset, def.arch);
+                    if (rawTs != 0xFFFFFFFFL) {
+                        lastFitTs = rawTs;
+                        msgFitTs = rawTs;
+                    }
+                }
+                if (def.globalMsgNum == MSG_RECORD) {
+                    recFitTs.add(msgFitTs);
+                    recCompressed.add(comp);
+                    double dM = Double.NaN;
+                    FieldDef fDist = def.findField(5);
+                    if (fDist != null && fDist.size == 4) {
+                        long v = readUInt32(fit, pos + fDist.offset, def.arch);
+                        if (v != 0xFFFFFFFFL) dM = v / 100.0;
+                    }
+                    recDistM.add(dM);
+
+                    float alt = Float.NaN;
+                    FieldDef fEnhAlt = def.findField(78);
+                    if (fEnhAlt != null && fEnhAlt.size == 4) {
+                        long v = readUInt32(fit, pos + fEnhAlt.offset, def.arch);
+                        if (v != 0xFFFFFFFFL) alt = (v / 5.0f) - 500.0f;
+                    } else {
+                        FieldDef fAlt = def.findField(2);
+                        if (fAlt != null && fAlt.size == 2) {
+                            int v = readUInt16(fit, pos + fAlt.offset, def.arch);
+                            if (v != 0xFFFF) alt = (v / 5.0f) - 500.0f;
+                        }
+                    }
+                    recAltM.add(alt);
+
+                    int hr = HrAligner.HR_INVALID;
+                    FieldDef fHr = def.findField(3);
+                    if (fHr != null && fHr.size == 1) {
+                        int v = fit[pos + fHr.offset] & 0xFF;
+                        if (v != 0xFF && v > 0) hr = v;
+                    }
+                    recHr.add(hr);
+                }
+                pos += def.stdDataSize + def.devDataSize;
+            }
+        }
+
+        int total = recFitTs.size();
+        if (total < 10) return new PrivacyCropResult(fit, 0, 0, total);
+        int start = Math.max(0, Math.min(keepStartIdx, total - 5));
+        int stop = Math.max(start + 4, Math.min(keepEndIdx, total - 1));
+        while (start > 0 && recCompressed.get(start)) start--;
+        if (start == 0 && stop == total - 1) {
+            return new PrivacyCropResult(fit, 0, 0, total);
+        }
+
+        // Compute new session metrics for the kept slice
+        long newStartFitTs = recFitTs.get(start);
+        long newEndFitTs = recFitTs.get(stop);
+        long newElapsedMs = (newStartFitTs > 0 && newEndFitTs >= newStartFitTs)
+                ? (newEndFitTs - newStartFitTs) * 1000L : 0L;
+        double startDistM = 0.0;
+        for (int i = start; i <= stop; i++) {
+            if (!Double.isNaN(recDistM.get(i))) { startDistM = recDistM.get(i); break; }
+        }
+        double endDistM = startDistM;
+        for (int i = stop; i >= start; i--) {
+            if (!Double.isNaN(recDistM.get(i))) { endDistM = recDistM.get(i); break; }
+        }
+        double newDistM = Math.max(0.0, endDistM - startDistM);
+        double ascentM = 0.0;
+        float refAlt = Float.NaN;
+        long hrSum = 0L;
+        int hrCnt = 0, hrMax = 0;
+        for (int i = start; i <= stop; i++) {
+            float a = recAltM.get(i);
+            if (!Float.isNaN(a)) {
+                if (Float.isNaN(refAlt)) refAlt = a;
+                else if (a - refAlt >= 1.5f) { ascentM += (a - refAlt); refAlt = a; }
+                else if (refAlt - a >= 1.5f) { refAlt = a; }
+            }
+            int h = recHr.get(i);
+            if (h != HrAligner.HR_INVALID) {
+                hrSum += h; hrCnt++;
+                if (h > hrMax) hrMax = h;
+            }
+        }
+
+        // Pass 2: stream-rewrite keeping [start..stop], rebasing distance & updating session totals
+        ByteArrayOutputStream bodyOut = new ByteArrayOutputStream(fit.length);
+        Arrays.fill(defs, null);
+        pos = hdr.headerSize;
+        int recIdx = 0;
+
+        while (pos < end) {
+            int msgStart = pos;
+            int rh = fit[pos++] & 0xFF;
+            if ((rh & 0x80) == 0 && (rh & 0x40) != 0) {
+                LocalDef def = readDefinition(fit, pos, rh);
+                defs[def.localType] = def;
+                pos += defByteLength(def);
+                bodyOut.write(fit, msgStart, pos - msgStart);
+            } else {
+                int localType = (rh & 0x80) != 0 ? ((rh >>> 5) & 0x03) : (rh & 0x0F);
+                LocalDef def = defs[localType];
+                int payloadLen = def.stdDataSize + def.devDataSize;
+                byte[] copy = Arrays.copyOfRange(fit, pos, pos + payloadLen);
+                pos += payloadLen;
+
+                if (def.globalMsgNum == MSG_RECORD) {
+                    boolean keep = (recIdx >= start && recIdx <= stop);
+                    recIdx++;
+                    if (!keep) continue;
+                    // Rebase cumulative record distance so trimmed ride starts at 0.00 km
+                    if (startDistM > 0.1) {
+                        FieldDef fDist = def.findField(5);
+                        if (fDist != null && fDist.size == 4) {
+                            long rawD = readUInt32(copy, fDist.offset, def.arch);
+                            if (rawD != 0xFFFFFFFFL) {
+                                long rebasedCm = Math.max(0L, rawD - Math.round(startDistM * 100.0));
+                                writeUInt32(copy, fDist.offset, rebasedCm, def.arch);
+                            }
+                        }
+                    }
+                    bodyOut.write(rh);
+                    bodyOut.write(copy, 0, copy.length);
+                } else if (def.globalMsgNum == MSG_SESSION) {
+                    if (newEndFitTs > 0L) patchUInt32Field(copy, def, 253, newEndFitTs);
+                    if (newStartFitTs > 0L) patchUInt32Field(copy, def, 2, newStartFitTs);
+                    if (newElapsedMs > 0L) {
+                        patchUInt32Field(copy, def, 7, newElapsedMs);
+                        patchUInt32Field(copy, def, 8, newElapsedMs);
+                    }
+                    patchUInt32Field(copy, def, 9, Math.round(newDistM * 100.0));
+                    patchUInt16Field(copy, def, 22, (int) Math.round(ascentM));
+                    if (hrCnt > 0) {
+                        patchUInt8Field(copy, def, 16, (int) Math.round((double) hrSum / hrCnt));
+                        patchUInt8Field(copy, def, 17, hrMax);
+                    }
+                    bodyOut.write(rh);
+                    bodyOut.write(copy, 0, copy.length);
+                } else {
+                    bodyOut.write(fit, msgStart, pos - msgStart);
+                }
+            }
+        }
+
+        byte[] out = finalizeFitEnvelope(hdr.protocolVersion, hdr.profileVersion, bodyOut.toByteArray());
+        return new PrivacyCropResult(out, start, (total - 1) - stop, (stop - start + 1));
+    }
+
+    /**
+     * Stitches two binary FIT rides chronologically into a single continuous FIT file:
+     *   - Orders the earlier ride first automatically
+     *   - Shifts cumulative distance on the second ride's records so distance continues smoothly
+     *   - Merges MSG_SESSION summary totals (elapsed, timer, distance, ascent, avg/max HR)
+     *   - Preserves valid FIT 14-byte header CRC-16 and trailing file CRC-16.
+     */
+    public static byte[] stitchFits(byte[] fitA, byte[] fitB) {
+        FitSummary sumA = inspect(fitA);
+        FitSummary sumB = inspect(fitB);
+        byte[] first = fitA;
+        byte[] second = fitB;
+        FitSummary s1 = sumA;
+        FitSummary s2 = sumB;
+        if (sumB.firstTimestampUnixSec > 0L && (sumA.firstTimestampUnixSec == 0L
+                || sumB.firstTimestampUnixSec < sumA.firstTimestampUnixSec)) {
+            first = fitB;
+            second = fitA;
+            s1 = sumB;
+            s2 = sumA;
+        }
+
+        HeaderInfo hdr1 = parseHeader(first);
+        HeaderInfo hdr2 = parseHeader(second);
+
+        // Find end distance of first ride and start distance of second ride for smooth stitching
+        double firstEndDistM = s1.sessionDistanceM;
+        if (s1.seriesDistM.length > 0 && s1.seriesDistM[s1.seriesDistM.length - 1] > firstEndDistM) {
+            firstEndDistM = s1.seriesDistM[s1.seriesDistM.length - 1];
+        }
+        double secondStartDistM = (s2.seriesDistM.length > 0 && !Double.isNaN(s2.seriesDistM[0]))
+                ? s2.seriesDistM[0] : 0.0;
+        double secondEndDistM = s2.sessionDistanceM;
+        if (s2.seriesDistM.length > 0 && s2.seriesDistM[s2.seriesDistM.length - 1] > secondEndDistM) {
+            secondEndDistM = s2.seriesDistM[s2.seriesDistM.length - 1];
+        }
+        double combinedDistM = firstEndDistM + Math.max(0.0, secondEndDistM - secondStartDistM);
+        long combinedElapsedMs = (s1.firstTimestampUnixSec > 0L && s2.lastTimestampUnixSec >= s1.firstTimestampUnixSec)
+                ? (s2.lastTimestampUnixSec - s1.firstTimestampUnixSec) * 1000L
+                : Math.round((s1.effectiveElapsedSec() + s2.effectiveElapsedSec()) * 1000.0);
+        long combinedTimerMs = Math.round((s1.effectiveMovingSec() + s2.effectiveMovingSec()) * 1000.0);
+        int combinedAscentM = s1.effectiveAscentM() + s2.effectiveAscentM();
+        long startFitTs = s1.firstTimestampUnixSec > FIT_EPOCH_OFFSET_SEC
+                ? (s1.firstTimestampUnixSec - FIT_EPOCH_OFFSET_SEC) : 0L;
+        long endFitTs = s2.lastTimestampUnixSec > FIT_EPOCH_OFFSET_SEC
+                ? (s2.lastTimestampUnixSec - FIT_EPOCH_OFFSET_SEC) : startFitTs;
+
+        // Combine native HR averages if present
+        int hrTotalCnt = s1.existingHrCount + s2.existingHrCount;
+        int combinedAvgHr = hrTotalCnt > 0
+                ? (int) Math.round(((double) s1.nativeAvgBpm * s1.existingHrCount
+                + (double) s2.nativeAvgBpm * s2.existingHrCount) / hrTotalCnt) : 0;
+        int combinedMaxHr = Math.max(s1.nativeMaxBpm, s2.nativeMaxBpm);
+
+        ByteArrayOutputStream bodyOut = new ByteArrayOutputStream(first.length + second.length);
+        ByteArrayOutputStream deferredSession = new ByteArrayOutputStream(256);
+
+        // Stream Part 1 (deferring MSG_SESSION until the end, keeping file_id, device_info, records, laps)
+        LocalDef[] defs1 = new LocalDef[16];
+        int pos = hdr1.headerSize;
+        int end = hdr1.headerSize + hdr1.dataSize;
+        byte[] sessionDefBytes = null;
+        LocalDef sessionDef = null;
+
+        while (pos < end) {
+            int msgStart = pos;
+            int rh = first[pos++] & 0xFF;
+            if ((rh & 0x80) == 0 && (rh & 0x40) != 0) {
+                LocalDef def = readDefinition(first, pos, rh);
+                defs1[def.localType] = def;
+                pos += defByteLength(def);
+                byte[] defSlice = Arrays.copyOfRange(first, msgStart, pos);
+                if (def.globalMsgNum == MSG_SESSION) {
+                    sessionDefBytes = defSlice;
+                    sessionDef = def;
+                } else {
+                    bodyOut.write(defSlice, 0, defSlice.length);
+                }
+            } else {
+                int localType = (rh & 0x80) != 0 ? ((rh >>> 5) & 0x03) : (rh & 0x0F);
+                LocalDef def = defs1[localType];
+                int payloadLen = def.stdDataSize + def.devDataSize;
+                byte[] copy = Arrays.copyOfRange(first, pos, pos + payloadLen);
+                pos += payloadLen;
+
+                if (def.globalMsgNum == MSG_SESSION && deferredSession.size() == 0 && sessionDefBytes != null) {
+                    if (endFitTs > 0L) patchUInt32Field(copy, def, 253, endFitTs);
+                    if (startFitTs > 0L) patchUInt32Field(copy, def, 2, startFitTs);
+                    if (combinedElapsedMs > 0L) patchUInt32Field(copy, def, 7, combinedElapsedMs);
+                    if (combinedTimerMs > 0L) patchUInt32Field(copy, def, 8, combinedTimerMs);
+                    patchUInt32Field(copy, def, 9, Math.round(combinedDistM * 100.0));
+                    patchUInt16Field(copy, def, 22, combinedAscentM);
+                    if (hrTotalCnt > 0) {
+                        patchUInt8Field(copy, def, 16, combinedAvgHr);
+                        patchUInt8Field(copy, def, 17, combinedMaxHr);
+                    }
+                    deferredSession.write(sessionDefBytes, 0, sessionDefBytes.length);
+                    deferredSession.write(rh);
+                    deferredSession.write(copy, 0, copy.length);
+                } else if (def.globalMsgNum != MSG_SESSION) {
+                    bodyOut.write(first, msgStart, pos - msgStart);
+                }
+            }
+        }
+
+        // Stream Part 2 (re-emitting definitions, skipping file_id/device_info/session, shifting record distance)
+        LocalDef[] defs2 = new LocalDef[16];
+        pos = hdr2.headerSize;
+        end = hdr2.headerSize + hdr2.dataSize;
+        long distOffsetCm = Math.round((firstEndDistM - secondStartDistM) * 100.0);
+
+        while (pos < end) {
+            int msgStart = pos;
+            int rh = second[pos++] & 0xFF;
+            if ((rh & 0x80) == 0 && (rh & 0x40) != 0) {
+                LocalDef def = readDefinition(second, pos, rh);
+                defs2[def.localType] = def;
+                pos += defByteLength(def);
+                if (def.globalMsgNum != MSG_FILE_ID && def.globalMsgNum != MSG_DEVICE_INFO
+                        && def.globalMsgNum != MSG_SESSION) {
+                    bodyOut.write(second, msgStart, pos - msgStart);
+                }
+            } else {
+                int localType = (rh & 0x80) != 0 ? ((rh >>> 5) & 0x03) : (rh & 0x0F);
+                LocalDef def = defs2[localType];
+                int payloadLen = def.stdDataSize + def.devDataSize;
+                byte[] copy = Arrays.copyOfRange(second, pos, pos + payloadLen);
+                pos += payloadLen;
+
+                if (def.globalMsgNum == MSG_FILE_ID || def.globalMsgNum == MSG_DEVICE_INFO
+                        || def.globalMsgNum == MSG_SESSION) {
+                    continue;
+                }
+                if (def.globalMsgNum == MSG_RECORD && distOffsetCm != 0L) {
+                    FieldDef fDist = def.findField(5);
+                    if (fDist != null && fDist.size == 4) {
+                        long rawD = readUInt32(copy, fDist.offset, def.arch);
+                        if (rawD != 0xFFFFFFFFL) {
+                            writeUInt32(copy, fDist.offset, Math.max(0L, rawD + distOffsetCm), def.arch);
+                        }
+                    }
+                }
+                bodyOut.write(rh);
+                bodyOut.write(copy, 0, copy.length);
+            }
+        }
+
+        // Append unified MSG_SESSION at the end
+        if (deferredSession.size() > 0) {
+            byte[] sessBytes = deferredSession.toByteArray();
+            bodyOut.write(sessBytes, 0, sessBytes.length);
+        }
+
+        return finalizeFitEnvelope(hdr1.protocolVersion, hdr1.profileVersion, bodyOut.toByteArray());
+    }
+
+    private static byte[] finalizeFitEnvelope(int protocolVersion, int profileVersion, byte[] body) {
+        byte[] out = new byte[14 + body.length + 2];
+        out[0] = 14;
+        out[1] = (byte) protocolVersion;
+        writeUInt16LE(out, 2, profileVersion);
+        writeUInt32LE(out, 4, body.length);
+        out[8] = '.';
+        out[9] = 'F';
+        out[10] = 'I';
+        out[11] = 'T';
+        writeUInt16LE(out, 12, computeCrc16(out, 0, 12));
+        System.arraycopy(body, 0, out, 14, body.length);
+        writeUInt16LE(out, 14 + body.length, computeCrc16(out, 0, 14 + body.length));
+        return out;
+    }
+
+    private static void patchUInt8Field(byte[] payload, LocalDef def, int fieldNum, int val) {
+        FieldDef f = def.findField(fieldNum);
+        if (f != null && f.size == 1 && f.offset < payload.length) {
+            payload[f.offset] = (byte) (val & 0xFF);
+        }
+    }
+
+    private static void patchUInt16Field(byte[] payload, LocalDef def, int fieldNum, int val) {
+        FieldDef f = def.findField(fieldNum);
+        if (f != null && f.size == 2 && f.offset + 2 <= payload.length) {
+            if (def.arch == 0) writeUInt16LE(payload, f.offset, val);
+            else {
+                payload[f.offset] = (byte) ((val >>> 8) & 0xFF);
+                payload[f.offset + 1] = (byte) (val & 0xFF);
+            }
+        }
+    }
+
+    private static void patchUInt32Field(byte[] payload, LocalDef def, int fieldNum, long val) {
+        FieldDef f = def.findField(fieldNum);
+        if (f != null && f.size == 4 && f.offset + 4 <= payload.length) {
+            writeUInt32(payload, f.offset, val, def.arch);
+        }
+    }
+
+    private static void writeUInt32(byte[] b, int off, long val, int arch) {
+        if (arch == 0) {
+            writeUInt32LE(b, off, (int) val);
+        } else {
+            b[off] = (byte) ((val >>> 24) & 0xFF);
+            b[off + 1] = (byte) ((val >>> 16) & 0xFF);
+            b[off + 2] = (byte) ((val >>> 8) & 0xFF);
+            b[off + 3] = (byte) (val & 0xFF);
+        }
     }
 
     /** Haversine great-circle distance in meters between two WGS-84 coordinates. */
