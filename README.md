@@ -145,10 +145,12 @@ All patches are applied locally to **Haylou Fun v4.0.8** using pure Python (`scr
 | **Vitality (PAI) & VO2 Max Engine** (`--vitality-vo2`) | Calculates daily **PAI Vitality Score** and **VO2 Max** directly on your phone from Watch 4S heart rate data (automatically backfills the last 30 days and updates live on sync). |
 | **Workout Analytics, HR Stats & Speed Chart** (`--workout-analytics`) | Fills in the workout panels Watch 4S leaves blank: **Aerobic & Anaerobic Training Effect (`0.2–5.0`)**, **Training Load (EPOC)**, **Recovery Time**, **Per-Workout VO2 Max**, missing **Avg / Max / Min Heart Rate**, and a continuous **10-second GPS Speed Line Chart + Fastest Speed** (`speedList`) for cycling rides (30-day backfill + live before cloud upload). |
 | **Health Connect Sleep Sync Fix** *(always included)* | Fixes a stock Haylou Fun crash (`startTime must be before endTime`) caused when Watch 4S sends a 0-minute sleep stage, so every night's sleep syncs reliably to Android Health Connect. |
+| **Empty BLE Sync Wipe Guard** *(always included)* | Prevents stock Haylou Fun from wiping today's Steps, Calories, Distance, and Exercise Time to `0` if a BLE health sync times out (e.g., while transferring a cycling GPS track), and preserves Watch 4S's stock `BLE 0x10` step sync alongside `BLE 0x59`. |
 | **HRV & Standing Hours** (`--hrv-active`) | Computes **30-minute HRV** from Watch 4S's 24/7 PPG Stress & quiet HR readings, and powers the **12-hour Active / Standing Hours** bar chart (30-day backfill + live sync). |
 | **Hourly Charts (`BLE 0x59`)** (`--hourly-charts`) | Pulls Watch 4S's built-in 30-minute hardware step history and unhides the **Day (`D`) hourly bar charts** for Steps, Calories, and Exercise across Home and Daily Activities. |
 | **Night Raise-to-Wake Off** (`--night-raise-to-wake`) | Unhides **Device Settings → DND mode** and wires it **only** to Watch 4S's wrist-wake schedule (default off `23:00–07:00`), so your watch screen won't light up in bed while calls and notifications still come through. |
-| **Cycling Fixes** (`--cycling-fixes`) | Removes fake handlebar-vibration steps counted during bike rides (using exact 30-min overlap while keeping bike distance & calories), calculates true moving time & average speed on synced GPS rides without breaking GPS tracks for Strava, and adds live GPS auto-pause/auto-resume (`<3.6 km/h` / `>=5.4 km/h`) for phone-started rides. |
+| **Cycling Fixes** (`--cycling-fixes`) | Removes fake handlebar-vibration steps counted during bike rides (using exact 30-min `0x59` overlap while keeping bike distance, calories, and non-zero step rows intact), calculates true moving time & average speed on synced GPS rides without breaking GPS tracks for Strava, and adds live GPS auto-pause/auto-resume (`<3.6 km/h` / `>=5.4 km/h`) for phone-started rides. |
+| **XOSS G+ Gen2 Companion** (`--xoss-companion`) | Pairs with [`xoss-fit-merger/`](xoss-fit-merger/README.md) to merge **XOSS G+ Gen2** `.fit` rides (GPS + barometric altitude) with lossless **Watch 4S** heart rate into one Strava upload (with 1-tap auto-upload & automatic `Downloads/XOSS_Merged/hr_backups/` backups). Suppresses Strava duplicates for Watch 4S **`Spinning`** (`type=18`) only while watch-only Outdoor cycling, runs, and walks keep auto-syncing to Strava. |
 | **VoIP Call Alerts + Wrist Reject** (`--voip-calls`) | Rings your Watch 4S with the real caller's name for incoming **WhatsApp, WhatsApp Business, Messenger, Instagram, Telegram, Viber, and Discord** calls, stops ringing when answered/missed, and declines the call when you tap Reject on the watch. |
 
 ---
@@ -219,6 +221,7 @@ On Windows, you can also drag & drop any image straight onto **`make_and_push_no
 | Document | Contents |
 | :--- | :--- |
 | [`docs/apk_patcher_guide.md`](docs/apk_patcher_guide.md) | Technical breakdown of every APK patcher module, pure-Python signing, wireless install, and safety notes |
+| [`xoss-fit-merger/README.md`](xoss-fit-merger/README.md) | XOSS G+ Gen2 + Watch 4S phone-only `.fit` HR merger companion app, 1-tap Strava upload, and HR backup/restore guide |
 | [`docs/protocol_specs.md`](docs/protocol_specs.md) | Complete LS26 `.bin` container spec (verified across 210+ official dials), opcodes (`01 00`–`01 2e`), and ARGB565-RLE codec |
 | [`docs/hardware_architecture.md`](docs/hardware_architecture.md) | Haylou Watch 4S (`JL7012A7`) hardware teardown and comparison against Realtek-based models |
 | [`docs/firmware_teardown.md`](docs/firmware_teardown.md) | Full `JL7012A7` OTA firmware reverse engineering: cracked SFC flash crypto, silicon BOM, 16 MB NOR partitions, 40-thread RTOS table, BLE GATT ATT DB, `FE EA` framing & hidden capabilities |
@@ -258,6 +261,11 @@ haylou-watch4s-watchface-maker/
 │   └── install_to_phone.bat           # One-click ADB APK installer
 ├── tests/
 │   └── test_watch4s.py                # Automated compiler, DEX/APK signer & security tests
+├── xoss-fit-merger/
+│   ├── build_apk.py                   # Zero-Gradle builder + 27-case JVM FIT/HR unit test runner
+│   ├── README.md                      # XOSS G+ Gen2 + Watch 4S companion app guide
+│   ├── src/                           # Lossless binary FIT HR injector, aligner, Strava & backup client
+│   └── test/                          # Standalone binary FIT + CRC-16 + alignment unit tests
 ├── docs/
 │   ├── apk_patcher_guide.md
 │   ├── firmware_teardown.md

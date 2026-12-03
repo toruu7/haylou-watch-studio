@@ -298,14 +298,16 @@ def patch_classes3_hourly_charts(dex_bytes: bytes) -> bytes:
     m_host = d3.find_method_info("Lcom/crrepa/h/a;", "Lcom/crrepa/h/a;->queryPerformanceInsights()V")
     F_TODAY = d3.find_idx("field", "Lcom/crrepa/ble/conn/type/CRPCategoryHistoryDay;->TODAY:Lcom/crrepa/ble/conn/type/CRPCategoryHistoryDay;")
     M_QSC = d3.find_idx("method", "Lcom/crrepa/h/a;->queryStepsCategory(Lcom/crrepa/ble/conn/type/CRPCategoryHistoryDay;)V")
-    F_HA_B = d3.find_idx("field", "Lcom/crrepa/h/a;->b:Lcom/crrepa/m/f;")
-    M_MF_C = d3.find_idx("method", "Lcom/crrepa/m/f;->c()V")
+    F_HA_C = d3.find_idx("field", "Lcom/crrepa/h/a;->c:Lcom/crrepa/m/e;")
+    M_ME_G = d3.find_idx("method", "Lcom/crrepa/m/e;->g()V")
 
     def _build_sync(pad_words: int) -> bytes:
         # regs=2, ins=1, outs=2 -> p0=v1 (this), v0=tmp
+        # Preserve stock syncStep() body (this.c.g() -> BLE 0x10 today's CRPStepInfo)
+        # before queueing BLE 0x59 queryStepsCategory(TODAY).
         a = DalvikAssembler()
-        a.iget_object(0, 1, F_HA_B)
-        a.invoke_virtual([0], M_MF_C)
+        a.iget_object(0, 1, F_HA_C)
+        a.invoke_virtual([0], M_ME_G)
         a.sget_object(0, F_TODAY)
         a.invoke_virtual([1, 0], M_QSC)
         a.return_void()
@@ -637,6 +639,59 @@ def patch_classes6_hc_sleep_fix(dex_bytes: bytes) -> bytes:
     buf[off : off + 50] = patched_slice
     out = recompute_dex_checksums(buf)
     print(f"[+] classes6.dex Health Connect sleep fix patched (Adler: {struct.unpack_from('<I', out, 8)[0]:08x})")
+    return out
+
+
+def patch_classes6_empty_sync_guard(dex_bytes: bytes) -> bytes:
+    """
+    Prevent stock Lcom/liesheng/haylou/db/b;->invoke(Ljava/lang/Object;)Ljava/lang/Object;
+    from wiping today's local Room SQLite rows (StepDataDao / HeartRateDataDao / Spo2Dao /
+    StressDao .deleteForGeRecordData) whenever a BLE health sync finishes with an empty
+    list [] (for example after a 10-second BLE timeout while Watch 4S transfers a cycling
+    GPS track).
+
+    Still posts HealthEmptyEvent to EventBus and emits null to MutableSharedFlow so Home
+    loading spinners terminate cleanly, then jumps directly from +0x0061 to +0x0190
+    (return Unit) instead of deleting local health rows.
+    """
+    print("[*] Patching classes6.dex (Empty BLE sync local DB wipe guard)...")
+    d6 = DexFile(dex_bytes)
+    buf = bytearray(dex_bytes)
+
+    m_inv = d6.find_method_info(
+        "Lcom/liesheng/haylou/db/b;",
+        "Lcom/liesheng/haylou/db/b;->invoke(Ljava/lang/Object;)Ljava/lang/Object;",
+    )
+    m_long_valueof = d6.find_idx("method", "Ljava/lang/Long;->valueOf(J)Ljava/lang/Long;")
+    m_ef = d6.find_idx("method", "Lcom/liesheng/haylou/utils/e;->f(Ljava/lang/Long;)Ljava/util/Date;")
+
+    off = m_inv["code_off"] + 16 + 0x0061 * 2
+    cur = bytes(buf[off : off + 16])
+
+    orig_slice = struct.pack(
+        "<8H",
+        0x2071, m_long_valueof, 0x0065,  # +0061: invoke-static {v5, v6}, Long.valueOf(J)
+        0x0C0C,                          # +0064: move-result-object v12
+        0x1071, m_ef, 0x000C,            # +0065: invoke-static {v12}, e.f(Long)
+        0x0C0C,                          # +0068: move-result-object v12
+    )
+    patched_slice = struct.pack(
+        "<8H",
+        0x0029, 0x012F,                  # +0061: goto/16 +012f (-> +0190: return Unit)
+        0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    )
+
+    if cur == patched_slice:
+        print("    [skip] Empty BLE sync local DB wipe guard already patched.")
+        return bytes(buf)
+    if cur != orig_slice:
+        raise RuntimeError(
+            f"Unexpected bytes at com.liesheng.haylou.db.b.invoke+0x0061: {cur.hex()}"
+        )
+
+    buf[off : off + 16] = patched_slice
+    out = recompute_dex_checksums(buf)
+    print(f"[+] classes6.dex Empty BLE sync wipe guard patched (Adler: {struct.unpack_from('<I', out, 8)[0]:08x})")
     return out
 
 
@@ -1963,19 +2018,39 @@ def _build_cycling_obj_helper_insns(d6: DexFile, refs: dict, pad_words: int) -> 
 
     a.invoke_virtual([15], refs["M_STEP_GET_BASE"])
     a.move_result(3)       # v3 = alreadyBase
+    a.if_gez(3, "cs_base_ok")
+    a.const4(3, 0)         # clamp fresh StepDataTable default baseSteps (-1) -> 0
+    a.label("cs_base_ok")
     a.move(4, 12)
     a.add_int_2addr(4, 3)  # v4 = rawTotal = curTotal + alreadyBase
 
-    # want (v5): exact totalSportSteps (0x59 hardware overlap / watch counter) if > 0;
-    # else 0 if 0x59 explicitly measured 0 phantom steps (hasExactZero != 0);
-    # else fallback totalCycleSec / 2 (~30 steps/min realistic handlebar vibration on historical days)
+    # want (v5):
+    #   1) exact totalSportSteps (0x59 hardware overlap / watch counter) if > 0;
+    #   2) else 0 if 0x59 explicitly measured 0 phantom steps (hasExactZero != 0);
+    #   3) else if this row is TODAY (localMidMs + 86400000L > nowMs): keep want = 0
+    #      and wait for BLE 0x59 hardware overlap instead of blindly subtracting totalCycleSec / 2;
+    #   4) else (historical days): fallback totalCycleSec / 2 (~30 steps/min vibration).
     a.move(5, 11)
     a.if_gtz(5, "cs_want_ok")
     a.if_nez(9, "cs_want_ok")
+    a.invoke_static([], refs["M_SYS_TIME"])
+    a.move_result_wide(0)            # v0,v1 = nowMs
+    a.move_wide(6, 18)
+    a.const_wide32(8, 86400000)      # v8,v9 = 86400000L (v9 is dead after if_nez above)
+    a.add_long_2addr(6, 8)           # v6,v7 = localMidMs + 86400000L
+    a.cmp_long(2, 6, 0)              # v2 = compare(dayEndMs, nowMs)
+    a.if_gtz(2, "cs_want_ok")        # TODAY -> wait for exact 0x59 overlap (want = 0)
     a.div_int_lit8(5, 10, 2)
     a.label("cs_want_ok")
-    a.if_le(5, 4, "cs_wcap")
-    a.move(5, 4)
+    # Cap want <= max(0, rawTotal - 1) so cleanStepTable NEVER drops a non-zero day's
+    # totalSteps to 0 (which breaks StepDataDao WHERE TOTAL_STEPS > 0 & IDataHelper.J).
+    a.if_lez(4, "cs_wcap_zero")
+    a.add_int_lit8(6, 4, -1)         # v6 = rawTotal - 1 >= 0
+    a.if_le(5, 6, "cs_wcap")
+    a.move(5, 6)
+    a.goto16("cs_wcap")
+    a.label("cs_wcap_zero")
+    a.const4(5, 0)
     a.label("cs_wcap")
 
     # Signed delta = want - alreadyBase (negative delta restores previously over-deducted steps/dist/kcal!)
@@ -6650,6 +6725,308 @@ def patch_classes7_rhr(dex_bytes: bytes) -> bytes:
 
 
 # --------------------------------------------------------------------------- #
+# XOSS Companion Hook (Indoor Cycle Strava Gate + Raw HR Sidecar Export)
+# --------------------------------------------------------------------------- #
+
+def _build_xoss_companion_insns(refs: dict, pad_words: int) -> bytes:
+    """
+    Build Lcom/liesheng/haylou/ui/TestBleEventActivity$Companion;->isDebugOta$annotations()V
+    (swapped into FcWatchControl._connectDevice, 412 words, regs=28, ins=0, outs=5).
+
+    Runs on every SportTable insert (CommonUtil.z, BEFORE --cycling-fixes and BEFORE Haylou
+    Cloud/Strava upload) and on Home IO refresh (SportRecordWidgetDataLoader.f):
+      1. Scans the last 30 days of cycling workouts (SportSuperType.CYCLE, mainType == 2:
+         Outdoor cycle type=2, Indoor cycle type=18, BMX type=123).
+      2. Marks cycling workouts SportTable.setUpdate(true) + SportDao.update so
+         SportDataLocalUpdateHelper.checkAndUploadSportData skips Haylou Cloud/Strava upload
+         (eliminating duplicate cycling rides on Strava while keeping walks, runs, and all
+         non-cycling workouts auto-syncing to Strava untouched). Vitality/PAI, Training Load,
+         Recovery Time, and phantom-step removal all remain active locally.
+      3. For any cycling workout with 1..25000 heartrate[] samples: broadcasts an explicit
+         Intent (action "com.yingsheng.hayloufun.hr.sport", package "com.yingsheng.hayloufun.hr",
+         FLAG_INCLUDE_STOPPED_PACKAGES) containing raw startTime, endTime, duration, type,
+         hearrateInterval, and Arrays.toString(heartrate) so the S24 XOSS FIT Merger companion
+         app receives lossless HR without Health Connect's integer-division timestamp drift bug.
+    """
+    a = DalvikAssembler()
+
+    # v27 = SportDao, v26 = Context (may be null), v24..v25 = nowMs
+    a.sget_object(0, refs["F_APPDB_A"])
+    a.if_eqz(0, "xc_done")
+    a.invoke_virtual([0], refs["M_APPDB_B"])
+    a.move_result_object(0)
+    a.if_eqz(0, "xc_done")
+    a.invoke_virtual([0], refs["M_APPDB_SPORT_DAO"])
+    a.move_result_object(27)
+    a.if_eqz(27, "xc_done")
+
+    a.invoke_static([], refs["M_HYAPP_CTX"])
+    a.move_result_object(26)
+    a.invoke_static([], refs["M_SYS_TIME"])
+    a.move_result_wide(24)
+
+    # Build v22 = "com.yingsheng.hayloufun.hr", v21 = "com.yingsheng.hayloufun.hr.sport"
+    a.const_string(0, refs["S_PKG_BASE"])
+    a.const_string(1, refs["S_DOT"])
+    a.invoke_virtual([0, 1], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.const_string(2, refs["S_HR"])
+    a.invoke_virtual([0, 2], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.move_object(22, 0)
+
+    a.invoke_virtual([0, 1], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.const_string(2, refs["S_SPORT"])
+    a.invoke_virtual([0, 2], refs["M_STR_CONCAT"])
+    a.move_result_object(21)
+
+    a.const16(23, 0)  # dayOffset = 0..29 (last 30 days)
+    a.label("xc_day_loop")
+    a.move(0, 23)
+    a.const16(1, 30)
+    a.if_ge(0, 1, "xc_done")
+
+    # targetMs = nowMs - dayOffset * 86400000L
+    a.int_to_long(0, 0)
+    a.const_wide32(2, 86400000)
+    a.mul_long_2addr(0, 2)
+    a.move_wide(2, 24)
+    a.sub_long_2addr(2, 0)
+
+    # localMidMs (v19,v20) = ktx/c.g(ktx/c.b(IDataHelper.z(targetMs).getTime()))
+    a.invoke_static([2, 3], refs["M_IDATA_Z"])
+    a.move_result_object(0)
+    a.if_eqz(0, "xc_day_next")
+    a.invoke_virtual([0], refs["M_DATE_GET_TIME"])
+    a.move_result_wide(0)
+    a.invoke_static([0, 1], refs["M_CHINA_TO_LOCAL"])
+    a.move_result_wide(0)
+    a.invoke_static([0, 1], refs["M_UTC_TO_LOCAL"])
+    a.move_result_wide(19)
+
+    # sports (v18) = SportDao.getSportDataByDate(localMidMs, localMidMs + 86400000L)
+    a.move_object(0, 27)
+    a.move_wide(1, 19)
+    a.const_wide32(3, 86400000)
+    a.add_long_2addr(3, 1)
+    a.invoke_interface([0, 1, 2, 3, 4], refs["M_SPORT_BY_DATE"])
+    a.move_result_object(18)
+    a.if_eqz(18, "xc_day_next")
+    a.move_object(0, 18)
+    a.invoke_interface([0], refs["M_LIST_SIZE"])
+    a.move_result(17)
+    a.if_lez(17, "xc_day_next")
+
+    a.const16(16, 0)  # spIdx = 0
+    a.label("xc_sp_loop")
+    a.move(0, 16)
+    a.move(1, 17)
+    a.if_ge(0, 1, "xc_day_next")
+
+    a.move_object(2, 18)
+    a.invoke_interface([2, 0], refs["M_LIST_GET"])
+    a.move_result_object(15)
+    a.if_eqz(15, "xc_sp_next")
+    a.check_cast(15, refs["T_SPORT_TABLE"])
+
+    # Only process cycling workouts (SportSuperType.CYCLE -> mainType == 2)
+    a.invoke_virtual([15], refs["M_SPORT_GET_TYPE"])
+    a.move_result(14)  # v14 = sportType
+    a.sget_object(0, refs["F_STM_INST"])
+    a.invoke_virtual([0, 14], refs["M_STM_MAIN_TYPE"])
+    a.move_result(0)
+    a.const4(1, 2)
+    a.if_ne(0, 1, "xc_sp_next")
+
+    # 1) Watch 4S Spinning / Indoor cycle (type == 18) ONLY: mark isUpdate = true to suppress
+    #    Haylou Cloud / Strava duplicate upload. Watch-only Outdoor cycle (type == 2), walks,
+    #    and runs keep isUpdate = false so they continue auto-syncing to Strava untouched.
+    a.const16(1, 18)
+    a.if_ne(14, 1, "xc_chk_export")
+    a.invoke_virtual([15], refs["M_SPORT_IS_UPDATE"])
+    a.move_result(0)
+    a.if_nez(0, "xc_chk_export")
+    a.const4(1, 1)
+    a.invoke_virtual([15, 1], refs["M_SPORT_SET_UPDATE"])
+    a.move_object(0, 27)
+    a.invoke_interface([0, 15], refs["M_SPORT_UPDATE"])
+
+    # 2) Broadcast raw HR sidecar to S24 XOSS FIT Merger companion app (com.yingsheng.hayloufun.hr)
+    a.label("xc_chk_export")
+    a.move_object(0, 26)
+    a.if_eqz(0, "xc_sp_next")
+
+    a.invoke_virtual([15], refs["M_SPORT_GET_HR"])
+    a.move_result_object(13)  # v13 = int[] heartrate
+    a.if_eqz(13, "xc_sp_next")
+    a.array_length(0, 13)
+    a.if_lez(0, "xc_sp_next")
+    a.const16(1, 25000)       # Binder transaction safety cap (~125 KB max string)
+    a.if_gt(0, 1, "xc_sp_next")
+
+    a.invoke_virtual([15], refs["M_SPORT_START"])
+    a.move_result_object(0)
+    a.if_eqz(0, "xc_sp_next")
+    a.invoke_virtual([0], refs["M_DATE_GET_TIME"])
+    a.move_result_wide(6)     # v6,v7 = startTimeMs
+
+    a.invoke_virtual([15], refs["M_SPORT_END"])
+    a.move_result_object(0)
+    a.if_eqz(0, "xc_sp_next")
+    a.invoke_virtual([0], refs["M_DATE_GET_TIME"])
+    a.move_result_wide(8)     # v8,v9 = endTimeMs
+
+    a.invoke_static([13], refs["M_ARRAYS_TO_STR"])
+    a.move_result_object(12)  # v12 = "[132, 135, ...]"
+    a.if_eqz(12, "xc_sp_next")
+
+    # Build explicit Intent(actStr).setPackage(pkgStr).addFlags(FLAG_INCLUDE_STOPPED_PACKAGES)
+    a.new_instance(10, refs["T_INTENT"])
+    a.move_object(0, 21)
+    a.invoke_direct([10, 0], refs["M_INTENT_INIT_STR"])
+    a.move_object(0, 22)
+    a.invoke_virtual([10, 0], refs["M_INTENT_SET_PKG"])
+    a.const16(0, 0x20)
+    a.invoke_virtual([10, 0], refs["M_INTENT_ADD_FLAGS"])
+
+    a.const_string(0, refs["S_START_TIME"])
+    a.invoke_virtual([10, 0, 6, 7], refs["M_INTENT_PUT_LONG"])
+    a.const_string(0, refs["S_END_TIME"])
+    a.invoke_virtual([10, 0, 8, 9], refs["M_INTENT_PUT_LONG"])
+
+    a.invoke_virtual([15], refs["M_SPORT_GET_DUR"])
+    a.move_result(1)
+    a.const_string(0, refs["S_DURATION"])
+    a.invoke_virtual([10, 0, 1], refs["M_INTENT_PUT_INT"])
+
+    a.const_string(0, refs["S_TYPE"])
+    a.invoke_virtual([10, 0, 14], refs["M_INTENT_PUT_INT"])
+
+    a.invoke_virtual([15], refs["M_SPORT_GET_HR_INT"])
+    a.move_result(1)
+    a.const_string(0, refs["S_HR_INTERVAL"])
+    a.invoke_virtual([10, 0, 1], refs["M_INTENT_PUT_INT"])
+
+    a.const_string(0, refs["S_HEARTRATE"])
+    a.invoke_virtual([10, 0, 12], refs["M_INTENT_PUT_STR"])
+
+    a.move_object(0, 26)
+    a.invoke_virtual([0, 10], refs["M_CTX_SEND_BCAST"])
+
+    a.label("xc_sp_next")
+    a.add_int_lit8(16, 16, 1)
+    a.goto16("xc_sp_loop")
+
+    a.label("xc_day_next")
+    a.add_int_lit8(23, 23, 1)
+    a.goto16("xc_day_loop")
+
+    a.label("xc_done")
+    a.return_void()
+    return a.assemble(pad_to_words=pad_words)
+
+
+def patch_classes6_xoss_companion(dex_bytes: bytes) -> bytes:
+    """
+    Patch classes6.dex with the XOSS G+ Gen2 companion hook:
+      - Suppresses Haylou Cloud / Strava auto-upload ONLY for Indoor cycle (type == 18)
+        while preserving local Vitality/PAI, Training Load, phantom-step removal, and
+        keeping walks, runs, and watch-only Outdoor cycle (type == 2) syncing to Strava.
+      - Broadcasts lossless raw workout HR sidecars to com.yingsheng.hayloufun.hr on
+        both watch sync (CommonUtil.z) and Home refresh (SportRecordWidgetDataLoader.f).
+    """
+    print("[*] Patching classes6.dex (XOSS Companion: Indoor Cycle Strava Gate + Raw HR Export)...")
+    d6 = DexFile(dex_bytes)
+    buf = bytearray(dex_bytes)
+
+    refs = {
+        "T_SPORT_TABLE": d6.find_idx("type", "Lcom/liesheng/lib_room/table/SportTable;"),
+        "T_INTENT": d6.find_idx("type", "Landroid/content/Intent;"),
+        "F_APPDB_A": d6.find_idx("field", "Lcom/liesheng/AppDatabase;->a:Lcom/liesheng/AppDatabase$a;"),
+        "F_STM_INST": d6.find_idx("field", "Lcom/liesheng/hayloufun/sport/data/SportTypeManager;->INSTANCE:Lcom/liesheng/hayloufun/sport/data/SportTypeManager;"),
+        "M_APPDB_B": d6.find_idx("method", "Lcom/liesheng/AppDatabase$a;->b()Lcom/liesheng/AppDatabase;"),
+        "M_APPDB_SPORT_DAO": d6.find_idx("method", "Lcom/liesheng/AppDatabase;->u()Lcom/liesheng/lib_room/dao/SportDao;"),
+        "M_SPORT_BY_DATE": d6.find_idx("method", "Lcom/liesheng/lib_room/dao/SportDao;->getSportDataByDate(JJ)Ljava/util/List;"),
+        "M_SPORT_UPDATE": d6.find_idx("method", "Lcom/liesheng/lib_room/dao/SportDao;->update(Lcom/liesheng/lib_room/table/SportTable;)V"),
+        "M_IDATA_Z": d6.find_idx("method", "Lcom/liesheng/haylou/db/datahelper/IDataHelper;->z(J)Ljava/util/Date;"),
+        "M_CHINA_TO_LOCAL": d6.find_idx("method", "Lcom/liesheng/lib_common/ktx/c;->b(J)J"),
+        "M_UTC_TO_LOCAL": d6.find_idx("method", "Lcom/liesheng/lib_common/ktx/c;->g(J)J"),
+        "M_STM_MAIN_TYPE": d6.find_idx("method", "Lcom/liesheng/hayloufun/sport/data/SportTypeManager;->getMainTypeByType(I)I"),
+        "M_SPORT_GET_TYPE": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getType()I"),
+        "M_SPORT_IS_UPDATE": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->isUpdate()Z"),
+        "M_SPORT_SET_UPDATE": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setUpdate(Z)V"),
+        "M_SPORT_START": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getStartTime()Ljava/util/Date;"),
+        "M_SPORT_END": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getEndTime()Ljava/util/Date;"),
+        "M_SPORT_GET_DUR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getDuration()I"),
+        "M_SPORT_GET_HR_INT": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getHearrateInterval()I"),
+        "M_SPORT_GET_HR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getHeartrate()[I"),
+        "M_HYAPP_CTX": d6.find_idx("method", "Lcom/liesheng/haylou/app/HyApplication;->getContext()Lcom/liesheng/haylou/app/HyApplication;"),
+        "M_CTX_SEND_BCAST": d6.find_idx("method", "Landroid/content/Context;->sendBroadcast(Landroid/content/Intent;)V"),
+        "M_INTENT_INIT_STR": d6.find_idx("method", "Landroid/content/Intent;-><init>(Ljava/lang/String;)V"),
+        "M_INTENT_SET_PKG": d6.find_idx("method", "Landroid/content/Intent;->setPackage(Ljava/lang/String;)Landroid/content/Intent;"),
+        "M_INTENT_ADD_FLAGS": d6.find_idx("method", "Landroid/content/Intent;->addFlags(I)Landroid/content/Intent;"),
+        "M_INTENT_PUT_LONG": d6.find_idx("method", "Landroid/content/Intent;->putExtra(Ljava/lang/String;J)Landroid/content/Intent;"),
+        "M_INTENT_PUT_INT": d6.find_idx("method", "Landroid/content/Intent;->putExtra(Ljava/lang/String;I)Landroid/content/Intent;"),
+        "M_INTENT_PUT_STR": d6.find_idx("method", "Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;"),
+        "M_ARRAYS_TO_STR": d6.find_idx("method", "Ljava/util/Arrays;->toString([I)Ljava/lang/String;"),
+        "M_STR_CONCAT": d6.find_idx("method", "Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;"),
+        "M_DATE_GET_TIME": d6.find_idx("method", "Ljava/util/Date;->getTime()J"),
+        "M_LIST_SIZE": d6.find_idx("method", "Ljava/util/List;->size()I"),
+        "M_LIST_GET": d6.find_idx("method", "Ljava/util/List;->get(I)Ljava/lang/Object;"),
+        "M_SYS_TIME": d6.find_idx("method", "Ljava/lang/System;->currentTimeMillis()J"),
+        "S_PKG_BASE": d6.find_idx("string", "com.yingsheng.hayloufun"),
+        "S_DOT": d6.find_idx("string", "."),
+        "S_HR": d6.find_idx("string", "hr"),
+        "S_SPORT": d6.find_idx("string", "sport"),
+        "S_START_TIME": d6.find_idx("string", "startTime"),
+        "S_END_TIME": d6.find_idx("string", "endTime"),
+        "S_DURATION": d6.find_idx("string", "duration"),
+        "S_TYPE": d6.find_idx("string", "type"),
+        "S_HR_INTERVAL": d6.find_idx("string", "hearrateInterval"),
+        "S_HEARTRATE": d6.find_idx("string", "heartrate"),
+    }
+
+    m_entry = d6.find_method_info(
+        "Lcom/liesheng/haylou/ui/TestBleEventActivity$Companion;",
+        "Lcom/liesheng/haylou/ui/TestBleEventActivity$Companion;->isDebugOta$annotations()V",
+    )
+    m_host = d6.find_method_info(
+        "Lcom/liesheng/haylou/service/watch/fitcloud/FcWatchControl;",
+        "Lcom/liesheng/haylou/service/watch/fitcloud/FcWatchControl;->_connectDevice(Landroid/bluetooth/BluetoothDevice;Ljava/lang/String;)V",
+    )
+
+    if m_entry["insns_size"] >= 300:
+        # Already swapped — refresh helper in place
+        helper_bytes = _build_xoss_companion_insns(refs, pad_words=m_entry["insns_size"])
+        struct.pack_into("<4H2I", buf, m_entry["code_off"], 28, 0, 5, 0, 0, m_entry["insns_size"])
+        buf[m_entry["code_off"] + 16 : m_entry["code_off"] + 16 + len(helper_bytes)] = helper_bytes
+    else:
+        assert m_entry["code_pos_len"] == 4 and m_host["code_pos_len"] == 4
+        helper_bytes = _build_xoss_companion_insns(refs, pad_words=m_host["insns_size"])
+        struct.pack_into("<4H2I", buf, m_host["code_off"], 28, 0, 5, 0, 0, m_host["insns_size"])
+        buf[m_host["code_off"] + 16 : m_host["code_off"] + 16 + len(helper_bytes)] = helper_bytes
+
+        # 1-word return-void stub for FcWatchControl._connectDevice (ins=3)
+        stub = DalvikAssembler()
+        stub.return_void()
+        stub_bytes = stub.assemble(pad_to_words=m_entry["insns_size"])
+        struct.pack_into("<4H2I", buf, m_entry["code_off"], m_host["ins_size"], m_host["ins_size"], 0, 0, 0, m_entry["insns_size"])
+        buf[m_entry["code_off"] + 16 : m_entry["code_off"] + 16 + len(stub_bytes)] = stub_bytes
+
+        buf[m_entry["code_pos"] : m_entry["code_pos"] + 4] = encode_uleb128_4bytes(m_host["code_off"])
+        buf[m_host["code_pos"] : m_host["code_pos"] + 4] = encode_uleb128_4bytes(m_entry["code_off"])
+
+    call_xc_seq = struct.pack("<HHH", 0x0071, m_entry["method_idx"], 0x0000)
+    _hook_common_util_z(buf, d6, call_xc_seq)
+    _hook_sport_record_loader(buf, d6, call_xc_seq)
+
+    out = recompute_dex_checksums(buf)
+    print(f"[+] classes6.dex XOSS Companion patched (Adler: {struct.unpack_from('<I', out, 8)[0]:08x})")
+    return out
+
+
+# --------------------------------------------------------------------------- #
 # Main Builder
 # --------------------------------------------------------------------------- #
 
@@ -6683,6 +7060,7 @@ def build_modded_apk(
     night_raise_to_wake: bool = True,
     night_hours: tuple[tuple[int, int], tuple[int, int]] = ((23, 0), (7, 0)),
     cycling_fixes: bool = True,
+    xoss_companion: bool = True,
     voip_calls: bool = True,
     workout_analytics: bool = True,
     hrv_active: bool = True,
@@ -6713,7 +7091,7 @@ def build_modded_apk(
             replacements["classes5.dex"] = patch_classes5_hourly_charts(zf.read("classes5.dex"))
 
         if (
-            noclock or vitality_vo2 or night_raise_to_wake or cycling_fixes
+            noclock or vitality_vo2 or night_raise_to_wake or cycling_fixes or xoss_companion
             or voip_calls or workout_analytics or hrv_active or hourly_charts
         ):
             c6 = zf.read("classes6.dex")
@@ -6723,6 +7101,8 @@ def build_modded_apk(
                 c6 = patch_classes6_vitality_vo2(c6)
             if night_raise_to_wake:
                 c6 = patch_classes6_night_quickview(c6, night_start=night_hours[0], night_end=night_hours[1])
+            if xoss_companion:
+                c6 = patch_classes6_xoss_companion(c6)
             if cycling_fixes:
                 c6 = patch_classes6_cycling_fixes(c6)
             if workout_analytics:
@@ -6734,6 +7114,7 @@ def build_modded_apk(
             if voip_calls:
                 c6 = patch_classes6_voip_calls(c6)
             c6 = patch_classes6_hc_sleep_fix(c6)
+            c6 = patch_classes6_empty_sync_guard(c6)
             replacements["classes6.dex"] = c6
 
         if unlock_cards or rhr or night_raise_to_wake or hrv_active or hourly_charts:
@@ -6801,6 +7182,11 @@ def main():
         help="Cycling phantom-step removal + post-sync GPS moving time/avg speed + live GPS auto-pause/resume",
     )
     parser.add_argument(
+        "--xoss-companion",
+        action="store_true",
+        help="XOSS G+ Gen2 companion: suppress Watch 4S Spinning/Indoor cycle (type=18) Cloud/Strava upload + broadcast cycling HR sidecar",
+    )
+    parser.add_argument(
         "--voip-calls",
         action="store_true",
         help="VoIP incoming call alerts + wrist reject (WhatsApp, Messenger, Instagram, Telegram, Viber, Discord)",
@@ -6830,7 +7216,7 @@ def main():
 
     any_specific = (
         args.noclock or args.unlock_cards or args.rhr
-        or args.vitality_vo2 or args.night_raise_to_wake or args.cycling_fixes
+        or args.vitality_vo2 or args.night_raise_to_wake or args.cycling_fixes or args.xoss_companion
         or args.voip_calls or args.workout_analytics or args.hrv_active or args.hourly_charts
     )
     use_all = args.all or not any_specific
@@ -6840,6 +7226,7 @@ def main():
     do_pai_vo2 = use_all or args.vitality_vo2
     do_night_qv = use_all or args.night_raise_to_wake
     do_cycling = use_all or args.cycling_fixes
+    do_xoss = use_all or args.xoss_companion
     do_voip = use_all or args.voip_calls
     do_wa = use_all or args.workout_analytics
     do_ha = use_all or args.hrv_active
@@ -6847,7 +7234,7 @@ def main():
 
     out_path = args.out or (
         DEFAULT_OUT_FULL
-        if (do_unlock or do_rhr or do_pai_vo2 or do_night_qv or do_cycling or do_voip or do_wa or do_ha or do_hc)
+        if (do_unlock or do_rhr or do_pai_vo2 or do_night_qv or do_cycling or do_xoss or do_voip or do_wa or do_ha or do_hc)
         else DEFAULT_OUT_NOCLOCK
     )
 
@@ -6864,6 +7251,7 @@ def main():
         night_raise_to_wake=do_night_qv,
         night_hours=args.night_hours,
         cycling_fixes=do_cycling,
+        xoss_companion=do_xoss,
         voip_calls=do_voip,
         workout_analytics=do_wa,
         hrv_active=do_ha,

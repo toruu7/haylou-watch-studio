@@ -66,24 +66,32 @@ Computes the workout metrics Watch 4S leaves blank in `SportDetailActivity` (run
 ### 5b. Health Connect Sleep Zero-Duration Stage Fix *(always applied on `classes6.dex`)*
 Patches `HealthConnectManager$insertSleep$1.invokeSuspend` in-place to skip zero-duration or clamped-overflow sleep stages (`stageEnd <= stageStart`) before constructing `SleepSessionRecord$Stage`, preventing `IllegalArgumentException: startTime must be before endTime` when Watch 4S emits a 0-minute stage.
 
+### 5c. Empty BLE Sync Local DB Wipe Guard *(always applied on `classes6.dex`)*
+Patches `Lcom/liesheng/haylou/db/b;->invoke(Ljava/lang/Object;)Ljava/lang/Object;` in-place (`+0x0061 -> goto/16 +0x0190`) so an empty BLE health sync list `[]` (such as a 10-second BLE timeout while Watch 4S transfers a multi-KB cycling GPS track) still clears UI refresh spinners via `HealthEmptyEvent` / `MutableSharedFlow`, but **never** executes `StepDataDao` / `HeartRateDataDao` / `Spo2Dao` / `StressDao` `.deleteForGeRecordData(...)` to wipe today's local Daily Activities row to `0`.
+
 ### 6. `--hrv-active` (Stress-Derived HRV & Standing Hours)
 - **HRV Engine**: Derives 30-minute HRV values (`HrvTable`) from Watch 4S's 24/7 PPG Stress and quiet HR readings.
 - **Active Hours Engine**: Populates `StepDataTable.activeItems[24]` for the 12-hour Active / Standing Hours tracker (30-day backfill + live refresh).
 
 ### 7. `--hourly-charts` (Native BLE `0x59` Step Histograms)
-Unlocks Watch 4S's native 30-minute hardware step histograms (`BLE 0x59` `queryStepsCategory`), populates hourly Steps, Calories & Exercise arrays, and unhides the **Day (`D`)** tabs and hourly bar charts across Daily Activities, Steps, Calories, and Home mini cards.
+Unlocks Watch 4S's native 30-minute hardware step histograms (`BLE 0x59` `queryStepsCategory`) while preserving stock `CRPBleConnection.syncStep()` (`this.c.g()` -> `BLE 0x10` today's `CRPStepInfo`), populates hourly Steps, Calories & Exercise arrays, and unhides the **Day (`D`)** tabs and hourly bar charts across Daily Activities, Steps, Calories, and Home mini cards.
 
 ### 8. `--night-raise-to-wake` (Scheduled Wrist-Wake Off at Night)
 Unhides **Device Settings → Do Not Disturb mode** and wires it exclusively to Watch 4S's **Raise-to-Wake schedule** (`BLE 0x72` `sendQuickViewTime`). Default window is `23:00–07:00` off (`07:00–23:00` active), keeping incoming calls and notifications enabled overnight while preventing accidental screen wakeups.
 
 ### 9. `--cycling-fixes` (Cycling Accuracy & Strava Compatibility)
 Three targeted fixes for Watch 4S cycling workouts:
-1. **Phantom Step Removal**: Strips handlebar-vibration steps during cycling windows using exact `0x59` 30-minute hardware overlap (persisted across midnight in local-only `SportTable.sportcounter`, with a `30 steps/min` fallback for older days) while preserving bike distance and calories.
+1. **Phantom Step Removal**: Strips handlebar-vibration steps during cycling windows using exact `0x59` 30-minute hardware overlap (persisted across midnight in local-only `SportTable.sportcounter`), clamping fresh `StepDataTable.baseSteps = -1 -> 0`, waiting for exact `0x59` overlap on today's row instead of blindly guessing `duration / 2`, flooring non-zero days at `>= 1` step so Room's `WHERE TOTAL_STEPS > 0` queries never hide today's card, and preserving bike distance and calories.
 2. **True Moving Time & Speed**: Recomputes true moving time and moving average speed across deduplicated `>30s` GPS stops while keeping `SportTable.points` intact so Strava's velocity curve stays smooth.
 3. **Live GPS Auto-Pause / Auto-Resume**: Automatically pauses phone-started cycling when speed drops below `3.6 km/h` for 5 seconds and resumes at `>= 5.4 km/h`.
 
 ### 10. `--voip-calls` (VoIP Incoming Call Alerts + Wrist Reject)
 Intercepts incoming call notifications from **WhatsApp, WhatsApp Business, Messenger, Instagram, Telegram, Viber, and Discord**, rings the Watch 4S with the real caller name over `BLE 0x41`, stops ringing automatically when answered/missed, and triggers the VoIP app's **Decline** action when rejected from the watch.
+
+### 11. `--xoss-companion` (XOSS G+ Gen2 Companion Integration)
+Hooks `CommonUtil.z` (pre-upload workout insert) and `SportRecordWidgetDataLoader.f` (Home refresh, 30-day scan) via `TestBleEventActivity$Companion.isDebugOta$annotations()` (swapped into `FcWatchControl._connectDevice`, `412w`):
+- **Indoor Cycle (`Spinning`, `type == 18`) Strava Duplicate Gate:** Marks `SportTable.isUpdate = true` **only** for `type == 18` (`Spinning`) so Watch 4S rides paired with an XOSS G+ Gen2 bike computer do not upload duplicates to Strava, while watch-only **Outdoor cycle (`type == 2`)**, **walks**, and **runs** continue auto-syncing to Strava untouched.
+- **Lossless HR Sidecar Broadcast:** Sends explicit broadcasts (`com.yingsheng.hayloufun.hr.sport` to `com.yingsheng.hayloufun.hr`, `FLAG_INCLUDE_STOPPED_PACKAGES`) containing raw `startTime`, `endTime`, `duration`, `type`, `hearrateInterval`, and `heartrate[]` for all cycling rides (`mainType == 2`) to the companion app in [`xoss-fit-merger/`](../xoss-fit-merger/README.md).
 
 ---
 

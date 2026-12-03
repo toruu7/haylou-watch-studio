@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### XOSS G+ Gen2 Companion App & Cycling Sync Fixes
+- Added standalone zero-Gradle Android companion app [`xoss-fit-merger/`](xoss-fit-merger/README.md) (`com.yingsheng.hayloufun.hr`, 27 JVM FIT/alignment unit tests): lossless binary `.fit` heart-rate injector (preserving XOSS `file_id`, `device_info`, barometric elevation, GPS, and developer fields with exact header + file CRC-16 recomputation), automatic timezone-drift alignment, live HR sparkline preview, 1-tap **Auto-upload to Strava when shared**, and automatic JSON HR backup/restore under `Downloads/XOSS_Merged/hr_backups/`.
+- Added `--xoss-companion` module to `scripts/patch_and_build_apk.py`: exports raw Watch 4S cycling HR sidecar broadcasts (`com.yingsheng.hayloufun.hr.sport`, 30-day backfill + live sync) and suppresses duplicate Strava uploads exclusively for Watch 4S **`Spinning` (`type == 18`)** while keeping watch-only Outdoor cycle (`type == 2`), runs, and walks auto-syncing to Strava.
+- Fixed cycling Daily Activities resetting Steps, Calories, Distance, and Exercise Time to `0`:
+  - Restored stock `CRPBleConnection.syncStep()` (`this.c.g()` -> `BLE 0x10`) before queueing `BLE 0x59` `queryStepsCategory(TODAY)` in `patch_classes3_hourly_charts`.
+  - Added `patch_classes6_empty_sync_guard` on `com.liesheng.haylou.db.b.invoke` so empty/timed-out BLE health syncs never wipe today's local Room SQLite rows via `deleteForGeRecordData`.
+  - Hardened `cleanStepTable` (`--cycling-fixes`): clamps fresh `StepDataTable.baseSteps = -1 -> 0`, waits for exact `BLE 0x59` hardware overlap on today's row instead of blindly subtracting `duration / 2`, and prevents reducing non-zero days below `1` step (avoiding `WHERE TOTAL_STEPS > 0` query lockouts).
+
 ## 2.0.0
 
 ### Pure-Python Haylou Fun APK Patcher & Health/BLE Suite
