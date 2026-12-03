@@ -114,11 +114,15 @@ public final class XossBleSyncService extends Service {
             String mac = XossSyncStore.getPairedMac(app);
             if (!mac.isEmpty()) {
                 filters.add(new ScanFilter.Builder().setDeviceAddress(mac.toUpperCase(java.util.Locale.US)).build());
+            } else {
+                filters.add(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(XossProtocol.SERVICE_XOSS)).build());
             }
-            filters.add(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(XossProtocol.SERVICE_XOSS)).build());
 
             ScanSettings settings = new ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+                    .setCallbackType(ScanSettings.CALLBACK_TYPE_FIRST_MATCH)
+                    .setMatchMode(ScanSettings.MATCH_MODE_STICKY)
+                    .setNumOfMatches(ScanSettings.MATCH_NUM_ONE_ADVERTISEMENT)
                     .build();
             int rc = scanner.startScan(filters, settings, pi);
             Log.i(TAG, "Registered passive XOSS BLE auto-scan for " + mac + " (rc=" + rc + ")");

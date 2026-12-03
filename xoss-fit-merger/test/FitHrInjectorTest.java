@@ -330,6 +330,9 @@ public final class FitHrInjectorTest {
                 "filelist.txt legacy parser");
         check(XossProtocol.looksLikeValidFit(rawFit) && !XossProtocol.looksLikeValidFit(new byte[32]),
                 "FIT magic header validation");
+        long parsedXossTs = XossProtocol.parseWorkoutTimestampMs("20261110195425.fit");
+        check(parsedXossTs > 1_700_000_000_000L && XossProtocol.parseWorkoutTimestampMs("workouts.json") == 0L,
+                "XOSS yyyyMMddHHmmss.fit filename timestamp parsing");
 
         System.out.println("ALL " + passed + " FIT + HR ALIGNER + XOSS BLE PROTOCOL UNIT TESTS PASSED!");
     }

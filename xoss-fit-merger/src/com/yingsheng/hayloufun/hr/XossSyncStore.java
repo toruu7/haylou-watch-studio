@@ -42,6 +42,8 @@ public final class XossSyncStore {
     private static final String KEY_LAST_SYNC_MS = "last_sync_ms";
     private static final String KEY_LAST_STATUS = "last_sync_status";
     private static final String KEY_LAST_SCAN_TRIGGER_MS = "last_scan_trigger_ms";
+    private static final String KEY_BASELINE_DONE = "baseline_done_v2";
+    private static final String KEY_SYNC_SINCE_MS = "sync_since_ms";
 
     public static final String CHANNEL_READY = "xoss_ride_ready";
     public static final String CHANNEL_SYNC = "xoss_ble_sync";
@@ -57,14 +59,71 @@ public final class XossSyncStore {
     }
 
     public static void savePairedDevice(Context ctx, String mac, String name) {
-        prefs(ctx).edit()
+        String prevMac = getPairedMac(ctx);
+        SharedPreferences.Editor ed = prefs(ctx).edit()
                 .putString(KEY_MAC, mac == null ? "" : mac.trim())
-                .putString(KEY_NAME, name == null || name.trim().isEmpty() ? "XOSS G+ Gen2" : name.trim())
-                .apply();
+                .putString(KEY_NAME, name == null || name.trim().isEmpty() ? "XOSS G+ Gen2" : name.trim());
+        // On a newly paired device, baseline all pre-existing rides first so old rides are skipped!
+        if (prevMac.isEmpty() || !prevMac.equalsIgnoreCase(mac == null ? "" : mac.trim())) {
+            ed.putBoolean(KEY_BASELINE_DONE, false);
+            ed.putLong(KEY_SYNC_SINCE_MS, System.currentTimeMillis() - 15L * 60_000L);
+        }
+        ed.apply();
     }
 
     public static void clearPairedDevice(Context ctx) {
-        prefs(ctx).edit().remove(KEY_MAC).remove(KEY_NAME).apply();
+        prefs(ctx).edit()
+                .remove(KEY_MAC)
+                .remove(KEY_NAME)
+                .putBoolean(KEY_BASELINE_DONE, false)
+                .apply();
+    }
+
+    public static boolean isBaselineDone(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_BASELINE_DONE, false);
+    }
+
+    public static void setBaselineDone(Context ctx, boolean done) {
+        prefs(ctx).edit().putBoolean(KEY_BASELINE_DONE, done).apply();
+    }
+
+    public static long getSyncSinceMs(Context ctx) {
+        return prefs(ctx).getLong(KEY_SYNC_SINCE_MS, 0L);
+    }
+
+    public static void resetBaselineToNow(Context ctx) {
+        clearPendingFits(ctx);
+        prefs(ctx).edit()
+                .putBoolean(KEY_BASELINE_DONE, false)
+                .putLong(KEY_SYNC_SINCE_MS, System.currentTimeMillis() - 5L * 60_000L)
+                .apply();
+    }
+
+    public static void markSyncedKeys(Context ctx, List<XossProtocol.WorkoutEntry> entries) {
+        Set<String> set = getSyncedKeys(ctx);
+        for (XossProtocol.WorkoutEntry e : entries) {
+            set.add(e.syncKey());
+        }
+        prefs(ctx).edit().putStringSet(KEY_SYNCED_KEYS, set).apply();
+    }
+
+    public static int clearPendingFits(Context ctx) {
+        int removed = 0;
+        File[] files = getPendingDir(ctx).listFiles();
+        if (files != null) {
+            for (File f : files) {
+                if (f.isFile() && f.delete()) removed++;
+            }
+        }
+        return removed;
+    }
+
+    public static void markUploadedReadyFile(Context ctx, String fileName) {
+        if (fileName == null || fileName.isEmpty()) return;
+        File f = new File(getReadyDir(ctx), sanitizeFileName(fileName));
+        if (f.isFile()) {
+            f.delete();
+        }
     }
 
     public static String getPairedMac(Context ctx) {

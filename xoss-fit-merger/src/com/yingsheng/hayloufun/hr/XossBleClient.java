@@ -132,14 +132,38 @@ public final class XossBleClient {
 
             // Order newest-first (filenames are timestamp-sorted ascending on XOSS)
             Collections.reverse(entries);
+
+            // First-time baseline: mark ALL pre-existing rides on the bike computer as already synced
+            // (so old historical rides already on Strava are NEVER downloaded or duplicated!).
+            if (!downloadAll && !XossSyncStore.isBaselineDone(ctx)) {
+                XossSyncStore.markSyncedKeys(ctx, entries);
+                XossSyncStore.clearPendingFits(ctx);
+                XossSyncStore.setBaselineDone(ctx, true);
+                String bMsg = String.format(Locale.US,
+                        "Skipped %d existing old ride(s) on XOSS — only new rides recorded from now on will sync.",
+                        entries.size());
+                Log.i(TAG, bMsg);
+                return new SyncResult(true, false, entries.size(), 0, downloaded, bMsg);
+            }
+
             Set<String> synced = XossSyncStore.getSyncedKeys(ctx);
+            long sinceMs = XossSyncStore.getSyncSinceMs(ctx);
             List<XossProtocol.WorkoutEntry> todo = new ArrayList<>();
             for (XossProtocol.WorkoutEntry e : entries) {
-                if (!synced.contains(e.syncKey())) {
-                    todo.add(e);
-                    if (!downloadAll && todo.size() >= MAX_NEW_PER_SYNC) {
-                        break;
+                if (synced.contains(e.syncKey())) {
+                    continue;
+                }
+                if (!downloadAll && sinceMs > 0L) {
+                    long rideTsMs = XossProtocol.parseWorkoutTimestampMs(e.fileName);
+                    if (rideTsMs > 0L && rideTsMs < sinceMs) {
+                        // Old ride recorded before setup/baseline — record as skipped so we never pull it
+                        XossSyncStore.markSyncedKey(ctx, e.syncKey());
+                        continue;
                     }
+                }
+                todo.add(e);
+                if (!downloadAll && todo.size() >= MAX_NEW_PER_SYNC) {
+                    break;
                 }
             }
 

@@ -388,6 +388,31 @@ public final class MainActivity extends Activity {
             }
         });
         cardBle.addView(btnUploadLatestReady);
+
+        Button btnSkipOld = makeButton("Skip Old Rides on XOSS (Clear Queue)", C_BTN_SEC, C_MUTED);
+        btnSkipOld.setTextSize(12f);
+        LinearLayout.LayoutParams sklp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sklp.topMargin = dp(8);
+        btnSkipOld.setLayoutParams(sklp);
+        btnSkipOld.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                int cleared = XossSyncStore.clearPendingFits(MainActivity.this);
+                File latestReady = XossSyncStore.getLatestReadyFit(MainActivity.this);
+                if (latestReady != null) {
+                    XossSyncStore.markUploadedReadyFile(MainActivity.this, latestReady.getName());
+                }
+                XossSyncStore.resetBaselineToNow(MainActivity.this);
+                XossSyncStore.setLastStatus(MainActivity.this,
+                        "Cleared " + cleared + " old cached ride(s). Next sync will mark all existing XOSS rides as skipped.", false);
+                refreshXossBleCard();
+                if (XossSyncStore.isPaired(MainActivity.this) && XossBleSyncService.hasBlePermissions(MainActivity.this)) {
+                    XossBleSyncService.requestSync(MainActivity.this, false);
+                }
+            }
+        });
+        cardBle.addView(btnSkipOld);
         root.addView(cardBle);
 
         // Card 1: XOSS .fit ride

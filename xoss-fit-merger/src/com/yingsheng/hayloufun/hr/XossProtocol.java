@@ -450,4 +450,37 @@ public final class XossProtocol {
         return bytes != null && bytes.length >= 16
                 && bytes[8] == '.' && bytes[9] == 'F' && bytes[10] == 'I' && bytes[11] == 'T';
     }
+
+    /**
+     * Parses XOSS workout filename timestamps ("yyyyMMddHHmmss.fit", e.g. "20261110195425.fit")
+     * into epoch milliseconds in the local timezone (returns 0 if filename is not timestamped).
+     */
+    public static long parseWorkoutTimestampMs(String fileName) {
+        if (fileName == null) return 0L;
+        String base = fileName.trim();
+        int slash = Math.max(base.lastIndexOf('/'), base.lastIndexOf('\\'));
+        if (slash >= 0) base = base.substring(slash + 1);
+        int dot = base.indexOf('.');
+        if (dot > 0) base = base.substring(0, dot);
+        if (base.length() < 14) return 0L;
+        for (int i = 0; i < 14; i++) {
+            char c = base.charAt(i);
+            if (c < '0' || c > '9') return 0L;
+        }
+        try {
+            int y = Integer.parseInt(base.substring(0, 4));
+            int mo = Integer.parseInt(base.substring(4, 6));
+            int d = Integer.parseInt(base.substring(6, 8));
+            int h = Integer.parseInt(base.substring(8, 10));
+            int mi = Integer.parseInt(base.substring(10, 12));
+            int s = Integer.parseInt(base.substring(12, 14));
+            if (y < 2015 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return 0L;
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.set(y, mo - 1, d, h, mi, s);
+            cal.set(java.util.Calendar.MILLISECOND, 0);
+            return cal.getTimeInMillis();
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
 }

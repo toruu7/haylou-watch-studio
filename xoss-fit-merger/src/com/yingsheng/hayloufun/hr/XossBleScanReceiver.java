@@ -18,7 +18,7 @@ public final class XossBleScanReceiver extends BroadcastReceiver {
 
     private static final String TAG = "XossBleScanReceiver";
     public static final String ACTION_BLE_FOUND = "com.yingsheng.hayloufun.hr.ACTION_XOSS_BLE_FOUND";
-    private static final long COOLDOWN_MS = 90_000L;
+    private static final long COOLDOWN_MS = 300_000L; // 5-minute cooldown between passive BLE wakeups
 
     @Override
     public void onReceive(Context context, Intent intent) {

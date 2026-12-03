@@ -175,8 +175,11 @@ public final class StravaWebUploadActivity extends Activity {
                     redirectedAfterLogin = true;
                     view.loadUrl(STRAVA_UPLOAD_URL);
                 } else if (url.contains("strava.com/activities/")) {
+                    if (stagedFileName != null && !stagedFileName.isEmpty()) {
+                        XossSyncStore.markUploadedReadyFile(StravaWebUploadActivity.this, stagedFileName);
+                    }
                     tvBanner.setTextColor(Color.parseColor("#3FB950"));
-                    tvBanner.setText("Uploaded to Strava! Tap 'Done' to return.");
+                    tvBanner.setText("Uploaded to Strava! Cleared from pending queue. Tap 'Done' to return.");
                 }
             }
         });
