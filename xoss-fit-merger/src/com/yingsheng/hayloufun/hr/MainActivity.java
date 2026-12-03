@@ -42,6 +42,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -396,21 +397,39 @@ public final class MainActivity extends Activity {
     // ── UI Construction ───────────────────────────────────────────────────────
 
     private void buildUi() {
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(C_BG);
+
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(C_BG);
         scroll.setFillViewport(true);
         scroll.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
         scroll.setVerticalScrollBarEnabled(false);
+        frame.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         final LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(14), dp(18), dp(32));
         scroll.addView(root);
 
+        // Apple Scroll Edge Fade Scrim (apple-design §12): smoothly masks scrolled content under the status bar
+        final View topEdgeScrim = new View(this);
+        GradientDrawable scrimBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#FF000000"), Color.parseColor("#E6000000"), Color.parseColor("#00000000")});
+        topEdgeScrim.setBackground(scrimBg);
+        topEdgeScrim.setClickable(false);
+        final FrameLayout.LayoutParams scrimLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP);
+        frame.addView(topEdgeScrim, scrimLp);
+
         if (Build.VERSION.SDK_INT >= 30) {
-            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            frame.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
                 root.setPadding(dp(18), sys.top + dp(12), dp(18), sys.bottom + dp(28));
+                scrimLp.height = sys.top + dp(16);
+                topEdgeScrim.setLayoutParams(scrimLp);
                 return insets;
             });
         }
@@ -1013,7 +1032,7 @@ public final class MainActivity extends Activity {
         tvStatus.setPadding(dp(6), dp(14), dp(6), dp(8));
         root.addView(tvStatus);
 
-        setContentView(scroll);
+        setContentView(frame);
     }
 
     private TextView makeTextAction(String label, int color) {
