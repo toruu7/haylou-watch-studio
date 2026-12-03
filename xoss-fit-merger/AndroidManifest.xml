@@ -1,14 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.yingsheng.hayloufun.hr"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    android:versionCode="2"
+    android:versionName="2.0.0">
 
     <uses-sdk
         android:minSdkVersion="26"
         android:targetSdkVersion="35" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
 
     <application
         android:allowBackup="true"
@@ -60,7 +78,7 @@
                 <data android:pathPattern=".*\\.FIT" />
             </intent-filter>
 
-            <!-- Strava OAuth2 callback (custom scheme + localhost host works with Strava default callback domain) -->
+            <!-- Optional paid Strava OAuth2 callback -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -70,6 +88,36 @@
                     android:host="localhost" />
             </intent-filter>
         </activity>
+
+        <!-- Built-in $0 Free Strava Web Uploader (auto-attaches staged merged .fit via MergedFitProvider) -->
+        <activity
+            android:name=".StravaWebUploadActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Short-lived BLE sync service for pulling new .fit files directly from XOSS G+ Gen2 -->
+        <service
+            android:name=".XossBleSyncService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- Passive hardware-offloaded BLE scan receiver + reboot re-registration -->
+        <receiver
+            android:name=".XossBleScanReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.yingsheng.hayloufun.hr.ACTION_XOSS_BLE_FOUND" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Serves staged merged .fit files privately to the embedded Strava WebView -->
+        <provider
+            android:name=".MergedFitProvider"
+            android:authorities="com.yingsheng.hayloufun.hr.fitprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- Receives lossless raw HR sidecar broadcasts from patched Haylou Fun v4.0.8 -->
         <receiver

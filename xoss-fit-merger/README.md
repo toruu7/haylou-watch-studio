@@ -1,6 +1,6 @@
 # XOSS FIT Merger (Android Companion App)
 
-Zero-cost, phone-only Android Share-Target companion app for combining **XOSS G+ Gen2** cycling `.fit` files (GPS, barometric elevation, speed, distance) with **Haylou Watch 4S** workout heart rate exported by the patched **Haylou Fun v4.0.8** APK (`--xoss-companion`), producing **one Strava activity** with zero duplicate uploads while keeping **walks, runs, and watch-only Outdoor cycle rides** auto-syncing to Strava.
+Zero-cost (**\$0**, no Strava subscription required), phone-only Android companion app for combining **XOSS G+ Gen2** cycling `.fit` files (GPS, barometric elevation, speed, distance) with **Haylou Watch 4S** workout heart rate exported by the patched **Haylou Fun v4.0.8** APK (`--xoss-companion`), producing **one Strava activity** with zero duplicate uploads while keeping **walks, runs, and watch-only Outdoor cycle rides** auto-syncing to Strava.
 
 ## How It Works
 
@@ -8,58 +8,62 @@ Zero-cost, phone-only Android Share-Target companion app for combining **XOSS G+
    - Marks Watch 4S **`Spinning` / Indoor cycle (`type == 18`)** workouts `SportTable.isUpdate = true` before Haylou Cloud upload, preventing duplicate Strava uploads while keeping local **Vitality/PAI**, **Training Load**, **Recovery Time**, and handlebar phantom-step stripping (`--cycling-fixes`) active.
    - Leaves **watch-only Outdoor cycle (`type == 2`)**, **walks**, **runs**, and all other workouts with `isUpdate = false` so they keep auto-syncing to Strava untouched.
    - Broadcasts raw workout heart rate (`startTime`, `endTime`, `duration`, `type`, `hearrateInterval`, `heartrate[]`) for all cycling rides (`mainType == 2`) directly to `com.yingsheng.hayloufun.hr` on watch sync and Haylou Fun Home refresh (last 30 days) — avoiding stock `HealthConnectManager`'s integer-division timestamp drift bug.
-   - Note: Haylou Cloud's `SportNetBean` has no client-side `noStrava` flag (Strava forwarding is decided server-side), so suppressing duplicate Strava uploads for `Spinning` also keeps those `Spinning` sessions local to your phone instead of uploading to Haylou Cloud.
 
-2. **XOSS FIT Merger APK (`com.yingsheng.hayloufun.hr`, ~84 KB, zero external dependencies):**
-   - Receives Watch 4S HR broadcasts in the background (`HrExportReceiver`) and stores recent sessions locally (`HrSessionStore`), automatically backing up every session as a plain JSON file to `Downloads/XOSS_Merged/hr_backups/hr_<date>_<timestamp>.json` via `MediaStore.Downloads` so your HR history survives uninstalling the app.
-   - Registers as an Android **Share Sheet** target (`ACTION_SEND` / `ACTION_VIEW`) for XOSS `.fit` exports.
-   - Performs lossless binary FIT HR injection (`FitHrInjector.java`): keeps XOSS `file_id`, `device_info` (preserving `XOSS G+ Gen2` as the Strava device name), barometric altitude, GPS, and developer fields verbatim; injects `record` field `3` (`heart_rate`, `uint8`, `0xFF` sentinel for gaps) plus `session`/`lap` avg/max HR; and recomputes exact 14-byte header CRC-16 and trailing file CRC-16.
-   - Previews alignment (`HR coverage %`, `Avg/Max/Min BPM`, live HR sparkline, auto timezone shift + manual offset fine-tuning) and supports optional **Auto-upload to Strava when shared** (uploads automatically when HR overlap is `>= 70%` and Strava is connected), plus **Save Merged .fit to Downloads** (`Downloads/XOSS_Merged/`) and **Restore HR Backup (.json)**.
+2. **XOSS FIT Merger v2.0 APK (`com.yingsheng.hayloufun.hr`, ~144 KB, zero external dependencies):**
+   - **Direct XOSS G+ Gen2 BLE Sync (no XOSS app needed):** Connects directly to the XOSS G+ Gen2 GATT service (`6e400001-b5a3-f393-e0a9-e50e24dcca9e`), checks `STATE_IDLE` (`0x04`) vs `STATE_MOTION` (`0xAC`) so active rides are never interrupted, reads `workouts.json` (with `filelist.txt` fallback), and downloads new `.fit` rides over XOSS YMODEM (`6e400002`/`6e400003`/`6e400004`, Garmin FIT/Modbus LSB-first CRC-16) **non-destructively** (originals stay on your bike computer).
+   - **Automatic background merge & notification:** Supports hardware-offloaded passive BLE wakeups (`BluetoothLeScanner` `PendingIntent`) + automatic Watch 4S HR broadcast pairing (works regardless of whether you sync Watch 4S or XOSS first). When HR overlap is `>= 70%`, injects HR losslessly, saves a backup copy to `Downloads/XOSS_Merged/`, and posts a 1-tap notification.
+   - **Built-in \$0 Free Strava Web Uploader (no Strava API subscription needed):** Loads `https://www.strava.com/upload/select` in a persistent-cookie `WebView` backed by a private read-only `MergedFitProvider` (`content://`). Tapping **`Choose Files`** automatically attaches the merged `.fit` file with **zero file picking**, preserving `XOSS G+ Gen2` as the Strava device name, full barometric altitude, and Watch 4S HR.
+   - **Share Sheet fallback + HR JSON Backup/Restore:** Still supports `Share / Export .fit` from the official XOSS app, automatically backs up every Watch 4S HR session to `Downloads/XOSS_Merged/hr_backups/hr_<date>_<timestamp>.json`, and lets you restore them via **Restore HR Backup (.json)**.
 
 ## One-Time Setup on Android
 
-1. Build and install both signed APKs:
-   - Patched Haylou Fun (`haylou-fun-v4-0-8-xoss-companion.apk` or `haylou-fun-v4-0-8-full-health.apk` built with `--all` or `--xoss-companion`).
-   - Companion app (`xoss-fit-merger.apk`, ~84 KB).
-2. Open **XOSS FIT Merger** once so Android moves it out of initial stopped state, and exclude `XOSS FIT Merger` from aggressive battery optimization / Deep Sleep so background broadcasts from Haylou Fun deliver immediately (`adb shell dumpsys deviceidle whitelist +com.yingsheng.hayloufun.hr`).
-3. In the **XOSS app**, turn **OFF** automatic Strava sync (so XOSS does not upload an HR-less duplicate).
-4. **Optional (for 1-tap automatic Strava upload):**
-   - Visit `https://www.strava.com/settings/api` and create a personal app.
-   - Set **Authorization Callback Domain** to `localhost`.
-   - Tap **Strava Setup** in XOSS FIT Merger, enter your **Client ID** and **Client Secret**, and tap **Connect Strava**.
-   - Enable **`Auto-upload to Strava when shared (if HR coverage >= 70%)`**.
-   - *(Even without Strava API setup, **Save Merged .fit to Downloads** + **Open strava.com/upload/select** works immediately.)*
+1. Install both signed APKs:
+   - Patched Haylou Fun (`haylou-fun-v4-0-8-xoss-companion.apk` or `haylou-fun-v4-0-8-full-health.apk`).
+   - Companion app (`xoss-fit-merger.apk`, ~144 KB).
+2. Open **XOSS FIT Merger**:
+   - Grant **Nearby Devices (Bluetooth)** and **Notifications** permissions when prompted, and exclude `XOSS FIT Merger` from Samsung Deep Sleep / battery optimization (`adb shell dumpsys deviceidle whitelist +com.yingsheng.hayloufun.hr`).
+   - Power on your **XOSS G+ Gen2**, tap **`Pair XOSS G+ Gen2`**, select your unit, and leave **`Auto-sync XOSS over BLE when unit powers on`** enabled.
+   - Tap **`Free Strava`** (top-right) once and sign into your free Strava account using your Strava **email + password** or **email login code** (Google blocks "Continue with Google" inside Android `WebView`s; cookies stay saved afterward).
+3. In the official **XOSS app**:
+   - Turn **OFF** automatic Strava sync (prevents HR-less duplicates).
+   - Turn **OFF** background auto-sync so the XOSS app does not compete with **XOSS FIT Merger** for the bike computer's single BLE connection. Keep the official XOSS app installed for occasional screen-layout edits, firmware updates, and AGPS (`offline.gnss`) updates.
 
-## Daily Ride Workflow (1-Tap Share)
+## Daily Ride Workflow (\$0, No XOSS App Needed)
 
 1. **Riding with XOSS G+ Gen2:** Start recording on **XOSS G+ Gen2**, and start **`Spinning`** (`type=18`, Watch 4S's English label for Indoor Cycling) on **Haylou Watch 4S** for live wrist BPM and local Vitality/PAI + Training Load.
-2. **Riding watch-only (no XOSS):** Start normal **Outdoor cycle** (`type=2`), **Walk**, or **Run** on Watch 4S — Haylou Fun syncs these directly to Strava as usual.
+2. **Riding watch-only (no XOSS):** Start normal **Outdoor cycle** (`type=2`), **Walk**, or **Run** on Watch 4S — Haylou Fun syncs these directly to Strava automatically.
 3. **After a XOSS + Watch 4S ride:**
-   - Sync Watch 4S in patched **Haylou Fun** (HR automatically exports to XOSS FIT Merger and backs up to `Downloads/XOSS_Merged/hr_backups/`).
-   - Sync your XOSS G+ Gen2 in the **XOSS app**, tap **Export / Share `.fit` → XOSS FIT Merger**.
-   - With Auto-upload enabled (and HR coverage `>= 70%`), the merged `.fit` saves to `Downloads/XOSS_Merged/` and uploads directly to Strava in one step.
+   - Stop & save the ride on XOSS G+ Gen2 (leave the unit powered on for ~15–30 seconds) and stop `Spinning` on Watch 4S.
+   - Open Haylou Fun to sync Watch 4S (or wait for Watch 4S sync); **XOSS FIT Merger** automatically pulls the new `.fit` over BLE, merges Watch 4S HR, saves to `Downloads/XOSS_Merged/`, and pops a notification.
+   - Tap the notification → tap **`Choose Files`** (merged `.fit` attaches automatically!) → tap **`Save & View`**.
+
+*(Strava API note: Strava now requires a paid Strava Subscription to create personal API apps at `strava.com/settings/api`. Optional OAuth API upload remains available under **`Strava API (Paid Sub)`** for subscribers, while the built-in Free Strava Web Uploader works at \$0 for every account.)*
 
 ## Backup & Restore
 
 - **Raw Watch 4S HR backups:** Automatically written to `Downloads/XOSS_Merged/hr_backups/hr_<yyyyMMdd_HHmm>_<startMs>.json`. Re-import any time via **Restore HR Backup (.json)** in XOSS FIT Merger.
 - **Merged `.fit` archive:** Every merged ride is written to `Downloads/XOSS_Merged/`.
+- **Original XOSS `.fit` files:** Never deleted from your XOSS G+ Gen2 by this app.
 
 ## Architecture & Source Files
 
-- `src/com/yingsheng/hayloufun/hr/FitHrInjector.java` — Zero-dependency binary FIT parser/rewriter (CRC-16 header & file recalculation, lossless record/session/lap HR injection, compressed timestamp & developer-field preservation).
-- `src/com/yingsheng/hayloufun/hr/HrAligner.java` — Timestamp alignment, automatic whole-hour timezone-drift detection, interpolation/nearest matching, gap sentinel handling, and summary stats.
-- `src/com/yingsheng/hayloufun/hr/HrExportReceiver.java` — Explicit broadcast receiver (`com.yingsheng.hayloufun.hr.sport`) ingesting Watch 4S cycling HR from patched Haylou Fun.
-- `src/com/yingsheng/hayloufun/hr/HrSessionStore.java` — Private session storage + automatic `MediaStore.Downloads` JSON backup & restore.
-- `src/com/yingsheng/hayloufun/hr/StravaClient.java` — OAuth2 (`xossfitmerger://localhost`) + token refresh + `.fit` multipart upload client.
-- `src/com/yingsheng/hayloufun/hr/MainActivity.java` — Share-target UI, HR sparkline preview, offset fine-tuning, Auto-upload on Share, and Backup Restore.
-- `test/FitHrInjectorTest.java` — Standalone 27-case JVM unit test suite covering binary FIT injection, CRC integrity, timezone drift, gaps, and edge cases.
+- `src/com/yingsheng/hayloufun/hr/XossProtocol.java` — Pure-Java XOSS GATT UUIDs, `XLinkCommand` XOR framing, Garmin FIT/Modbus LSB-first CRC-16, chunked YMODEM (`SOH`/`STX`/`EOT`) reassembler, Block 0 header parser, and `workouts.json` / `filelist.txt` parsers.
+- `src/com/yingsheng/hayloufun/hr/XossBleClient.java` — Direct Android BLE GATT + YMODEM downloader with `STATE_MOTION` safety check (never interrupts active rides).
+- `src/com/yingsheng/hayloufun/hr/XossBleSyncService.java` & `XossBleScanReceiver.java` — `connectedDevice` foreground sync service + passive hardware-offloaded BLE discovery (`PendingIntent`) + reboot re-registration.
+- `src/com/yingsheng/hayloufun/hr/XossSyncStore.java` — Paired device store, deduplicated pending `.fit` queue, auto-merge engine, `Downloads/XOSS_Merged/` archiver, and notifications.
+- `src/com/yingsheng/hayloufun/hr/MergedFitProvider.java` & `StravaWebUploadActivity.java` — Private `ContentProvider` + embedded persistent-cookie Strava web uploader with automatic `onShowFileChooser` `.fit` injection.
+- `src/com/yingsheng/hayloufun/hr/FitHrInjector.java` — Zero-dependency binary FIT parser/rewriter (exact header & file CRC-16 recalculation, lossless record/session/lap HR injection).
+- `src/com/yingsheng/hayloufun/hr/HrAligner.java` — Timestamp alignment, automatic whole-hour timezone-drift detection, interpolation/nearest matching, gap sentinel handling.
+- `src/com/yingsheng/hayloufun/hr/HrExportReceiver.java` & `HrSessionStore.java` — Watch 4S HR broadcast ingestion + automatic JSON backup/restore + auto-merge trigger.
+- `src/com/yingsheng/hayloufun/hr/MainActivity.java` — Direct BLE pairing/sync UI, HR sparkline preview, offset fine-tuning, and Free Strava Uploader launch.
+- `test/FitHrInjectorTest.java` — Standalone 40-case JVM unit test suite covering binary FIT injection, CRC integrity, timezone drift, XOSS command XOR framing, chunked YMODEM reassembly, Block 0 headers, and `workouts.json`/`filelist.txt` parsing.
 
 ## Building & Testing Locally
 
 Requires JDK 11+ (`JAVA_HOME`) and Android SDK Build-Tools + Platform (`ANDROID_HOME`), with zero Gradle required:
 
 ```bash
-# Runs all 27 JVM unit tests, compiles resources & Java, dexes with d8,
+# Runs all 40 JVM unit tests, compiles resources & Java, dexes with d8,
 # 4KB-aligns & signs with pure-Python v2/v3 signer, and runs SDK apksigner verify:
 python xoss-fit-merger/build_apk.py
 ```

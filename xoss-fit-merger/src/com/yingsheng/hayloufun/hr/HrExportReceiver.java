@@ -9,12 +9,16 @@ import android.util.Log;
  * Receives explicit HR export broadcasts emitted by patched Haylou Fun v4.0.8
  * (action "com.yingsheng.hayloufun.hr.sport") whenever a Watch 4S cycling workout syncs
  * or Haylou Fun Home refreshes.
+ *
+ * Also checks whether a freshly pulled XOSS G+ Gen2 .fit file is waiting in the pending
+ * BLE queue (or triggers a quick BLE sync if XOSS G+ Gen2 is paired and powered on nearby).
  */
 public final class HrExportReceiver extends BroadcastReceiver {
 
     public static final String ACTION_HR_EXPORT = "com.yingsheng.hayloufun.hr.sport";
     public static final String ACTION_SESSIONS_UPDATED = "com.yingsheng.hayloufun.hr.SESSIONS_UPDATED";
     private static final String TAG = "XossFitMerger";
+    private static final long BLE_TRIGGER_COOLDOWN_MS = 60_000L;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -37,11 +41,35 @@ public final class HrExportReceiver extends BroadcastReceiver {
         HrAligner.HrSession session = new HrAligner.HrSession(
                 startTime, endTime, duration, sportType, hrInterval, hr, System.currentTimeMillis());
         boolean changed = HrSessionStore.save(context, session);
-        if (changed) {
-            Log.i(TAG, "Saved Watch 4S HR session: type=" + sportType + ", samples=" + hr.length + ", start=" + startTime);
-            Intent uiNotify = new Intent(ACTION_SESSIONS_UPDATED);
-            uiNotify.setPackage(context.getPackageName());
-            context.sendBroadcast(uiNotify);
+        if (!changed) {
+            return;
         }
+
+        Log.i(TAG, "Saved Watch 4S HR session: type=" + sportType + ", samples=" + hr.length + ", start=" + startTime);
+        Intent uiNotify = new Intent(ACTION_SESSIONS_UPDATED);
+        uiNotify.setPackage(context.getPackageName());
+        context.sendBroadcast(uiNotify);
+
+        // Run auto-merge check (and optional BLE sync trigger for recent rides) off the main thread
+        final Context appCtx = context.getApplicationContext();
+        final boolean isRecentRide = (System.currentTimeMillis() - startTime) < 6L * 3600_000L;
+        final PendingResult pr = goAsync();
+        new Thread(() -> {
+            try {
+                XossSyncStore.AutoMergeOutcome outcome = XossSyncStore.tryAutoMergePending(appCtx);
+                if (outcome.mergedCount == 0 && isRecentRide
+                        && XossSyncStore.isPaired(appCtx) && XossSyncStore.isAutoBleEnabled(appCtx)) {
+                    long now = System.currentTimeMillis();
+                    if ((now - XossSyncStore.getLastScanTriggerMs(appCtx)) >= BLE_TRIGGER_COOLDOWN_MS) {
+                        XossSyncStore.setLastScanTriggerMs(appCtx, now);
+                        XossBleSyncService.requestSync(appCtx, false);
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Post-HR auto-merge check warning: " + t.getMessage());
+            } finally {
+                pr.finish();
+            }
+        }, "xoss-hr-merge").start();
     }
 }

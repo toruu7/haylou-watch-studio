@@ -1,5 +1,6 @@
 import com.yingsheng.hayloufun.hr.FitHrInjector;
 import com.yingsheng.hayloufun.hr.HrAligner;
+import com.yingsheng.hayloufun.hr.XossProtocol;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -251,6 +252,97 @@ public final class FitHrInjectorTest {
         check(rt != null && rt.startTimeMs == sess.startTimeMs && Arrays.equals(rt.heartrate, sess.heartrate),
                 "HrSession JSON round-trip");
 
-        System.out.println("ALL " + passed + " FIT + HR ALIGNER UNIT TESTS PASSED!");
+        // Test 6: XossProtocol XLinkCommand XOR framing & parsing
+        byte[] getWorkoutsCmd = XossProtocol.buildGetFileCommand("workouts.json");
+        check(getWorkoutsCmd.length == 15 && getWorkoutsCmd[0] == XossProtocol.CMD_GET_FILE,
+                "GET_FILE frame length & opcode");
+        XossProtocol.CommandFrame parsedCmd = XossProtocol.parseCommand(getWorkoutsCmd);
+        check(parsedCmd != null && parsedCmd.checksumValid
+                        && parsedCmd.opcode == XossProtocol.CMD_GET_FILE
+                        && "workouts.json".equals(new String(parsedCmd.payload, java.nio.charset.StandardCharsets.UTF_8)),
+                "GET_FILE command parse + XOR checksum valid");
+        byte[] badCmd = getWorkoutsCmd.clone();
+        badCmd[badCmd.length - 1] ^= 0x01;
+        XossProtocol.CommandFrame parsedBad = XossProtocol.parseCommand(badCmd);
+        check(parsedBad != null && !parsedBad.checksumValid, "Corrupted command checksum rejected");
+
+        byte[] reqState = XossProtocol.buildRequestStateCommand();
+        check(reqState.length == 2 && reqState[0] == (byte) 0xFF && reqState[1] == (byte) 0xFF,
+                "CMD_REQUEST_DEVICE_STATE frame [0xFF, 0xFF]");
+
+        // Test 7: XossProtocol YMODEM SOH (128B) + STX (1024B) chunked reassembly + big-endian FIT CRC-16
+        byte[] blk0Payload = new byte[128];
+        byte[] hdrStr = "workouts.json 512".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        System.arraycopy(hdrStr, 0, blk0Payload, 0, hdrStr.length);
+        byte[] sohPkt = buildYmodemPacket(XossProtocol.YM_SOH, 0, blk0Payload);
+        XossProtocol.YmodemPacketAssembler asm = new XossProtocol.YmodemPacketAssembler();
+        java.util.List<XossProtocol.YmodemPacket> collected = new java.util.ArrayList<>();
+        // Feed in 20-byte BLE MTU chunks!
+        for (int off = 0; off < sohPkt.length; off += 20) {
+            byte[] chunk = Arrays.copyOfRange(sohPkt, off, Math.min(sohPkt.length, off + 20));
+            collected.addAll(asm.feed(chunk));
+        }
+        check(collected.size() == 1 && collected.get(0).crcValid && collected.get(0).seq == 0,
+                "Fragmented 20B-MTU SOH packet reassembled with valid big-endian XOSS CRC-16");
+        XossProtocol.HeaderInfo h0 = XossProtocol.parseHeaderBlock0(collected.get(0).data);
+        check(h0 != null && "workouts.json".equals(h0.fileName) && h0.fileSize == 512L,
+                "XOSS space-separated Block 0 header parsed");
+
+        // Standard null-separated YMODEM Block 0 header fallback
+        byte[] nullHdr = new byte[128];
+        byte[] nh = "20261203.fit\u000048230\u0000".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        System.arraycopy(nh, 0, nullHdr, 0, nh.length);
+        XossProtocol.HeaderInfo hNull = XossProtocol.parseHeaderBlock0(nullHdr);
+        check(hNull != null && "20261203.fit".equals(hNull.fileName) && hNull.fileSize == 48230L,
+                "Null-separated Block 0 header parsed");
+
+        // STX 1024-byte packet + corrupted CRC detection + EOT detection
+        byte[] data1024 = new byte[1024];
+        for (int i = 0; i < data1024.length; i++) data1024[i] = (byte) ((i * 37) & 0xFF);
+        byte[] stxPkt = buildYmodemPacket(XossProtocol.YM_STX, 1, data1024);
+        collected.clear();
+        for (int off = 0; off < stxPkt.length; off += 244) {
+            collected.addAll(asm.feed(Arrays.copyOfRange(stxPkt, off, Math.min(stxPkt.length, off + 244))));
+        }
+        check(collected.size() == 1 && collected.get(0).crcValid && collected.get(0).seq == 1
+                        && Arrays.equals(collected.get(0).data, data1024),
+                "STX 1024B YMODEM packet reassembled and payload matched");
+
+        byte[] corruptStx = stxPkt.clone();
+        corruptStx[50] ^= 0x55;
+        java.util.List<XossProtocol.YmodemPacket> badList = asm.feed(corruptStx);
+        check(badList.size() == 1 && !badList.get(0).crcValid, "Corrupted STX CRC rejected");
+
+        java.util.List<XossProtocol.YmodemPacket> eotList = asm.feed(new byte[]{XossProtocol.YM_EOT});
+        check(eotList.size() == 1 && eotList.get(0).isEot, "Single-byte EOT detected");
+
+        // Test 8: workouts.json & legacy filelist.txt parsers + FIT header check
+        String sampleJson = "{\"device_model\":\"G+ Gen2\",\"workouts\":[[202612010759,48230,0],[\"202612030800\",12040,1],[999,0,0]]}";
+        java.util.List<XossProtocol.WorkoutEntry> wList = XossProtocol.parseWorkoutsJson(sampleJson);
+        check(wList.size() == 2
+                        && "202612010759.fit".equals(wList.get(0).fileName) && wList.get(0).size == 48230L
+                        && "202612030800.fit".equals(wList.get(1).fileName) && wList.get(1).size == 12040L,
+                "workouts.json parsed (skipping zero-size broken entry)");
+
+        String sampleTxt = "20261201_0759.fit 48230 0\n20261203_0800.fit 12040 1\nbadline\n";
+        java.util.List<XossProtocol.WorkoutEntry> legacyList = XossProtocol.parseFilelistTxt(sampleTxt);
+        check(legacyList.size() == 2 && "20261203_0800.fit".equals(legacyList.get(1).fileName),
+                "filelist.txt legacy parser");
+        check(XossProtocol.looksLikeValidFit(rawFit) && !XossProtocol.looksLikeValidFit(new byte[32]),
+                "FIT magic header validation");
+
+        System.out.println("ALL " + passed + " FIT + HR ALIGNER + XOSS BLE PROTOCOL UNIT TESTS PASSED!");
+    }
+
+    private static byte[] buildYmodemPacket(byte header, int seq, byte[] payload) {
+        byte[] pkt = new byte[3 + payload.length + 2];
+        pkt[0] = header;
+        pkt[1] = (byte) (seq & 0xFF);
+        pkt[2] = (byte) ((~seq) & 0xFF);
+        System.arraycopy(payload, 0, pkt, 3, payload.length);
+        int crc = XossProtocol.crc16(payload, 0, payload.length);
+        pkt[3 + payload.length] = (byte) ((crc >> 8) & 0xFF);
+        pkt[4 + payload.length] = (byte) (crc & 0xFF);
+        return pkt;
     }
 }

@@ -1,0 +1,453 @@
+package com.yingsheng.hayloufun.hr;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * Pure-Java implementation of the XOSS G+ Gen2 / XOSS XLink BLE wire protocol
+ * (verified byte-for-byte against co.xoss xlink BLE service and YMODEM stack).
+ *
+ * Zero Android dependencies so every framing, CRC-16, YMODEM reassembly, and
+ * workout-list parser path can be unit-tested directly on the JVM.
+ */
+public final class XossProtocol {
+
+    private XossProtocol() {}
+
+    // Primary XOSS GATT service & characteristics (Nordic UART-derived UUID space)
+    public static final UUID SERVICE_XOSS = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
+    public static final UUID CHAR_YMODEM_SEND = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
+    public static final UUID CHAR_YMODEM_RECV = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e");
+    public static final UUID CHAR_CMD = UUID.fromString("6e400004-b5a3-f393-e0a9-e50e24dcca9e");
+    public static final UUID CHAR_FEATURES = UUID.fromString("6e400005-b5a3-f393-e0a9-e50e24dcca9e");
+    public static final UUID CHAR_MACHINE_STATUS = UUID.fromString("6e400006-b5a3-f393-e0a9-e50e24dcca9e");
+    public static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+
+    // XLinkCommand opcodes (CHAR_CMD 6e400004)
+    public static final byte STATE_IDLE = 0x04;
+    public static final byte CMD_GET_FILE = 0x05;
+    public static final byte STATE_POSTING = 0x06;
+    public static final byte STATE_FILE_NOT_FOUND = 0x12;
+    public static final byte STATE_OUT_OF_MEMORY = 0x13;
+    public static final byte STATE_NOT_IDLE = 0x14;
+    public static final byte CMD_ABORT = 0x1F;
+    public static final byte STATE_MOTION = (byte) 0xAC;
+    public static final byte CMD_REQUEST_DEVICE_STATE = (byte) 0xFF;
+
+    // YMODEM control bytes (CHAR_YMODEM_SEND 6e400002 / CHAR_YMODEM_RECV 6e400003)
+    public static final byte YM_SOH = 0x01; // 128-byte payload (133 bytes total)
+    public static final byte YM_STX = 0x02; // 1024-byte payload (1029 bytes total)
+    public static final byte YM_EOT = 0x04;
+    public static final byte YM_ACK = 0x06;
+    public static final byte YM_NAK = 0x15;
+    public static final byte YM_CAN = 0x18;
+    public static final byte YM_C   = 0x43; // 'C'
+
+    public static final String FILE_WORKOUTS_JSON = "workouts.json";
+    public static final String FILE_WORKOUTS_LEGACY = "filelist.txt";
+
+    // XOSS YMODEM CRC-16 nibble lookup table (identical to Garmin FIT / Modbus LSB-first 0xA001)
+    private static final int[] CRC_TABLE = {
+            0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
+            0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400
+    };
+
+    /**
+     * Computes XOSS's 16-bit CRC over data[offset .. offset+length-1].
+     * Matches co.xoss vk.d.f(int, byte[]) exactly.
+     */
+    public static int crc16(byte[] data, int offset, int length) {
+        int crc = 0;
+        int end = Math.min(data.length, offset + length);
+        for (int i = offset; i < end; i++) {
+            int b = data[i] & 0xFF;
+            int tmp = CRC_TABLE[crc & 0x0F];
+            crc = ((crc >> 4) & 0x0FFF) ^ tmp ^ CRC_TABLE[b & 0x0F];
+            tmp = CRC_TABLE[crc & 0x0F];
+            crc = ((crc >> 4) & 0x0FFF) ^ tmp ^ CRC_TABLE[(b >> 4) & 0x0F];
+        }
+        return crc & 0xFFFF;
+    }
+
+    /**
+     * Builds an XLinkCommand frame: [opcode, ...payload, xorChecksum].
+     * xorChecksum = opcode ^ payload[0] ^ payload[1] ^ ...
+     */
+    public static byte[] buildCommand(byte opcode, byte[] payload) {
+        int payloadLen = payload == null ? 0 : payload.length;
+        byte[] frame = new byte[payloadLen + 2];
+        frame[0] = opcode;
+        int xor = opcode & 0xFF;
+        for (int i = 0; i < payloadLen; i++) {
+            frame[i + 1] = payload[i];
+            xor ^= (payload[i] & 0xFF);
+        }
+        frame[payloadLen + 1] = (byte) (xor & 0xFF);
+        return frame;
+    }
+
+    public static byte[] buildGetFileCommand(String fileName) {
+        return buildCommand(CMD_GET_FILE, fileName.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static byte[] buildRequestStateCommand() {
+        return buildCommand(CMD_REQUEST_DEVICE_STATE, null);
+    }
+
+    public static byte[] buildAbortCommand() {
+        return buildCommand(CMD_ABORT, null);
+    }
+
+    public static final class CommandFrame {
+        public final byte opcode;
+        public final byte[] payload;
+        public final byte checksum;
+        public final boolean checksumValid;
+
+        public CommandFrame(byte opcode, byte[] payload, byte checksum, boolean checksumValid) {
+            this.opcode = opcode;
+            this.payload = payload;
+            this.checksum = checksum;
+            this.checksumValid = checksumValid;
+        }
+    }
+
+    public static CommandFrame parseCommand(byte[] raw) {
+        if (raw == null || raw.length < 2) {
+            return null;
+        }
+        byte opcode = raw[0];
+        int payloadLen = raw.length - 2;
+        byte[] payload = new byte[payloadLen];
+        int xor = opcode & 0xFF;
+        for (int i = 0; i < payloadLen; i++) {
+            payload[i] = raw[i + 1];
+            xor ^= (raw[i + 1] & 0xFF);
+        }
+        byte chk = raw[raw.length - 1];
+        return new CommandFrame(opcode, payload, chk, (chk & 0xFF) == (xor & 0xFF));
+    }
+
+    public static final class YmodemPacket {
+        public final byte header;
+        public final int seq;
+        public final byte[] data;
+        public final boolean crcValid;
+        public final boolean isEot;
+
+        public YmodemPacket(byte header, int seq, byte[] data, boolean crcValid, boolean isEot) {
+            this.header = header;
+            this.seq = seq;
+            this.data = data;
+            this.crcValid = crcValid;
+            this.isEot = isEot;
+        }
+    }
+
+    /**
+     * Reassembles fragmented BLE notifications from CHAR_YMODEM_RECV (6e400003) into
+     * complete YMODEM SOH (133B), STX (1029B), or single-byte EOT (0x04) packets.
+     */
+    public static final class YmodemPacketAssembler {
+        private final ByteArrayOutputStream buf = new ByteArrayOutputStream(1040);
+        private int expectedSize = 0;
+
+        public void reset() {
+            buf.reset();
+            expectedSize = 0;
+        }
+
+        /**
+         * Feeds one BLE notification chunk and returns any completed packets (usually 0 or 1).
+         */
+        public List<YmodemPacket> feed(byte[] chunk) {
+            List<YmodemPacket> out = new ArrayList<>();
+            if (chunk == null || chunk.length == 0) {
+                return out;
+            }
+            int pos = 0;
+            while (pos < chunk.length) {
+                if (expectedSize == 0) {
+                    byte hdr = chunk[pos];
+                    if (hdr == YM_EOT) {
+                        out.add(new YmodemPacket(YM_EOT, 0, new byte[0], true, true));
+                        pos++;
+                        continue;
+                    } else if (hdr == YM_SOH) {
+                        expectedSize = 133;
+                        buf.reset();
+                    } else if (hdr == YM_STX) {
+                        expectedSize = 1029;
+                        buf.reset();
+                    } else if (hdr == YM_CAN) {
+                        out.add(new YmodemPacket(YM_CAN, 0, new byte[0], true, false));
+                        pos++;
+                        continue;
+                    } else {
+                        // Skip stray leading byte
+                        pos++;
+                        continue;
+                    }
+                }
+                int need = expectedSize - buf.size();
+                int take = Math.min(need, chunk.length - pos);
+                buf.write(chunk, pos, take);
+                pos += take;
+
+                if (buf.size() >= expectedSize) {
+                    byte[] pkt = buf.toByteArray();
+                    buf.reset();
+                    expectedSize = 0;
+                    out.add(decodePacket(pkt));
+                }
+            }
+            return out;
+        }
+
+        private static YmodemPacket decodePacket(byte[] pkt) {
+            byte hdr = pkt[0];
+            int seq = pkt[1] & 0xFF;
+            int invSeq = pkt[2] & 0xFF;
+            int payloadLen = (hdr == YM_STX) ? 1024 : 128;
+            byte[] payload = new byte[payloadLen];
+            System.arraycopy(pkt, 3, payload, 0, payloadLen);
+
+            int computedCrc = crc16(payload, 0, payloadLen);
+            // Verified against co.xoss rj.a.d: 2-byte CRC trailer is BIG-ENDIAN!
+            int rxHi = pkt[3 + payloadLen] & 0xFF;
+            int rxLo = pkt[4 + payloadLen] & 0xFF;
+            int rxCrc = (rxHi << 8) | rxLo;
+
+            boolean seqOk = ((seq + invSeq) & 0xFF) == 0xFF;
+            boolean crcOk = seqOk && (rxCrc == computedCrc);
+            return new YmodemPacket(hdr, seq, payload, crcOk, false);
+        }
+    }
+
+    public static final class HeaderInfo {
+        public final String fileName;
+        public final long fileSize;
+
+        public HeaderInfo(String fileName, long fileSize) {
+            this.fileName = fileName;
+            this.fileSize = fileSize;
+        }
+    }
+
+    /**
+     * Parses YMODEM Block 0 header payload.
+     * Supports BOTH XOSS space-separated format ("workouts.json 1234\0...")
+     * and standard YMODEM null-separated format ("workouts.json\01234\0...").
+     */
+    public static HeaderInfo parseHeaderBlock0(byte[] payload) {
+        if (payload == null || payload.length == 0) {
+            return null;
+        }
+        boolean anyNonZero = false;
+        for (byte b : payload) {
+            if (b != 0) {
+                anyNonZero = true;
+                break;
+            }
+        }
+        if (!anyNonZero) {
+            return null; // Empty termination packet
+        }
+
+        // Check for standard null-separated "filename\0size\0"
+        int firstZero = -1;
+        for (int i = 0; i < payload.length; i++) {
+            if (payload[i] == 0) {
+                firstZero = i;
+                break;
+            }
+        }
+        String firstPart = firstZero > 0
+                ? new String(payload, 0, firstZero, StandardCharsets.ISO_8859_1).trim()
+                : new String(payload, StandardCharsets.ISO_8859_1).trim();
+
+        // Format A (XOSS verified in vk.d.b): "filename size" separated by space
+        int sp = firstPart.indexOf(' ');
+        if (sp > 0) {
+            String name = firstPart.substring(0, sp).trim();
+            String rest = firstPart.substring(sp + 1).trim();
+            int sp2 = rest.indexOf(' ');
+            String sizeStr = sp2 > 0 ? rest.substring(0, sp2) : rest;
+            long size = parseLeadingLong(sizeStr);
+            if (!name.isEmpty() && size >= 0) {
+                return new HeaderInfo(name, size);
+            }
+        }
+
+        // Format B (standard YMODEM): "filename\0size..."
+        if (firstZero > 0 && firstZero + 1 < payload.length) {
+            int secondZero = firstZero + 1;
+            while (secondZero < payload.length && payload[secondZero] != 0) {
+                secondZero++;
+            }
+            String sizeToken = new String(payload, firstZero + 1, secondZero - (firstZero + 1), StandardCharsets.ISO_8859_1).trim();
+            int sp2 = sizeToken.indexOf(' ');
+            if (sp2 > 0) {
+                sizeToken = sizeToken.substring(0, sp2);
+            }
+            long size = parseLeadingLong(sizeToken);
+            if (!firstPart.isEmpty() && size >= 0) {
+                return new HeaderInfo(firstPart, size);
+            }
+        }
+        return null;
+    }
+
+    private static long parseLeadingLong(String s) {
+        if (s == null || s.isEmpty()) return -1L;
+        int end = 0;
+        while (end < s.length() && s.charAt(end) >= '0' && s.charAt(end) <= '9') {
+            end++;
+        }
+        if (end == 0) return -1L;
+        try {
+            return Long.parseLong(s.substring(0, end));
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    public static final class WorkoutEntry {
+        public final String fileName;
+        public final long size;
+        public final int state;
+
+        public WorkoutEntry(String fileName, long size, int state) {
+            this.fileName = fileName;
+            this.size = size;
+            this.state = state;
+        }
+
+        public String syncKey() {
+            return fileName + ":" + size;
+        }
+    }
+
+    /**
+     * Parses XOSS G+ Gen2 workouts.json (verified against WorkoutStruct$Companion.fromWorkoutList):
+     * {"workouts": [[id, size, state], ...]} where id may be numeric or quoted string.
+     * Appends ".fit" when absent and skips entries with size <= 0.
+     */
+    public static List<WorkoutEntry> parseWorkoutsJson(String json) {
+        List<WorkoutEntry> out = new ArrayList<>();
+        if (json == null || json.isEmpty()) {
+            return out;
+        }
+        int keyIdx = json.indexOf("\"workouts\"");
+        if (keyIdx < 0) {
+            return out;
+        }
+        int arrStart = json.indexOf('[', keyIdx);
+        if (arrStart < 0) {
+            return out;
+        }
+
+        // Scan nested [id, size, state] arrays inside "workouts": [...]
+        int depth = 0;
+        int itemStart = -1;
+        boolean inQuotes = false;
+        for (int i = arrStart; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"' && (i == 0 || json.charAt(i - 1) != '\\')) {
+                inQuotes = !inQuotes;
+                continue;
+            }
+            if (inQuotes) continue;
+            if (c == '[') {
+                depth++;
+                if (depth == 2) {
+                    itemStart = i + 1;
+                }
+            } else if (c == ']') {
+                if (depth == 2 && itemStart >= 0) {
+                    String inner = json.substring(itemStart, i).trim();
+                    WorkoutEntry e = parseWorkoutTuple(inner);
+                    if (e != null) {
+                        out.add(e);
+                    }
+                    itemStart = -1;
+                }
+                depth--;
+                if (depth == 0) {
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static WorkoutEntry parseWorkoutTuple(String inner) {
+        String[] parts = inner.split(",");
+        if (parts.length < 2) {
+            return null;
+        }
+        String rawId = parts[0].trim();
+        if (rawId.length() >= 2 && rawId.startsWith("\"") && rawId.endsWith("\"")) {
+            rawId = rawId.substring(1, rawId.length() - 1).trim();
+        }
+        if (rawId.isEmpty()) {
+            return null;
+        }
+        long size = parseLeadingLong(parts[1].trim());
+        if (size <= 0) {
+            return null;
+        }
+        int state = 0;
+        if (parts.length >= 3) {
+            long st = parseLeadingLong(parts[2].trim());
+            if (st >= 0) state = (int) st;
+        }
+        String fileName = rawId.toLowerCase(Locale.US).endsWith(".fit") ? rawId : (rawId + ".fit");
+        return new WorkoutEntry(fileName, size, state);
+    }
+
+    /**
+     * Parses legacy XOSS filelist.txt (space-separated lines: "<filename> <size> ...").
+     */
+    public static List<WorkoutEntry> parseFilelistTxt(String text) {
+        List<WorkoutEntry> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) {
+            return out;
+        }
+        String[] lines = text.split("\\r?\\n");
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            String[] toks = line.split("\\s+");
+            if (toks.length < 2) continue;
+            String name = toks[0].trim();
+            long size = parseLeadingLong(toks[1].trim());
+            if (!name.isEmpty() && name.toLowerCase(Locale.US).endsWith(".fit") && size > 0) {
+                out.add(new WorkoutEntry(name, size, 0));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Quick heuristic to identify XOSS / compatible bike computers by advertised name.
+     */
+    public static boolean looksLikeXossDevice(String name) {
+        if (name == null) return false;
+        String u = name.toUpperCase(Locale.US).trim();
+        return u.startsWith("XOSS") || u.startsWith("G+") || u.startsWith("G2")
+                || u.startsWith("G N8") || u.contains("XOSS") || u.startsWith("CYCPLUS");
+    }
+
+    /**
+     * Validates that downloaded bytes begin with a genuine Garmin FIT header ("...FIT").
+     */
+    public static boolean looksLikeValidFit(byte[] bytes) {
+        return bytes != null && bytes.length >= 16
+                && bytes[8] == '.' && bytes[9] == 'F' && bytes[10] == 'I' && bytes[11] == 'T';
+    }
+}

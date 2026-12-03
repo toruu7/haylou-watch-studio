@@ -150,7 +150,7 @@ All patches are applied locally to **Haylou Fun v4.0.8** using pure Python (`scr
 | **Hourly Charts (`BLE 0x59`)** (`--hourly-charts`) | Pulls Watch 4S's built-in 30-minute hardware step history and unhides the **Day (`D`) hourly bar charts** for Steps, Calories, and Exercise across Home and Daily Activities. |
 | **Night Raise-to-Wake Off** (`--night-raise-to-wake`) | Unhides **Device Settings → DND mode** and wires it **only** to Watch 4S's wrist-wake schedule (default off `23:00–07:00`), so your watch screen won't light up in bed while calls and notifications still come through. |
 | **Cycling Fixes** (`--cycling-fixes`) | Removes fake handlebar-vibration steps counted during bike rides (using exact 30-min `0x59` overlap while keeping bike distance, calories, and non-zero step rows intact), calculates true moving time & average speed on synced GPS rides without breaking GPS tracks for Strava, and adds live GPS auto-pause/auto-resume (`<3.6 km/h` / `>=5.4 km/h`) for phone-started rides. |
-| **XOSS G+ Gen2 Companion** (`--xoss-companion`) | Pairs with [`xoss-fit-merger/`](xoss-fit-merger/README.md) to merge **XOSS G+ Gen2** `.fit` rides (GPS + barometric altitude) with lossless **Watch 4S** heart rate into one Strava upload (with 1-tap auto-upload & automatic `Downloads/XOSS_Merged/hr_backups/` backups). Suppresses Strava duplicates for Watch 4S **`Spinning`** (`type=18`) only while watch-only Outdoor cycling, runs, and walks keep auto-syncing to Strava. |
+| **XOSS G+ Gen2 Companion** (`--xoss-companion`) | Pairs with [`xoss-fit-merger/`](xoss-fit-merger/README.md) (v2.0) to pull **XOSS G+ Gen2** `.fit` rides directly over BLE (no XOSS app needed), merge lossless **Watch 4S** heart rate, back up HR to `Downloads/XOSS_Merged/hr_backups/`, and upload via the built-in **\$0 Free Strava Web Uploader** (no Strava API subscription required). Suppresses Strava duplicates for Watch 4S **`Spinning`** (`type=18`) only while watch-only Outdoor cycling, runs, and walks keep auto-syncing to Strava. |
 | **VoIP Call Alerts + Wrist Reject** (`--voip-calls`) | Rings your Watch 4S with the real caller's name for incoming **WhatsApp, WhatsApp Business, Messenger, Instagram, Telegram, Viber, and Discord** calls, stops ringing when answered/missed, and declines the call when you tap Reject on the watch. |
 
 ---
@@ -262,10 +262,10 @@ haylou-watch4s-watchface-maker/
 ├── tests/
 │   └── test_watch4s.py                # Automated compiler, DEX/APK signer & security tests
 ├── xoss-fit-merger/
-│   ├── build_apk.py                   # Zero-Gradle builder + 27-case JVM FIT/HR unit test runner
-│   ├── README.md                      # XOSS G+ Gen2 + Watch 4S companion app guide
-│   ├── src/                           # Lossless binary FIT HR injector, aligner, Strava & backup client
-│   └── test/                          # Standalone binary FIT + CRC-16 + alignment unit tests
+│   ├── build_apk.py                   # Zero-Gradle builder + 40-case JVM FIT/HR/BLE unit test runner
+│   ├── README.md                      # XOSS G+ Gen2 BLE sync + Free Strava Web Uploader guide
+│   ├── src/                           # Direct XOSS BLE YMODEM client, binary FIT HR injector, Free Strava WebView
+│   └── test/                          # Standalone binary FIT + CRC-16 + XOSS BLE protocol unit tests
 ├── docs/
 │   ├── apk_patcher_guide.md
 │   ├── firmware_teardown.md
