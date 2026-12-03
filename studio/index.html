@@ -961,7 +961,7 @@
           </div>
         </div>
         <div class="rs5-stage-note" id="rs5StageNote">
-          Haylou RS5 (<code>LS19</code> · 410×502) binary structure, CRC32, BE RGB565 RLE, glyph order, and hand headers match official <code>LS19001</code> dials byte-for-byte, but have <b>not been tested on physical RS5 hardware</b>. Watch 4S's ADB <code>ls25plate.bin</code> hook (<code>CrpWatchControlHelper</code>) does not apply to RS5 (<code>HaylouWatchControlHelper</code>) — use <b>Download .bin</b> and flash with a compatible RS5 uploader.
+          Haylou RS5 (<code>LS19</code> · 410×502) binary structure, CRC32, BE RGB565 RLE, glyph order, and hand headers match official <code>LS19001</code> dials byte-for-byte. <b>Save &amp; Push</b> sends your dial to <code>cache/dial/rect_410x502/ls19plate.bin</code> for the patched Haylou Fun APK (<code>--noclock</code> · <code>UteWatchControlHelper</code> / YouCy hook), or use <b>Download .bin</b> to export directly. <i>(Not yet tested on physical RS5 hardware.)</i>
         </div>
       </section>
 
@@ -1711,7 +1711,7 @@
             </div>
 
             <div class="patch-flag-list" id="patchFlagList">
-              <label class="patch-flag"><input type="checkbox" value="--noclock" checked /><div><b>Watchface Sideload + FB Bypass</b><span>Suppresses 0xB0 clock overlay, bypasses FB signature, sideloads ls25plate.bin.</span></div></label>
+              <label class="patch-flag"><input type="checkbox" value="--noclock" checked /><div><b>Watchface Sideload + FB Bypass</b><span>Suppresses 0xB0 clock overlay, bypasses FB signature, sideloads Watch 4S (cache/ls25plate.bin) &amp; Haylou RS5 (cache/dial/rect_410x502/ls19plate.bin).</span></div></label>
               <label class="patch-flag"><input type="checkbox" value="--unlock-cards" checked /><div><b>Unlock Hidden Watch 4S Cards</b><span>PAI, VO2 Max, HRV, Standing Hours, HR Alert (0x87), Sleep Naps (0xBC).</span></div></label>
               <label class="patch-flag"><input type="checkbox" value="--rhr" checked /><div><b>Resting Heart Rate Card</b><span>Adds 3rd RHR card to Heart Rate Details (Day/Week/Month/Year).</span></div></label>
               <label class="patch-flag"><input type="checkbox" value="--vitality-vo2" checked /><div><b>Vitality (PAI) &amp; VO2 Max Engine</b><span>On-device 30-day backfill + live updates on BLE HR sync.</span></div></label>
@@ -2096,10 +2096,15 @@
 
       const pushBtn = document.getElementById("savePushBtn");
       const dlBtn = document.getElementById("downloadBinBtn");
-      if (pushBtn) pushBtn.style.display = isRs5 ? "none" : "inline-flex";
+      if (pushBtn) {
+        pushBtn.style.display = "inline-flex";
+        pushBtn.title = isRs5
+          ? "Compile RS5 .bin, save to Presets, and push to cache/dial/rect_410x502/ls19plate.bin"
+          : "Compile Watch 4S .bin, save to Presets, and push to cache/ls25plate.bin";
+      }
       if (dlBtn) {
-        dlBtn.classList.toggle("btn-primary", isRs5);
-        dlBtn.classList.toggle("btn-sm", !isRs5);
+        dlBtn.classList.remove("btn-primary");
+        dlBtn.classList.add("btn-sm");
       }
 
       X_INPUT_IDS.forEach(id => {
@@ -4503,9 +4508,10 @@
           const id = escapeHtml(p.id);
           const name = escapeHtml(p.name);
           const isRs5 = p.device === "rs5";
-          const primaryBtn = isRs5
-            ? `<button class="btn btn-primary" type="button" onclick="downloadPresetBin('${id}')">Download RS5 .bin</button>`
-            : `<button class="btn btn-primary" type="button" onclick="pushPreset('${id}', this)">Push to Watch</button>`;
+          const pushTitle = isRs5
+            ? "Push to cache/dial/rect_410x502/ls19plate.bin"
+            : "Push to cache/ls25plate.bin";
+          const primaryBtn = `<button class="btn btn-primary" type="button" title="${pushTitle}" onclick="pushPreset('${id}', this)">Push to Watch</button>`;
           return `
           <article class="face-tile">
             <div class="tile-watch ${isRs5 ? "rs5" : ""}"><img src="${escapeHtml(p.preview_url)}" alt="${name}" loading="lazy" /></div>
@@ -4521,7 +4527,8 @@
               ${primaryBtn}
               <button class="btn btn-sm" type="button" onclick="editPreset('${id}')">${p.editable ? "Edit" : "Open"}</button>
               <button class="btn btn-sm" type="button" onclick="duplicatePreset('${id}')">Copy</button>
-              ${isRs5 ? `<button class="btn btn-sm" type="button" onclick="exportPreset('${id}')">.face</button>` : `<button class="btn btn-sm" type="button" onclick="downloadPresetBin('${id}')">.bin</button><button class="btn btn-sm" type="button" onclick="exportPreset('${id}')">Export</button>`}
+              <button class="btn btn-sm" type="button" onclick="downloadPresetBin('${id}')">.bin</button>
+              <button class="btn btn-sm" type="button" onclick="exportPreset('${id}')">Export</button>
               <button class="btn btn-sm btn-danger" type="button" onclick="deletePreset('${id}')">Delete</button>
             </div>
             <div class="tile-quick-custom">

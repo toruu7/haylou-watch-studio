@@ -2195,6 +2195,11 @@ if __name__ == "__main__":
                         help="Compile a Studio config.json (auto-adapting Watch 4S configs to RS5 410x502)")
     parser.add_argument("-o", "--out", default=None, help="Output .bin path when using --compile")
     parser.add_argument("--save-preview", default=None, help="Optional PNG path to dump rendered/decoded 410x502 preview")
+    parser.add_argument(
+        "--push",
+        action="store_true",
+        help="Push the RS5 .bin via ADB to /sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin",
+    )
     args = parser.parse_args()
 
     if args.compile_cfg:
@@ -2216,6 +2221,10 @@ if __name__ == "__main__":
             sys.exit(1)
         if args.save_preview:
             print(f"Saved preview -> {args.save_preview}")
+        if args.push:
+            from watchface_bin_maker import push_bin_to_phone
+            if not push_bin_to_phone(out_path, device="rs5"):
+                sys.exit(1)
         sys.exit(0)
 
     if not args.bin_file:
@@ -2233,3 +2242,10 @@ if __name__ == "__main__":
     if args.save_preview:
         decode_rs5_bin_preview(args.bin_file).save(args.save_preview)
         print(f"Saved preview -> {args.save_preview}")
+    if args.push:
+        if not info["valid"]:
+            print("[-] Refusing to push invalid RS5 .bin.")
+            sys.exit(1)
+        from watchface_bin_maker import push_bin_to_phone
+        if not push_bin_to_phone(args.bin_file, device="rs5"):
+            sys.exit(1)

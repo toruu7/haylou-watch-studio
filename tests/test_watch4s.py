@@ -1398,6 +1398,215 @@ class TestHaylouRS5Support(unittest.TestCase):
                     self.assertIn(op, irs5["opcodes"], f"{name} RS5 missing {op}")
                 self.assertEqual(wc.decode_bin_preview(brs5).size, (410, 502))
 
+    def test_rs5_sideload_dest_path_and_adb_push_routing(self):
+        from unittest import mock
+        import rs5_compiler as rs5
+        import watchface_compiler as wc
+
+        rs5_cfg = {
+            "device": "rs5",
+            "background": {"mode": "solid", "color": "#060b14", "color2": "#102138"},
+            "digital_clock": {"enabled": True, "layout": "horizontal", "x": 205, "y": 220, "font_size": 72},
+        }
+        w4s_cfg = {
+            "device": "watch4s",
+            "background": {"mode": "gradient", "c1": "#08101c", "c2": "#13294b"},
+            "digital_clock": {"enabled": False},
+            "analog_hands": {"enabled": False},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            rs5_bin = os.path.join(td, "custom_rs5.bin")
+            w4s_bin = os.path.join(td, "custom_4s.bin")
+            rs5.compile_rs5_config_to_bin(rs5_cfg, rs5_bin)
+            wc.compile_config_to_bin(w4s_cfg, w4s_bin)
+
+            expected_rs5 = "/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin"
+            expected_w4s = "/sdcard/Android/data/com.yingsheng.hayloufun/cache/ls25plate.bin"
+
+            self.assertEqual(watchface_bin_maker.get_sideload_dest_path(device="rs5"), expected_rs5)
+            self.assertEqual(watchface_bin_maker.get_sideload_dest_path(device="LS19"), expected_rs5)
+            self.assertEqual(watchface_bin_maker.get_sideload_dest_path(device="watch4s"), expected_w4s)
+            self.assertEqual(watchface_bin_maker.get_sideload_dest_path(device="LS26"), expected_w4s)
+            # Auto-detection from .bin header when device=None must NEVER misroute RS5 to ls25plate.bin
+            self.assertEqual(watchface_bin_maker.get_sideload_dest_path(bin_path=rs5_bin), expected_rs5)
+            self.assertNotIn("ls25plate", watchface_bin_maker.get_sideload_dest_path(bin_path=rs5_bin))
+            self.assertEqual(watchface_bin_maker.get_sideload_dest_path(bin_path=w4s_bin), expected_w4s)
+
+            recorded = []
+
+            def fake_run(cmd, **kwargs):
+                recorded.append(list(cmd))
+                return mock.Mock(returncode=0, stdout="1 file pushed", stderr="")
+
+            with mock.patch.object(watchface_bin_maker, "find_adb", return_value="adb"), \
+                 mock.patch.object(watchface_bin_maker.subprocess, "run", side_effect=fake_run):
+                self.assertTrue(watchface_bin_maker.push_bin_to_phone(rs5_bin))
+                self.assertTrue(watchface_bin_maker.push_bin_to_phone(w4s_bin))
+
+            self.assertEqual(recorded[0], ["adb", "shell", "mkdir", "-p", "/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502"])
+            self.assertEqual(recorded[1], ["adb", "push", rs5_bin, expected_rs5])
+            self.assertEqual(recorded[2], ["adb", "shell", "mkdir", "-p", "/sdcard/Android/data/com.yingsheng.hayloufun/cache"])
+            self.assertEqual(recorded[3], ["adb", "push", w4s_bin, expected_w4s])
+
+    def test_studio_save_and_push_new_rs5_watchface_uses_rect_cache_path(self):
+        import threading
+        import urllib.request
+        from unittest import mock
+
+        recorded = []
+
+        def fake_run(cmd, **kwargs):
+            recorded.append(list(cmd))
+            return mock.Mock(returncode=0, stdout="1 file pushed", stderr="")
+
+        expected_rs5 = "/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin"
+        expected_w4s = "/sdcard/Android/data/com.yingsheng.hayloufun/cache/ls25plate.bin"
+
+        with tempfile.TemporaryDirectory() as tmp_presets:
+            srv = studio_server.ThreadingHTTPServer(("127.0.0.1", 0), studio_server.StudioHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            base = f"http://127.0.0.1:{port}"
+            try:
+                with mock.patch.object(studio_server, "PRESETS_DIR", tmp_presets), \
+                     mock.patch.object(studio_server, "check_adb", return_value={"connected": True, "model": "TestPhone", "app_installed": True}), \
+                     mock.patch.object(watchface_bin_maker, "find_adb", return_value="adb"), \
+                     mock.patch.object(watchface_bin_maker.subprocess, "run", side_effect=fake_run):
+                    # 1. Save & Push a brand-new RS5 watchface
+                    rs5_cfg = {
+                        "device": "rs5",
+                        "background": {"mode": "solid", "color": "#060b14", "color2": "#102138"},
+                        "digital_clock": {"enabled": True, "layout": "horizontal", "x": 205, "y": 210, "font_size": 76},
+                    }
+                    req = urllib.request.Request(
+                        f"{base}/api/save-preset",
+                        data=json.dumps({"name": "New RS5 Face", "edit_id": "", "config": rs5_cfg, "push": True}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "Host": f"127.0.0.1:{port}"},
+                    )
+                    with urllib.request.urlopen(req, timeout=20) as r:
+                        save_res = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(save_res["ok"])
+                    self.assertEqual(save_res["device"], "rs5")
+                    self.assertTrue(save_res["pushed"])
+                    self.assertEqual(save_res["dest_path"], expected_rs5)
+                    self.assertIn("cache/dial/rect_410x502/ls19plate.bin", save_res["message"])
+                    self.assertEqual(recorded[0][-1], "/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502")
+                    self.assertEqual(recorded[1][-1], expected_rs5)
+                    self.assertNotIn("ls25plate", " ".join(recorded[1]))
+
+                    # 2. Push that saved RS5 preset via /api/push-preset
+                    recorded.clear()
+                    req = urllib.request.Request(
+                        f"{base}/api/push-preset",
+                        data=json.dumps({"id": save_res["id"]}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "Host": f"127.0.0.1:{port}"},
+                    )
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        push_res = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(push_res["ok"])
+                    self.assertEqual(push_res["device"], "rs5")
+                    self.assertEqual(push_res["dest_path"], expected_rs5)
+                    self.assertEqual(recorded[0][-1], "/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502")
+                    self.assertEqual(recorded[1][-1], expected_rs5)
+
+                    # 3. Verify Watch 4S Save & Push still targets cache/ls25plate.bin
+                    recorded.clear()
+                    w4s_cfg = {
+                        "device": "watch4s",
+                        "background": {"mode": "gradient", "c1": "#08101c", "c2": "#13294b"},
+                        "digital_clock": {"enabled": False},
+                        "analog_hands": {"enabled": False},
+                    }
+                    req = urllib.request.Request(
+                        f"{base}/api/save-preset",
+                        data=json.dumps({"name": "New 4S Face", "edit_id": "", "config": w4s_cfg, "push": True}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "Host": f"127.0.0.1:{port}"},
+                    )
+                    with urllib.request.urlopen(req, timeout=20) as r:
+                        w4s_res = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(w4s_res["ok"])
+                    self.assertEqual(w4s_res["device"], "watch4s")
+                    self.assertTrue(w4s_res["pushed"])
+                    self.assertEqual(w4s_res["dest_path"], expected_w4s)
+                    self.assertEqual(recorded[1][-1], expected_w4s)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_apk_patcher_rs5_sideload_hooks_and_all_module_compatibility(self):
+        base_apk = os.path.abspath(os.path.join(REPO_ROOT, "..", "installed_base.apk"))
+        if not os.path.isfile(base_apk):
+            self.skipTest("installed_base.apk not present locally")
+
+        import patch_and_build_apk as pba
+
+        with zipfile.ZipFile(base_apk, "r") as zf:
+            c6_orig = zf.read("classes6.dex")
+            c7_orig = zf.read("classes7.dex")
+
+        # 1. classes6.dex: RS5 DIY deleteAllInDir NOPed in sideload mode, restored in capture mode, idempotent
+        c6_s1 = pba.patch_classes6_sideload(c6_orig, mode="sideload")
+        c6_s2 = pba.patch_classes6_sideload(c6_s1, mode="sideload")
+        self.assertEqual(c6_s1, c6_s2)
+        c6_cap = pba.patch_classes6_sideload(c6_s1, mode="capture")
+        self.assertEqual(pba.patch_classes6_sideload(c6_cap, mode="sideload"), c6_s1)
+
+        d6 = dex_patcher_lib.DexFile(c6_s1)
+        m_df = d6.find_method_info(
+            "Lcom/liesheng/module_device/dial/helper/d;",
+            "Lcom/liesheng/module_device/dial/helper/d;->f(Lcom/yingsheng/protocol/data/bean/WatchFaceInfo;)V",
+        )
+        df_off = m_df["code_off"] + 16 + 0x5B * 2
+        self.assertEqual(c6_s1[df_off : df_off + 6], b"\x00" * 6)
+        self.assertEqual(c6_cap[df_off : df_off + 6], bytes([0x71, 0x10, 0x3F, 0x0C, 0x05, 0x00]))
+
+        # 2. classes7.dex: RS5 UteWatchControlHelper sideload + capture + idempotency + payload check
+        c7_s1 = pba.patch_classes7_rs5_sideload(c7_orig, mode="sideload")
+        c7_s2 = pba.patch_classes7_rs5_sideload(c7_s1, mode="sideload")
+        self.assertEqual(c7_s1, c7_s2)
+        c7_cap = pba.patch_classes7_rs5_sideload(c7_s1, mode="capture")
+        self.assertEqual(pba.patch_classes7_rs5_sideload(c7_cap, mode="capture"), c7_cap)
+        self.assertEqual(pba.patch_classes7_rs5_sideload(c7_cap, mode="sideload"), c7_s1)
+
+        d7 = dex_patcher_lib.DexFile(c7_s1)
+        m_sp4 = d7.find_method_info(
+            "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendPlate$4;",
+            "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendPlate$4;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;",
+        )
+        sp4_off = m_sp4["code_off"] + 16 + 0x0C * 2
+        self.assertEqual(c7_s1[sp4_off : sp4_off + 4], bytes([0x29, 0x00, 0x29, 0x00]))
+        self.assertEqual(c7_cap[sp4_off : sp4_off + 4], bytes([0x38, 0x09, 0x29, 0x00]))
+
+        m_sbf = d7.find_method_info(
+            "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;",
+            "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;",
+        )
+        m_qq = d7.find_method_info(
+            "Lcom/tencent/connect/emotion/QQEmotion;",
+            "Lcom/tencent/connect/emotion/QQEmotion;->setEmotions(Landroid/app/Activity;Ljava/util/ArrayList;Lcom/tencent/tauth/IUiListener;)V",
+        )
+        self.assertEqual(m_sbf["insns_size"], 354)
+        self.assertEqual(m_qq["insns_size"], 110)
+        self.assertEqual(c7_s1[m_qq["code_off"] + 16 : m_qq["code_off"] + 18], b"\x0e\x00")
+        self.assertIn(b"dial/rect_410x502/ls19plate.bin", c7_s1[m_sbf["code_off"] : m_sbf["code_off"] + 16 + 354 * 2])
+
+        # 3. Verify zero-collision compatibility with all other classes7.dex patch modules
+        c7_all = pba.patch_classes7_unlock_cards(c7_s1)
+        c7_all = pba.patch_classes7_hrv_active(c7_all)
+        c7_all = pba.patch_classes7_hourly_charts(c7_all)
+        c7_all = pba.patch_classes7_rhr(c7_all)
+        c7_all = pba.patch_classes7_night_quickview(c7_all)
+        self.assertEqual(struct.unpack_from("<I", c7_all, 8)[0], zlib.adler32(c7_all[12:]) & 0xFFFFFFFF)
+        self.assertEqual(c7_all[12:32], hashlib.sha1(c7_all[32:]).digest())
+        d7_all = dex_patcher_lib.DexFile(c7_all)
+        m_sbf_all = d7_all.find_method_info(
+            "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;",
+            "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;",
+        )
+        self.assertEqual(m_sbf_all["code_off"], m_sbf["code_off"])
+        self.assertIn(b"dial/rect_410x502/ls19plate.bin", c7_all[m_sbf_all["code_off"] : m_sbf_all["code_off"] + 16 + 354 * 2])
+
 
 class TestWatchBatteryStats(unittest.TestCase):
     def test_decrypt_logan_and_parse_charge_drain_and_settings(self):

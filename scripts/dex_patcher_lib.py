@@ -301,6 +301,10 @@ class DalvikAssembler:
         assert 0 <= reg < 256
         self.items.append(("branch31t", 0x26, reg, target))
 
+    def throw_exc(self, reg: int):
+        assert 0 <= reg < 256
+        self.items.append(("words", [0x27 | (reg << 8)]))
+
     def array_data_bytes(self, label_name: str, raw: bytes):
         self.items.append(("array_data", label_name, bytes(raw)))
 
@@ -331,6 +335,10 @@ class DalvikAssembler:
     def iget_boolean(self, dst: int, obj: int, field_idx: int):
         assert 0 <= dst < 16 and 0 <= obj < 16 and 0 <= field_idx < 65536
         self.items.append(("words", [0x55 | ((dst | (obj << 4)) << 8), field_idx]))
+
+    def iput(self, src: int, obj: int, field_idx: int):
+        assert 0 <= src < 16 and 0 <= obj < 16 and 0 <= field_idx < 65536
+        self.items.append(("words", [0x59 | ((src | (obj << 4)) << 8), field_idx]))
 
     def sget_object(self, dst: int, field_idx: int):
         assert 0 <= dst < 256 and 0 <= field_idx < 65536

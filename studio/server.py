@@ -65,7 +65,7 @@ sys.path.insert(0, SCRIPTS_DIR)
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 from amazfit_unpacker import unpack_amazfit_bin
-from watchface_bin_maker import find_adb, push_bin_to_phone
+from watchface_bin_maker import find_adb, get_sideload_dest_path, push_bin_to_phone
 try:
     from watch_battery_stats import collect_from_adb as collect_watch_diagnostics
 except Exception:
@@ -1249,7 +1249,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self.send_json({"ok": False, "error": f"Compiler produced an invalid .bin: {info.get('errors')}"}, 500)
                     return
 
-                dev_id = "rs5" if is_rs5_config(resolved) else "watch4s"
+                dev_id = "rs5" if (is_rs5_config(resolved) or is_rs5_bin(raw_bin)) else "watch4s"
                 with open(os.path.join(pdir, "config.json"), "w", encoding="utf-8") as f:
                     json.dump(resolved, f, indent=2)
                 with open(os.path.join(pdir, "meta.json"), "w", encoding="utf-8") as f:
@@ -1257,30 +1257,34 @@ class StudioHandler(BaseHTTPRequestHandler):
                                "device": dev_id, "created_at": int(time.time())}, f, indent=2)
 
                 pushed = False
+                dest_path = get_sideload_dest_path(bin_path=bin_path, device=dev_id)
                 size_kb = round(len(raw_bin) / 1024.0, 1)
                 max_kb = round((RS5_MAX_BIN_BYTES if dev_id == "rs5" else MAX_WATCH_BIN_BYTES) / 1024.0, 0)
                 budget_note = "" if info["within_flash_budget"] else f" (Warning: >{int(max_kb)} KB flash budget)"
                 message = f"Saved '{name}' ({size_kb} KB) to Presets.{budget_note}"
                 if auto_push:
-                    if dev_id == "rs5":
-                        message = (
-                            f"Saved verified Haylou RS5 .bin '{name}' ({size_kb} KB). "
-                            "Use Download .bin to install on RS5 (USB ls25plate.bin sideload is Watch 4S only)."
-                        )
-                    elif not check_adb()["connected"]:
+                    if not check_adb()["connected"]:
                         message = f"Saved '{name}' ({size_kb} KB), but no phone is connected — push skipped."
                     else:
-                        adb = find_adb()
-                        subprocess.run([adb, "shell", "mkdir", "-p",
-                                        "/sdcard/Android/data/com.yingsheng.hayloufun/cache"],
-                                       capture_output=True)
-                        pushed = push_bin_to_phone(bin_path)
-                        message = (f"Saved & pushed '{name}' ({size_kb} KB)! Open Haylou Fun → Dial Center → install any free cloud dial."
-                                   if pushed else f"Saved '{name}', but the push failed — check the USB connection.")
+                        pushed = push_bin_to_phone(bin_path, device=dev_id)
+                        if pushed:
+                            if dev_id == "rs5":
+                                message = (
+                                    f"Saved & pushed RS5 dial '{name}' ({size_kb} KB) to cache/dial/rect_410x502/ls19plate.bin! "
+                                    "Open patched Haylou Fun → Dial Center → sync any free cloud dial (or DIY Watchface)."
+                                )
+                            else:
+                                message = (
+                                    f"Saved & pushed '{name}' ({size_kb} KB) to cache/ls25plate.bin! "
+                                    "Open Haylou Fun → Dial Center → install any free cloud dial."
+                                )
+                        else:
+                            message = f"Saved '{name}', but the push failed — check the USB connection."
                 self.send_json({
                     "ok": True,
                     "id": os.path.basename(pdir),
                     "device": dev_id,
+                    "dest_path": dest_path,
                     "pushed": pushed,
                     "size_kb": size_kb,
                     "within_flash_budget": info["within_flash_budget"],
@@ -1518,20 +1522,20 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Preset not found."}, 404)
                 return
             with open(bin_path, "rb") as bf:
-                if is_rs5_bin(bf.read()):
-                    self.send_json({
-                        "ok": False,
-                        "error": "This preset is compiled for Haylou RS5 (410×502). Watch 4S ADB ls25plate.bin push is not compatible — use Download .bin instead.",
-                    }, 400)
-                    return
+                raw_bin = bf.read()
+            dev_id = "rs5" if is_rs5_bin(raw_bin) else "watch4s"
+            dest_path = get_sideload_dest_path(bin_path=bin_path, device=dev_id)
             if not check_adb()["connected"]:
                 self.send_json({"ok": False, "error": "No phone connected — check USB and USB debugging."}, 400)
                 return
-            adb = find_adb()
-            subprocess.run([adb, "shell", "mkdir", "-p",
-                            "/sdcard/Android/data/com.yingsheng.hayloufun/cache"], capture_output=True)
-            if push_bin_to_phone(bin_path):
-                self.send_json({"ok": True, "message": "Pushed! Open Haylou Fun → Dial Center → install any free cloud dial."})
+            if push_bin_to_phone(bin_path, device=dev_id):
+                msg = (
+                    "Pushed RS5 dial to cache/dial/rect_410x502/ls19plate.bin! "
+                    "Open patched Haylou Fun → Dial Center → sync any free cloud dial (or DIY Watchface)."
+                    if dev_id == "rs5"
+                    else "Pushed to cache/ls25plate.bin! Open Haylou Fun → Dial Center → install any free cloud dial."
+                )
+                self.send_json({"ok": True, "device": dev_id, "dest_path": dest_path, "message": msg})
             else:
                 self.send_json({"ok": False, "error": "ADB push failed — unlock the phone and try again."}, 500)
 

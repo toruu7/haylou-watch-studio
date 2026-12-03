@@ -12,7 +12,7 @@ An all-in-one, **point-and-click Watchface Studio** for both the **Haylou Watch 
 - **100% safe & reversible** — never flashes watch firmware or bootloaders. Everything installs through the watch's official cloud watchface slot, and switching faces on the watch restores stock dials instantly.
 - **No Java or Android Studio required** — runs purely on Python.
 
-> **Important note for Haylou RS5 (`LS19`) users:** While the generated `.bin` structure, CRC32, big-endian RGB565 RLE, glyph order (`"-./0123456789:"`), and analog hand headers match official `LS19001` binaries byte-for-byte (verified against **151** official cloud headers and **32** full binary decodes), it has **not been tested on physical Haylou RS5 hardware**, and Watch 4S's ADB `ls25plate.bin` sideload hook (`CrpWatchControlHelper`) does **not** apply to Haylou RS5 (`HaylouWatchControlHelper`). RS5 users should use **Download `.bin`** in Studio (or Gallery) and flash with a compatible RS5 uploader (or a future `HaylouWatchControlHelper` sideload hook).
+> **Important note for Haylou RS5 (`LS19`) users:** While the generated `.bin` structure, CRC32, big-endian RGB565 RLE, glyph order (`"-./0123456789:"`), and analog hand headers match official `LS19001` binaries byte-for-byte (verified against **151** official cloud headers and **32** full binary decodes), RS5 sideloading has **not been tested on physical Haylou RS5 hardware**. Haylou RS5 (`LS19`, `Watch152`) uses **`UteWatchControlHelper`** (YouCy / UTE protocol, `classes7.dex`) and the `cache/dial/rect_410x502/` directory — not Watch 4S's `CrpWatchControlHelper` (`cache/ls25plate.bin`). Both Studio's **Save & Push** / **Push to Watch** and the `--noclock` APK patch now target `/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin` for RS5 (while Watch 4S continues using `cache/ls25plate.bin`), and **Download `.bin`** remains available anytime.
 
 ![Watch 4S Studio Designer](docs/screenshots/studio_designer.png)
 
@@ -108,13 +108,13 @@ You only need to do this once so Haylou Fun accepts your custom watchfaces and i
 2. In Watchface Studio (**Designer** tab), either:
    - Pick any of the **28 built-in templates** in the left sidebar — **4 native Haylou RS5 templates** plus **24 Watch 4S templates** (like **Jaeger-LeCoultre Master Ultra Thin Moon**, **Breguet Classique 7137**, **Longines Heritage Classic Sector**, **Tissot PRX Powermatic 80**, **Seiko Presage · Mockingbird**, **Seiko Prospex · PADI Diver**, **Montrex Avanti**, **Alien Force · 5 Holograms**, **Pip-Boy 3000 · 4 Themes**, **16-Bit RPG Boss Battle**, **X-Ray Caseback Peeler**, **Tactical Weather HUD**, **Diver Chronograph**, **Fitness HUD**, or **Pure Photo (No Clock)**), **all of which work on both Watch 4S and Haylou RS5**, **or**
    - Upload your own photo, GIF, custom `.ttf`/`.otf` font, or even an Amazfit `.bin` watchface, and drag elements directly on the live watch preview.
-3. Click **`Save & Push`** (Watch 4S) or **`Download .bin`** (Watch 4S & RS5). Studio compiles your `.bin` file, validates CRC32 / opcodes / flash budget (`960 KB` Watch 4S · `1,040 KB` RS5), and saves it to your Gallery.
-4. Now pick up your phone and open **Haylou Fun** (with your Watch 4S connected):
+3. Click **`Save & Push`** (or **`Download .bin`**). Studio compiles your `.bin` file, validates CRC32 / opcodes / flash budget (`960 KB` Watch 4S · `1,040 KB` RS5), saves it to your Gallery, and pushes over USB ADB to `cache/ls25plate.bin` (Watch 4S) or `cache/dial/rect_410x502/ls19plate.bin` (Haylou RS5).
+4. Now pick up your phone and open the patched **Haylou Fun** app (with your watch connected):
    - Go to **Device → Dial Center / Watch Face Market**.
-   - Tap **any free cloud watchface** and tap **Sync / Install**.
-   - Instead of that stock dial, the patched app streams **your custom watchface** straight to the Watch 4S!
+   - Tap **any free cloud watchface** and tap **Sync / Install** *(on RS5, DIY Watchface sync also works)*.
+   - Instead of that stock dial, the patched app streams **your custom watchface** straight to the watch!
 
-> **Using Haylou RS5 (`LS19` · `410×502` Square)?** Switch the target device pill at the top of the Designer to **`Haylou RS5 · 410×502 Square`** — every inspector opcode badge updates automatically (`0x01..0x47`), and **both the 4 native RS5 templates and all 24 preexisting Watch 4S templates** adapt cleanly onto the `410×502` canvas (with uniform `410×410` circular dial fit, scaled custom hands, live RS5 gauges, `0x18` animated sprites, and active scene picking via **Simulate Watch Tap · Next Scene ↻** on tap-switch templates). Click **`Download .bin`** to export a bit-verified CRC32 + RLE RS5 binary. Watch 4S's ADB `ls25plate.bin` sideload hook (`CrpWatchControlHelper`) does not apply to RS5 (`HaylouWatchControlHelper`), and RS5 output has not yet been tested on physical RS5 hardware — flash the exported `.bin` with a compatible RS5 uploader or a future `HaylouWatchControlHelper` sideload hook.
+> **Using Haylou RS5 (`LS19` · `410×502` Square)?** Switch the target device pill at the top of the Designer to **`Haylou RS5 · 410×502 Square`** — every inspector opcode badge updates automatically (`0x01..0x47`), and **both the 4 native RS5 templates and all 24 preexisting Watch 4S templates** adapt cleanly onto the `410×502` canvas (with uniform `410×410` circular dial fit, scaled custom hands, live RS5 gauges, `0x18` animated sprites, and active scene picking via **Simulate Watch Tap · Next Scene ↻** on tap-switch templates). Click **`Save & Push`** to send your RS5 binary directly to `/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin` for the `--noclock` patched APK (`UteWatchControlHelper` hook), or **`Download .bin`** to export it. *(Note: RS5 sideloading has not yet been tested on physical RS5 hardware.)*
 
 ---
 
@@ -139,7 +139,7 @@ All patches are applied locally to **Haylou Fun v4.0.8** using pure Python (`scr
 
 | Module (CLI Flag) | Plain-English Summary of What It Does |
 | :--- | :--- |
-| **Watchface Sideloading + FB Login Fix** (`--noclock`) | Lets you load custom watchfaces through Dial Center, hides the stock clock overlay on photo dials, fixes the watchface free-space check (prevents Error Code 3 on larger custom dials), and fixes Facebook login on self-signed builds. |
+| **Watchface Sideloading + FB Login Fix** (`--noclock`) | Lets you load custom watchfaces through Dial Center on both **Watch 4S** (`cache/ls25plate.bin` + free-space fix preventing Error Code 3) and **Haylou RS5** (`cache/dial/rect_410x502/ls19plate.bin` via `UteWatchControlHelper` + duplicate-dial bypass + DIY cache preservation), hides the stock clock overlay on Watch 4S photo dials, and fixes Facebook login on self-signed builds. |
 | **Hidden Watch 4S Health Cards** (`--unlock-cards`) | Unlocks hidden cards & watch settings that Watch 4S hardware supports: **Vitality/PAI**, **VO2 Max**, **HRV**, **Active/Standing Hours**, **High/Low Heart Rate Alerts**, and **Daytime Sleep Naps**. |
 | **Resting Heart Rate Card** (`--rhr`) | Adds a 3rd **Resting Heart Rate** card inside Heart Rate Details (Day, Week, Month & Year tabs) calculated from your quietest sustained heart rate window. |
 | **Vitality (PAI) & VO2 Max Engine** (`--vitality-vo2`) | Calculates daily **PAI Vitality Score** and **VO2 Max** directly on your phone from Watch 4S heart rate data (automatically backfills the last 30 days and updates live on sync). |
@@ -189,9 +189,9 @@ python scripts/watchface_bin_maker.py "path/to/artwork.png" \
 python scripts/omnitrix_watchface_maker.py --style alien_force --color green --push
 python scripts/omnitrix_watchface_maker.py --style omniverse --hex "#00E5FF" --push
 
-# Haylou RS5 (LS19, 410x502) CLI — compile any Studio config.json (auto-adapting Watch 4S configs) or inspect a .bin:
-python scripts/rs5_compiler.py --compile presets/my_dial/config.json -o my_dial_rs5.bin --save-preview preview_rs5.png
-python scripts/rs5_compiler.py my_dial_rs5.bin
+# Haylou RS5 (LS19, 410x502) CLI — compile any Studio config.json (auto-adapting Watch 4S configs), push via ADB to cache/dial/rect_410x502/ls19plate.bin, or inspect a .bin:
+python scripts/rs5_compiler.py --compile presets/my_dial/config.json -o my_dial_rs5.bin --save-preview preview_rs5.png --push
+python scripts/rs5_compiler.py my_dial_rs5.bin --push
 ```
 
 On Windows, you can also drag & drop any image straight onto **`make_and_push_noclock.bat`**.

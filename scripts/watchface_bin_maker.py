@@ -262,13 +262,74 @@ def find_adb():
     return "adb"
 
 
-def push_bin_to_phone(bin_path):
+HAYLOU_CACHE_DIR = "/sdcard/Android/data/com.yingsheng.hayloufun/cache"
+WATCH4S_SIDELOAD_FILENAME = "ls25plate.bin"
+WATCH4S_SIDELOAD_PATH = f"{HAYLOU_CACHE_DIR}/{WATCH4S_SIDELOAD_FILENAME}"
+RS5_CACHE_SUBDIR = "dial/rect_410x502"
+RS5_SIDELOAD_DIR = f"{HAYLOU_CACHE_DIR}/{RS5_CACHE_SUBDIR}"
+RS5_SIDELOAD_FILENAME = "ls19plate.bin"
+RS5_SIDELOAD_PATH = f"{RS5_SIDELOAD_DIR}/{RS5_SIDELOAD_FILENAME}"
+
+
+def _is_rs5_bin_file(bin_path):
+    """Detect whether a .bin file on disk matches Haylou RS5 (LS19, 410x502) header structure."""
+    if not bin_path or not os.path.isfile(bin_path):
+        return False
+    try:
+        file_size = os.path.getsize(bin_path)
+        if file_size < 26:
+            return False
+        with open(bin_path, "rb") as f:
+            hdr = f.read(24)
+        if len(hdr) < 24:
+            return False
+        _did, psz, _crc, w, h, _ver, dtype, rsv, pmode, cnt = struct.unpack_from("<IIIHHBBBBB", hdr, 0)
+        return (
+            (w, h) == (410, 502)
+            and dtype == 1
+            and rsv == 0xFF
+            and pmode in (1, 2)
+            and hdr[21:24] == b"\xff\xff\xff"
+            and cnt > 0
+            and 24 + cnt * 24 + 2 <= file_size
+            and psz == file_size - 24
+        )
+    except OSError:
+        return False
+
+
+def get_sideload_dest_path(bin_path=None, device=None):
+    """Return the canonical Haylou Fun external-cache sideload path for Watch 4S or Haylou RS5.
+
+    - Watch 4S (LS26, 466x466): /sdcard/Android/data/com.yingsheng.hayloufun/cache/ls25plate.bin
+    - Haylou RS5 (LS19, 410x502): /sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin
+    """
+    dev = str(device or "").strip().lower()
+    if dev in ("rs5", "ls19", "haylou_rs5", "haylou-rs5"):
+        return RS5_SIDELOAD_PATH
+    if dev in ("watch4s", "watch_4s", "ls26", "ls25", "4s"):
+        return WATCH4S_SIDELOAD_PATH
+    if bin_path and _is_rs5_bin_file(bin_path):
+        return RS5_SIDELOAD_PATH
+    return WATCH4S_SIDELOAD_PATH
+
+
+def push_bin_to_phone(bin_path, device=None):
     adb = find_adb()
-    dest = "/sdcard/Android/data/com.yingsheng.hayloufun/cache/ls25plate.bin"
+    dest = get_sideload_dest_path(bin_path=bin_path, device=device)
+    remote_dir = dest.rsplit("/", 1)[0]
+    is_rs5 = dest == RS5_SIDELOAD_PATH
+    subprocess.run([adb, "shell", "mkdir", "-p", remote_dir], capture_output=True, text=True)
     print(f"[*] Pushing {os.path.basename(bin_path)} -> {dest} via ADB...")
     res = subprocess.run([adb, "push", bin_path, dest], capture_output=True, text=True)
     if res.returncode == 0:
-        print("[+] Pushed successfully! Now tap Install/Sync on ANY free cloud dial in Haylou Fun!")
+        if is_rs5:
+            print(
+                "[+] Pushed Haylou RS5 watchface to cache/dial/rect_410x502/ls19plate.bin! "
+                "Open patched Haylou Fun -> Dial Center -> tap Sync on ANY free cloud dial (or DIY Watchface)."
+            )
+        else:
+            print("[+] Pushed successfully! Now tap Install/Sync on ANY free cloud dial in Haylou Fun!")
         return True
     else:
         print(f"[-] ADB push failed: {res.stderr.strip()}")

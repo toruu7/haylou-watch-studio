@@ -7,7 +7,10 @@ Uses pure-Python DEX patching + 4-byte / 4096-byte APK alignment + APK Signature
 Modular patch flags (default: --all):
   --noclock       1) classes.dex: Suppress photo-dial clock overlay (0xB0)
                   2) classes3.dex: Bypass Facebook SDK release signature hash
-                  3) classes6.dex: Sideload (or capture) custom ls25plate.bin from external cache dir
+                  3) classes6.dex: Sideload (or capture) custom Watch 4S ls25plate.bin from external cache dir
+                     + preserve RS5 cache/dial/rect_410x502/ when opening DIY Watchface
+                  4) classes7.dex: Sideload (or capture) custom Haylou RS5 (LS19 / UteWatchControlHelper)
+                     dial/rect_410x502/ls19plate.bin from external cache dir + bypass duplicate-dial error 9
   --unlock-cards  classes7.dex: Unlock Watch 4S hidden WatchConfig features
                   (PAI/Vitality, VO2 Max, HRV, Active/Standing Hours, hardware-verified
                   High/Low HR Alert 0x87 & Daytime Sleep Naps 0xBC; keeps unsupported Quick Reply stock)
@@ -74,6 +77,7 @@ DEFAULT_SRC_APK = os.path.join(os.path.expanduser("~"), "Downloads", "haylou-fun
 DEFAULT_OUT_FULL = os.path.join(PROJECT_DIR, "haylou-fun-v4-0-8-full-health.apk")
 DEFAULT_OUT_NOCLOCK = os.path.join(PROJECT_DIR, "haylou-fun-v4-0-8-noclock.apk")
 DEFAULT_KEYSTORE = os.path.join(PROJECT_DIR, "keystore", "debug.keystore")
+RS5_SIDELOAD_REL_PATH = "dial/rect_410x502/ls19plate.bin"
 
 WATCHCONFIG_UNLOCK_METHODS = (
     ("Vitality/PAI", "Lcom/yingsheng/protocol/config/WatchConfig;->isSupportPai()Z"),
@@ -530,7 +534,29 @@ def patch_classes6_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
     cur_space = bytes(data[space_off : space_off + 86])
     target = capture_bytes if mode == "capture" else sideload_bytes
     target_space = orig_space_bytes if mode == "capture" else sideload_space_bytes
-    if cur == target and cur_space == target_space:
+
+    # Haylou RS5 (LS19 / YouCy) DIY Watchface helper:
+    # com.liesheng.module_device.dial.helper.d.f(WatchFaceInfo) calls
+    # FileUtils.deleteAllInDir("<externalCacheDir>/dial") at +0x5b before unzipping
+    # assets/dial/ycy/rect_410x502.zip, which would wipe our sideloaded
+    # cache/dial/rect_410x502/ls19plate.bin if the user opens DIY Watchface.
+    # ZipUtils.unzipFile cleanly overwrites template PNG/TXT files in place without deleting .bin files.
+    d6 = DexFile(dex_bytes)
+    m_df = d6.find_method_info(
+        "Lcom/liesheng/module_device/dial/helper/d;",
+        "Lcom/liesheng/module_device/dial/helper/d;->f(Lcom/yingsheng/protocol/data/bean/WatchFaceInfo;)V",
+    )
+    m_del_idx = d6.find_idx(
+        "method",
+        "Lcom/blankj/utilcode/util/FileUtils;->deleteAllInDir(Ljava/lang/String;)Z",
+    )
+    df_del_off = m_df["code_off"] + 16 + 0x5B * 2
+    orig_df_del = struct.pack("<HHH", 0x1071, m_del_idx, 0x0005)  # invoke-static {v5}, FileUtils.deleteAllInDir
+    nop_df_del = b"\x00" * 6
+    cur_df_del = bytes(data[df_del_off : df_del_off + 6])
+    target_df_del = orig_df_del if mode == "capture" else nop_df_del
+
+    if cur == target and cur_space == target_space and cur_df_del == target_df_del:
         print(f"[*] classes6.dex watchface path ({mode}): already patched [skip].")
         return bytes(data)
 
@@ -538,10 +564,16 @@ def patch_classes6_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
         raise RuntimeError(f"Unexpected bytes at classes6.dex 0x{off:x}: {cur.hex()}")
     if cur_space not in (orig_space_bytes, sideload_space_bytes):
         raise RuntimeError(f"Unexpected bytes at classes6.dex 0x{space_off:x}: {cur_space.hex()}")
+    if cur_df_del not in (orig_df_del, nop_df_del):
+        raise RuntimeError(f"Unexpected bytes at classes6.dex d.f +0x5b (0x{df_del_off:x}): {cur_df_del.hex()}")
 
-    print(f"[*] Patching classes6.dex (watchface {mode.upper()} mode + ls25plate.bin free-space check)...")
+    print(
+        f"[*] Patching classes6.dex (watchface {mode.upper()} mode + ls25plate.bin free-space check "
+        f"+ RS5 cache/dial/rect_410x502/ preservation)..."
+    )
     data[off : off + 28] = target
     data[space_off : space_off + 86] = target_space
+    data[df_del_off : df_del_off + 6] = target_df_del
     out = recompute_dex_checksums(data)
     print(f"[+] classes6.dex watchface patch applied (Adler: {struct.unpack_from('<I', out, 8)[0]:08x})")
     return out
@@ -6368,6 +6400,271 @@ def patch_classes7_unlock_cards(dex_bytes: bytes) -> bytes:
     return out
 
 
+def patch_classes7_rs5_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
+    """
+    Enable Haylou RS5 (LS19 / YouCy `UteWatchControlHelper`) custom `.bin` sideloading
+    (or official `.bin` capture) under the real RS5 cache directory:
+      /sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin
+
+    1. In `UteWatchControlHelper$sendPlate$4.invokeSuspend` (+0x0c):
+       Bypasses the duplicate-dial `ResultFailureException(9)` check in `sideload` mode
+       (`if-eqz v9, +0035` -> `goto/16 +0035`) so tapping ANY free cloud dial (even one
+       already installed on the watch) or DIY Sync always reaches `sendBinFile`.
+    2. Relocates `UteWatchControlHelper$sendBinFile$1.invokeSuspend` to unused dead host
+       `QQEmotion.setEmotions` (354 words, tries=0), leaving a clean `return-void` stub at
+       the original slot.
+       - `sideload`: if `<externalCacheDir>/dial/rect_410x502/ls19plate.bin` exists and
+         length > 24, reads its bytes via `Lvc/b;->c(String)[B` and streams them via
+         `SendPlateCmd` (`Lrd/y;`), falling back seamlessly to stock cloud/DIY bytes if absent.
+       - `capture`: dumps the real official cloud/DIY RS5 `.bin` bytes to
+         `<externalCacheDir>/dial/rect_410x502/ls19plate.bin` via `Lvc/b;->d(File, ByteArrayInputStream)`
+         while still installing normally.
+    """
+    if mode not in ("sideload", "capture"):
+        raise ValueError(f"Unsupported RS5 watchface mode: {mode}")
+
+    d7 = DexFile(dex_bytes)
+    buf = bytearray(dex_bytes)
+
+    # 1. UteWatchControlHelper$sendPlate$4 duplicate-dial bypass (+0x0c: 3809 2900 -> 2900 2900)
+    m_sp4 = d7.find_method_info(
+        "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendPlate$4;",
+        "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendPlate$4;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;",
+    )
+    sp4_0c_off = m_sp4["code_off"] + 16 + 0x0C * 2
+    orig_sp4_0c = bytes([0x38, 0x09, 0x29, 0x00])    # if-eqz v9, +0035
+    bypass_sp4_0c = bytes([0x29, 0x00, 0x29, 0x00])  # goto/16 +0035
+    cur_sp4_0c = bytes(buf[sp4_0c_off : sp4_0c_off + 4])
+    target_sp4_0c = bypass_sp4_0c if mode == "sideload" else orig_sp4_0c
+    if cur_sp4_0c not in (orig_sp4_0c, bypass_sp4_0c):
+        raise RuntimeError(f"Unexpected bytes at sendPlate$4 +0x0c (0x{sp4_0c_off:x}): {cur_sp4_0c.hex()}")
+
+    # 2. Relocate UteWatchControlHelper$sendBinFile$1.invokeSuspend into QQEmotion.setEmotions
+    m_sbf = d7.find_method_info(
+        "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;",
+        "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;",
+    )
+    m_host = d7.find_method_info(
+        "Lcom/tencent/connect/emotion/QQEmotion;",
+        "Lcom/tencent/connect/emotion/QQEmotion;->setEmotions(Landroid/app/Activity;Ljava/util/ArrayList;Lcom/tencent/tauth/IUiListener;)V",
+    )
+
+    if m_sbf["insns_size"] == 110 and m_host["insns_size"] == 354:
+        target_code_off = m_host["code_off"]
+        old_code_off = m_sbf["code_off"]
+        budget_words = m_host["insns_size"]
+        old_words = m_sbf["insns_size"]
+        need_swap = True
+    elif m_sbf["insns_size"] == 354 and m_host["insns_size"] == 110:
+        target_code_off = m_sbf["code_off"]
+        old_code_off = m_host["code_off"]
+        budget_words = m_sbf["insns_size"]
+        old_words = m_host["insns_size"]
+        need_swap = False
+    else:
+        raise RuntimeError(
+            f"Unexpected sendBinFile$1/host sizes: sbf={m_sbf['insns_size']}, host={m_host['insns_size']}"
+        )
+
+    T_BYTE_ARR = d7.find_idx("type", "[B")
+    T_STRING = d7.find_idx("type", "Ljava/lang/String;")
+    T_FILE = d7.find_idx("type", "Ljava/io/File;")
+    T_BAIS = d7.find_idx("type", "Ljava/io/ByteArrayInputStream;")
+    T_ISE = d7.find_idx("type", "Ljava/lang/IllegalStateException;")
+    T_PSCOPE = d7.find_idx("type", "Lkotlinx/coroutines/channels/ProducerScope;")
+    T_SEND_CMD = d7.find_idx("type", "Lrd/y;")
+    T_AWAIT_LAMBDA = d7.find_idx("type", "Landroidx/lifecycle/viewmodel/compose/a;")
+
+    STR_RESUME = d7.find_idx("string", "call to 'resume' before 'invoke' with coroutine")
+
+    M_CORO_SUSP = d7.find_idx("method", "Lkotlin/coroutines/intrinsics/IntrinsicsKt;->getCOROUTINE_SUSPENDED()Ljava/lang/Object;")
+    M_RES_CHECK = d7.find_idx("method", "Lkotlin/g;->b(Ljava/lang/Object;)V")
+    M_ISE_INIT = d7.find_idx("method", "Ljava/lang/IllegalStateException;-><init>(Ljava/lang/String;)V")
+    M_GET_MTU = d7.find_idx("method", "Lcom/yingsheng/protocol/business/bean/request/SendPlateRequest;->getMtuSize()I")
+    M_GET_PATH = d7.find_idx("method", "Lcom/yingsheng/protocol/business/bean/request/SendPlateRequest;->getFilePath()Ljava/lang/String;")
+    M_GET_BYTES = d7.find_idx("method", "Lcom/yingsheng/protocol/business/bean/request/SendPlateRequest;->getFileByteArray()[B")
+    M_STR_LEN = d7.find_idx("method", "Ljava/lang/String;->length()I")
+    M_STR_INIT_BYTES = d7.find_idx("method", "Ljava/lang/String;-><init>([B)V")
+    M_VCB_READ = d7.find_idx("method", "Lvc/b;->c(Ljava/lang/String;)[B")
+    M_VCB_WRITE = d7.find_idx("method", "Lvc/b;->d(Ljava/io/File;Ljava/io/ByteArrayInputStream;)V")
+    M_BAIS_INIT = d7.find_idx("method", "Ljava/io/ByteArrayInputStream;-><init>([B)V")
+    M_CHECK_NN = d7.find_idx("method", "Lkotlin/jvm/internal/n;->e(Ljava/lang/Object;)V")
+    M_HY_CTX = d7.find_idx("method", "Lcom/liesheng/haylou/app/HyApplication;->getContext()Lcom/liesheng/haylou/app/HyApplication;")
+    M_EXT_CACHE = d7.find_idx("method", "Landroid/content/Context;->getExternalCacheDir()Ljava/io/File;")
+    M_FILE_INIT_FS = d7.find_idx("method", "Ljava/io/File;-><init>(Ljava/io/File;Ljava/lang/String;)V")
+    M_FILE_EXISTS = d7.find_idx("method", "Ljava/io/File;->exists()Z")
+    M_FILE_LEN = d7.find_idx("method", "Ljava/io/File;->length()J")
+    M_FILE_ABS = d7.find_idx("method", "Ljava/io/File;->getAbsolutePath()Ljava/lang/String;")
+    M_SEND_CMD_INIT = d7.find_idx("method", "Lrd/y;-><init>(I[B)V")
+    M_CREATE_CFG = d7.find_idx(
+        "method",
+        "Lbd/a;->createCommonConfigure$default(Lbd/a;Lkotlinx/coroutines/channels/ProducerScope;ZILjava/lang/Object;)Lcom/yingsheng/protocol/config/CmdConfigure;",
+    )
+    M_SET_CB = d7.find_idx("method", "Lcom/yingsheng/protocol/config/CmdConfigure;->setSendFileCallback(Lqd/f;)Lcom/yingsheng/protocol/config/CmdConfigure;")
+    M_SET_CMD_CFG = d7.find_idx("method", "Lcom/yingsheng/protocol/base/Command;->setCmdConfigure(Lcom/yingsheng/protocol/config/CmdConfigure;)V")
+    M_GET_CTRL = d7.find_idx("method", "Lcom/yingsheng/protocol/business/watch/WatchControlHelper;->getMWatchControl()Lhd/a;")
+    M_SEND_CMD = d7.find_idx("method", "Lhd/a;->sendCommand(Lcom/yingsheng/protocol/base/Command;)V")
+    M_AWAIT_INIT = d7.find_idx("method", "Landroidx/lifecycle/viewmodel/compose/a;-><init>(I)V")
+    M_AWAIT_CLOSE = d7.find_idx("method", "Lkotlinx/coroutines/channels/ProduceKt;->awaitClose(Lkotlinx/coroutines/channels/ProducerScope;Laf/a;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;")
+
+    F_SBF_H = d7.find_idx("field", "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;->h:I")
+    F_SBF_I = d7.find_idx("field", "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;->i:Ljava/lang/Object;")
+    F_SBF_J = d7.find_idx("field", "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;->j:Lcom/yingsheng/protocol/business/bean/request/SendPlateRequest;")
+    F_SBF_K = d7.find_idx("field", "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;->k:Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper;")
+    F_SBF_L = d7.find_idx("field", "Lcom/yingsheng/protocol/business/watch/UteWatchControlHelper$sendBinFile$1;->l:Lqd/f;")
+    F_UNIT = d7.find_idx("field", "Lkotlin/q;->a:Lkotlin/q;")
+
+    rel_path_bytes = RS5_SIDELOAD_REL_PATH.encode("ascii")
+
+    # regs=11, ins=2 (p0=v9 this, p1=v10 result), outs=5, tries=0
+    a = DalvikAssembler()
+    a.invoke_static([], M_CORO_SUSP)
+    a.move_result_object(0)               # v0 = COROUTINE_SUSPENDED
+    a.iget(1, 9, F_SBF_H)                 # v1 = this.h
+    a.const4(2, 1)                        # v2 = 1
+    a.if_eqz(1, "start")
+    a.if_ne(1, 2, "illegal_state")
+    a.invoke_static([10], M_RES_CHECK)
+    a.goto16("done")
+
+    a.label("illegal_state")
+    a.new_instance(10, T_ISE)
+    a.const_string(0, STR_RESUME)
+    a.invoke_direct([10, 0], M_ISE_INIT)
+    a.throw_exc(10)
+
+    a.label("start")
+    a.invoke_static([10], M_RES_CHECK)
+    a.iget_object(10, 9, F_SBF_I)         # v10 = ProducerScope
+    a.check_cast(10, T_PSCOPE)
+    a.iget_object(1, 9, F_SBF_J)          # v1 = SendPlateRequest
+    a.invoke_virtual([1], M_GET_MTU)
+    a.move_result(3)                      # v3 = mtuSize
+    a.invoke_virtual([1], M_GET_PATH)
+    a.move_result_object(4)               # v4 = filePath
+    a.invoke_virtual([4], M_STR_LEN)
+    a.move_result(5)
+    a.if_nez(5, "read_req_path")
+    a.invoke_virtual([1], M_GET_BYTES)
+    a.move_result_object(1)               # v1 = stock byte[]
+    a.goto16("rs5_hook")
+
+    a.label("read_req_path")
+    a.invoke_static([4], M_VCB_READ)
+    a.move_result_object(1)               # v1 = stock byte[]
+    a.invoke_static([1], M_CHECK_NN)
+
+    a.label("rs5_hook")
+    # Preserve v0 (COROUTINE_SUSPENDED), v1 (byte[]), v2 (1), v3 (mtuSize), v9 (this), v10 (ProducerScope)
+    a.invoke_static([], M_HY_CTX)
+    a.move_result_object(4)
+    a.if_eqz(4, "send_cmd")
+    a.invoke_virtual([4], M_EXT_CACHE)
+    a.move_result_object(4)               # v4 = externalCacheDir
+    a.if_eqz(4, "send_cmd")
+
+    a.const16(6, len(rel_path_bytes))
+    a.new_array(5, 6, T_BYTE_ARR)
+    a.fill_array_data(5, "rel_path_data")
+    a.new_instance(6, T_STRING)
+    a.invoke_direct([6, 5], M_STR_INIT_BYTES)  # v6 = "dial/rect_410x502/ls19plate.bin"
+
+    a.new_instance(8, T_FILE)
+    a.invoke_direct([8, 4, 6], M_FILE_INIT_FS)  # v8 = File(cacheDir, "dial/rect_410x502/ls19plate.bin")
+
+    if mode == "sideload":
+        a.invoke_virtual([8], M_FILE_EXISTS)
+        a.move_result(4)
+        a.if_eqz(4, "send_cmd")
+        a.invoke_virtual([8], M_FILE_LEN)
+        a.move_result_wide(4)             # v4:v5 = file.length()
+        a.const_wide16(6, 24)             # v6:v7 = 24L
+        a.cmp_long(4, 4, 6)
+        a.if_lez(4, "send_cmd")           # skip if file.length() <= 24
+        a.invoke_virtual([8], M_FILE_ABS)
+        a.move_result_object(4)
+        a.invoke_static([4], M_VCB_READ)
+        a.move_result_object(4)           # v4 = custom byte[]
+        a.if_eqz(4, "send_cmd")
+        a.array_length(5, 4)
+        a.const16(6, 24)
+        a.if_le(5, 6, "send_cmd")         # skip if custom.length <= 24
+        a.move_object(1, 4)               # Override BLE payload with sideloaded RS5 .bin
+    else:
+        a.new_instance(4, T_BAIS)
+        a.invoke_direct([4, 1], M_BAIS_INIT)
+        a.invoke_static([8, 4], M_VCB_WRITE)
+
+    a.label("send_cmd")
+    a.new_instance(4, T_SEND_CMD)
+    a.invoke_direct([4, 3, 1], M_SEND_CMD_INIT)  # v4 = new Lrd/y(mtuSize, bytes)
+    a.const4(1, 2)
+    a.const4(3, 0)
+    a.iget_object(5, 9, F_SBF_K)          # v5 = UteWatchControlHelper
+    a.const4(6, 0)
+    a.invoke_static([5, 10, 6, 1, 3], M_CREATE_CFG)
+    a.move_result_object(1)               # v1 = CmdConfigure
+    a.iget_object(3, 9, F_SBF_L)          # v3 = Lqd/f callback
+    a.if_eqz(3, "set_cfg")
+    a.invoke_virtual([1, 3], M_SET_CB)
+
+    a.label("set_cfg")
+    a.invoke_virtual([4, 1], M_SET_CMD_CFG)
+    a.invoke_virtual([5], M_GET_CTRL)
+    a.move_result_object(1)
+    a.if_eqz(1, "await_close")
+    a.invoke_virtual([1, 4], M_SEND_CMD)
+
+    a.label("await_close")
+    a.new_instance(1, T_AWAIT_LAMBDA)
+    a.const16(3, 9)
+    a.invoke_direct([1, 3], M_AWAIT_INIT)
+    a.iput(2, 9, F_SBF_H)
+    a.invoke_static([10, 1, 9], M_AWAIT_CLOSE)
+    a.move_result_object(10)
+    a.if_ne(10, 0, "done")
+    a.return_object(0)
+
+    a.label("done")
+    a.sget_object(10, F_UNIT)
+    a.return_object(10)
+
+    a.array_data_bytes("rel_path_data", rel_path_bytes)
+
+    new_insns = a.assemble(pad_to_words=budget_words)
+    new_hdr = struct.pack("<HHHHII", 11, 2, 5, 0, 0, budget_words)
+
+    stub_hdr = struct.pack("<HHHHII", 4, 4, 0, 0, 0, old_words)
+    stub_insns = struct.pack("<H", 0x000E) + (b"\x00" * ((old_words - 1) * 2))
+
+    if (
+        not need_swap
+        and cur_sp4_0c == target_sp4_0c
+        and bytes(buf[target_code_off : target_code_off + 16]) == new_hdr
+        and bytes(buf[target_code_off + 16 : target_code_off + 16 + len(new_insns)]) == new_insns
+    ):
+        print(f"[*] classes7.dex Haylou RS5 watchface path ({mode}): already patched [skip].")
+        return bytes(buf)
+
+    print(
+        f"[*] Patching classes7.dex (Haylou RS5 / UteWatchControlHelper {mode.upper()} -> "
+        f"cache/{RS5_SIDELOAD_REL_PATH} + duplicate-dial bypass)..."
+    )
+    buf[sp4_0c_off : sp4_0c_off + 4] = target_sp4_0c
+    buf[target_code_off : target_code_off + 16] = new_hdr
+    buf[target_code_off + 16 : target_code_off + 16 + len(new_insns)] = new_insns
+    buf[old_code_off : old_code_off + 16] = stub_hdr
+    buf[old_code_off + 16 : old_code_off + 16 + len(stub_insns)] = stub_insns
+
+    if need_swap:
+        buf[m_sbf["code_pos"] : m_sbf["code_pos"] + 4] = encode_uleb128_4bytes(target_code_off)
+        buf[m_host["code_pos"] : m_host["code_pos"] + 4] = encode_uleb128_4bytes(old_code_off)
+
+    out = recompute_dex_checksums(buf)
+    print(f"[+] classes7.dex Haylou RS5 watchface patch applied (Adler: {struct.unpack_from('<I', out, 8)[0]:08x})")
+    return out
+
+
 def patch_classes7_night_quickview(dex_bytes: bytes) -> bytes:
     """Unhide the Device Settings -> Do Not Disturb menu item on Watch 4S."""
     print("[*] Patching classes7.dex (Unhide Do Not Disturb schedule menu)...")
@@ -7117,8 +7414,10 @@ def build_modded_apk(
             c6 = patch_classes6_empty_sync_guard(c6)
             replacements["classes6.dex"] = c6
 
-        if unlock_cards or rhr or night_raise_to_wake or hrv_active or hourly_charts:
+        if noclock or unlock_cards or rhr or night_raise_to_wake or hrv_active or hourly_charts:
             c7 = zf.read("classes7.dex")
+            if noclock:
+                c7 = patch_classes7_rs5_sideload(c7, mode=mode)
             if unlock_cards:
                 c7 = patch_classes7_unlock_cards(c7)
             if hrv_active:
@@ -7154,10 +7453,19 @@ def main():
         help="PKCS#12 .keystore/.p12 file OR PEM/DER keystore directory (auto-generated if missing)",
     )
     parser.add_argument("--ks-pass", default="android", help="Keystore password (default: android)")
-    parser.add_argument("--mode", choices=["sideload", "capture"], default="sideload", help="Watchface ls25plate.bin mode")
+    parser.add_argument(
+        "--mode",
+        choices=["sideload", "capture"],
+        default="sideload",
+        help="Watchface sideload/capture mode (Watch 4S cache/ls25plate.bin + Haylou RS5 cache/dial/rect_410x502/ls19plate.bin)",
+    )
 
     parser.add_argument("--all", action="store_true", help="Apply all patches (default when no specific patch flag is passed)")
-    parser.add_argument("--noclock", action="store_true", help="Watchface 0xB0 no-clock + FB hash bypass + ls25plate.bin sideload")
+    parser.add_argument(
+        "--noclock",
+        action="store_true",
+        help="Watchface 0xB0 no-clock + FB hash bypass + Watch 4S (ls25plate.bin) & Haylou RS5 (dial/rect_410x502/ls19plate.bin) sideload",
+    )
     parser.add_argument(
         "--unlock-cards",
         action="store_true",

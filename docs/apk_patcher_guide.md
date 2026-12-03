@@ -1,6 +1,6 @@
 # Haylou Fun v4.0.8 Pure-Python APK Patcher Guide
 
-`scripts/patch_and_build_apk.py` is a modular, **zero-Java** DEX bytecode patcher and APK signer for **Haylou Fun v4.0.8** tailored specifically to the **Haylou Watch 4S (`LS26`)**.
+`scripts/patch_and_build_apk.py` is a modular, **zero-Java** DEX bytecode patcher and APK signer for **Haylou Fun v4.0.8** supporting **Haylou Watch 4S (`LS26`)** watchface sideloading & health/BLE fixes plus **Haylou RS5 (`LS19`)** watchface sideloading.
 
 It uses:
 - [`scripts/dex_patcher_lib.py`](../scripts/dex_patcher_lib.py) — pure-Python DEX reader, method inspector, and Dalvik bytecode assembler.
@@ -36,9 +36,14 @@ python scripts/patch_and_build_apk.py --src /path/to/haylou-fun-v4-0-8.apk --noc
 ## Modular Patch Reference
 
 ### 1. `--noclock` (Watchface Sideloading + FB Signature Bypass)
-- **`classes.dex`**: Patches `Lcom/crrepa/f/a2;->a(CRPWatchFaceLayoutInfo;)[B` so photo-dial layout command `0xB0` suppresses default clock digits and widgets.
+- **`classes.dex`**: Patches `Lcom/crrepa/f/a2;->a(CRPWatchFaceLayoutInfo;)[B` so photo-dial layout command `0xB0` suppresses default clock digits and widgets (Watch 4S).
 - **`classes3.dex`**: Overrides `FacebookSdk.getApplicationSignature(Context)` to return Haylou's release key hash (`UHVvEzDXInBYrb0oGpukqdW1VV4=`) so Facebook login works on debug-signed builds.
-- **`classes6.dex`**: Redirects `ls25plate.bin` to `Context.getExternalCacheDir()` (`/sdcard/Android/data/com.yingsheng.hayloufun/cache/ls25plate.bin`) with proper `if-lez` file-size validation so Watch 4S Studio dials stream directly through Dial Center.
+- **`classes6.dex`**:
+  - **Watch 4S (`LS26`)**: Redirects `ls25plate.bin` to `Context.getExternalCacheDir()` (`/sdcard/Android/data/com.yingsheng.hayloufun/cache/ls25plate.bin`) with proper `if-lez` file-size validation and free-space check against the sideloaded `.bin` size so Watch 4S Studio dials stream directly through Dial Center.
+  - **Haylou RS5 (`LS19`)**: NOPs `FileUtils.deleteAllInDir("<externalCacheDir>/dial")` in `Lcom/liesheng/module_device/dial/helper/d;->f(WatchFaceInfo)V` (`+0x5b`, in `sideload` mode) so opening RS5 DIY Watchface does not wipe `cache/dial/rect_410x502/ls19plate.bin`.
+- **`classes7.dex` (Haylou RS5 / `LS19` YouCy / UTE Hook)**:
+  - Relocates `UteWatchControlHelper$sendBinFile$1.invokeSuspend` to unused dead host `QQEmotion.setEmotions` and intercepts outgoing `SendPlateCmd` (`Lrd/y;`) bytes: in `sideload` mode, overrides the BLE payload with `/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin` when present (`> 24` bytes, falling back to stock bytes when absent); in `capture` mode, dumps official cloud/DIY RS5 `.bin` files to that path while installing normally.
+  - Bypasses the duplicate-dial `ResultFailureException(9)` check in `UteWatchControlHelper$sendPlate$4.invokeSuspend` (`+0x0c`) in `sideload` mode so re-tapping any free cloud dial (or DIY Watchface sync) triggers transfer.
 
 ### 2. `--unlock-cards` (Hidden WatchConfig Features)
 Patches `Lcom/yingsheng/protocol/config/WatchConfig;` getters in `classes7.dex` to return `true` for hardware-verified Watch 4S features:
