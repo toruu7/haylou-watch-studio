@@ -55,7 +55,7 @@ def build(sdk_dir: str, jdk_dir: str, keystore: str, ks_pass: str, out_apk: str)
         shutil.rmtree(build_dir)
     os.makedirs(build_dir, exist_ok=True)
 
-    # 1. Run pure-JVM unit tests for FitHrInjector + HrAligner + XossProtocol + IntervalsProtocol
+    # 1. Run pure-JVM unit tests for FitHrInjector + HrAligner + XossProtocol + IntervalsProtocol + FluidPhysics
     test_classes = os.path.join(build_dir, "test-classes")
     os.makedirs(test_classes, exist_ok=True)
     src_pkg = os.path.join(ROOT, "src", "com", "yingsheng", "hayloufun", "hr")
@@ -66,11 +66,12 @@ def build(sdk_dir: str, jdk_dir: str, keystore: str, ks_pass: str, out_apk: str)
             os.path.join(src_pkg, "FitHrInjector.java"),
             os.path.join(src_pkg, "XossProtocol.java"),
             os.path.join(src_pkg, "IntervalsProtocol.java"),
+            os.path.join(src_pkg, "FluidPhysics.java"),
             os.path.join(ROOT, "test", "FitHrInjectorTest.java"),
         ],
         "Compiling JVM unit tests",
     )
-    run([java, "-cp", test_classes, "FitHrInjectorTest"], "Running FitHrInjector + IntervalsProtocol + XossProtocol unit tests")
+    run([java, "-cp", test_classes, "FitHrInjectorTest"], "Running FitHrInjector + IntervalsProtocol + XossProtocol + FluidPhysics unit tests")
 
     # 2. Compile Android resources with aapt2
     res_flat = os.path.join(build_dir, "res.zip")

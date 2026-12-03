@@ -1,4 +1,5 @@
 import com.yingsheng.hayloufun.hr.FitHrInjector;
+import com.yingsheng.hayloufun.hr.FluidPhysics;
 import com.yingsheng.hayloufun.hr.HrAligner;
 import com.yingsheng.hayloufun.hr.IntervalsProtocol;
 import com.yingsheng.hayloufun.hr.XossProtocol;
@@ -376,7 +377,41 @@ public final class FitHrInjectorTest {
         check(richMerge.analytics.trimp > 1.0 && !"No HR".equals(richMerge.analytics.loadLabel()),
                 "Banister TRIMP training load computed (" + richMerge.analytics.trimp + ")");
 
-        System.out.println("ALL " + passed + " FIT + HR ALIGNER + INTERVALS.ICU + XOSS PROTOCOL TESTS PASSED!");
+        // Test 12: Apple WWDC FluidPhysics (rubber-banding, momentum projection, critically/under-damped springs)
+        check(FluidPhysics.rubberband(0f, 1080f, 0.55f) == 0f, "Rubberband zero overshoot returns 0");
+        float rbSmall = FluidPhysics.rubberband(120f, 1080f, 0.55f);
+        float rbLarge = FluidPhysics.rubberband(400f, 1080f, 0.55f);
+        float rbNeg = FluidPhysics.rubberband(-120f, 1080f, 0.55f);
+        check(rbSmall > 0f && rbSmall < 120f && rbLarge > rbSmall && rbLarge < 400f,
+                "Rubberband is strictly compressive and monotonic");
+        check(Math.abs(rbNeg + rbSmall) < 0.001f, "Rubberband preserves odd symmetry");
+        check(FluidPhysics.resolveTargetPage(140f, 4500f, 1080, 3, 0) == 1,
+                "Fast leftward flick advances to next page from small drag");
+        check(FluidPhysics.resolveTargetPage(160f, 50f, 1080, 3, 0) == 0,
+                "Slow short drag snaps back to start page");
+        check(FluidPhysics.resolveTargetPage(100f, 40000f, 1080, 3, 0) == 1,
+                "Single flick is clamped to +/-1 page jump");
+        check(FluidPhysics.resolveTargetPage(-200f, -5000f, 1080, 3, 0) == 0
+                        && FluidPhysics.resolveTargetPage(2300f, 5000f, 1080, 3, 2) == 2,
+                "Boundary pages clamp within [0, pageCount - 1]");
+
+        FluidPhysics.SpringState crit = new FluidPhysics.SpringState(0f, 0f);
+        float maxCritVal = 0f;
+        for (int f = 0; f < 72; f++) { // 600ms at 120Hz
+            FluidPhysics.stepSpring(crit, 1080f, 1.0f, 0.28f, 1f / 120f);
+            if (crit.value > maxCritVal) maxCritVal = crit.value;
+        }
+        check(FluidPhysics.isSettled(crit, 1080f, 1.0f, 10.0f) && maxCritVal <= 1081.0f,
+                "Critically damped tab-tap spring settles within 600ms without overshoot");
+
+        FluidPhysics.SpringState under = new FluidPhysics.SpringState(240f, 3200f);
+        for (int f = 0; f < 84; f++) { // 700ms at 120Hz
+            FluidPhysics.stepSpring(under, 1080f, 0.88f, 0.30f, 1f / 120f);
+        }
+        check(FluidPhysics.isSettled(under, 1080f, 1.5f, 12.0f),
+                "Velocity-seeded swipe spring settles cleanly within 700ms");
+
+        System.out.println("ALL " + passed + " FIT + HR ALIGNER + INTERVALS.ICU + XOSS + FLUID PHYSICS TESTS PASSED!");
     }
 
     private static byte[] buildYmodemPacket(byte header, int seq, byte[] payload) {
