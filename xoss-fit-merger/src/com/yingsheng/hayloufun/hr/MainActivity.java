@@ -217,6 +217,7 @@ public final class MainActivity extends Activity {
             } else if (XossBleSyncService.ACTION_SYNC_STATE.equals(act)) {
                 String st = intent.getStringExtra(XossBleSyncService.EXTRA_STATUS);
                 String fitPath = intent.getStringExtra(XossBleSyncService.EXTRA_SYNCED_FIT_PATH);
+                String mergedName = intent.getStringExtra(XossBleSyncService.EXTRA_MERGED_FILE);
                 int pct = intent.getIntExtra(XossBleSyncService.EXTRA_PROGRESS_PCT, -1);
                 updateTransferProgressBar(pct);
                 refreshXossBleCard();
@@ -226,11 +227,17 @@ public final class MainActivity extends Activity {
                 if (st != null && !st.isEmpty() && pct < 0) {
                     showStatus(st, LiquidGlass.C_TEXT);
                 }
-                if (fitPath != null && !fitPath.isEmpty()) {
+                File toLoad = null;
+                if (mergedName != null && !mergedName.isEmpty()) {
+                    File mf = new File(XossSyncStore.getReadyDir(MainActivity.this), mergedName);
+                    if (mf.isFile()) toLoad = mf;
+                }
+                if (toLoad == null && fitPath != null && !fitPath.isEmpty()) {
                     File f = new File(fitPath);
-                    if (f.isFile()) {
-                        loadFitFromFile(f);
-                    }
+                    if (f.isFile()) toLoad = f;
+                }
+                if (toLoad != null) {
+                    loadFitFromFile(toLoad);
                 }
             }
         }
@@ -3168,6 +3175,10 @@ public final class MainActivity extends Activity {
         Intent i = new Intent(this, StravaWebUploadActivity.class);
         if (stagedName != null) i.putExtra(StravaWebUploadActivity.EXTRA_FIT_FILE_NAME, stagedName);
         if (summary != null) i.putExtra(StravaWebUploadActivity.EXTRA_FIT_SUMMARY, summary);
+        if (etRideTitle != null && etRideTitle.getText() != null) {
+            String t = etRideTitle.getText().toString().trim();
+            if (!t.isEmpty()) i.putExtra(StravaWebUploadActivity.EXTRA_FIT_TITLE, t);
+        }
         startActivity(i);
     }
 

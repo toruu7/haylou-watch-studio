@@ -67,10 +67,10 @@ public final class XossSyncStore {
         SharedPreferences.Editor ed = prefs(ctx).edit()
                 .putString(KEY_MAC, mac == null ? "" : mac.trim())
                 .putString(KEY_NAME, name == null || name.trim().isEmpty() ? "XOSS G+ Gen2" : name.trim());
-        // On a newly paired device, baseline all pre-existing rides first so old rides are skipped!
+        // On a newly paired device, baseline old historical rides (> 12h ago) while still pulling today's recent ride!
         if (prevMac.isEmpty() || !prevMac.equalsIgnoreCase(mac == null ? "" : mac.trim())) {
             ed.putBoolean(KEY_BASELINE_DONE, false);
-            ed.putLong(KEY_SYNC_SINCE_MS, System.currentTimeMillis() - 15L * 60_000L);
+            ed.putLong(KEY_SYNC_SINCE_MS, System.currentTimeMillis() - 12L * 3600_000L);
         }
         ed.apply();
     }
@@ -468,8 +468,8 @@ public final class XossSyncStore {
                     }
                 } else {
                     postReadyNotification(ctx, readyFile,
-                            "Ride ready for Strava (Tap to upload)",
-                            latestSummary + " · Tap Choose Files -> Save",
+                            "Ride ready for Strava (Tap to auto-upload)",
+                            latestSummary + " · Auto-attaches & publishes",
                             null);
                 }
 

@@ -183,21 +183,35 @@ public final class XossBleClient {
             // Order newest-first (filenames are timestamp-sorted ascending on XOSS)
             Collections.reverse(entries);
 
-            // First-time baseline: mark ALL pre-existing rides on the bike computer as already synced
-            // (so old historical rides already on Strava are NEVER downloaded or duplicated!).
+            // First-time baseline: mark OLD pre-existing rides (> 12h before pairing) as already synced,
+            // while still downloading any recent ride recorded within the last 12h (so a ride you just
+            // finished before pairing/syncing loads immediately instead of getting skipped!).
+            long sinceMs = XossSyncStore.getSyncSinceMs(ctx);
             if (!downloadAll && !XossSyncStore.isBaselineDone(ctx)) {
-                XossSyncStore.markSyncedKeys(ctx, entries);
-                XossSyncStore.clearPendingFits(ctx);
+                long cutoffMs = sinceMs > 0L ? sinceMs : (System.currentTimeMillis() - 12L * 3600_000L);
+                List<XossProtocol.WorkoutEntry> oldEntries = new ArrayList<>();
+                for (XossProtocol.WorkoutEntry e : entries) {
+                    long rideTsMs = XossProtocol.parseWorkoutTimestampMs(e.fileName);
+                    if (rideTsMs > 0L && rideTsMs < cutoffMs) {
+                        oldEntries.add(e);
+                    }
+                }
+                if (!oldEntries.isEmpty()) {
+                    XossSyncStore.markSyncedKeys(ctx, oldEntries);
+                }
                 XossSyncStore.setBaselineDone(ctx, true);
-                String bMsg = String.format(Locale.US,
-                        "Skipped %d existing old ride(s) on XOSS — only new rides recorded from now on will sync.",
-                        entries.size());
-                Log.i(TAG, bMsg);
-                return new SyncResult(true, false, entries.size(), 0, downloaded, bMsg);
+                if (oldEntries.size() == entries.size()) {
+                    String bMsg = String.format(Locale.US,
+                            "Baselined %d older ride(s) on XOSS — any new ride will sync automatically.",
+                            oldEntries.size());
+                    Log.i(TAG, bMsg);
+                    return new SyncResult(true, false, entries.size(), 0, downloaded, bMsg);
+                }
+                Log.i(TAG, "First-sync baseline skipped " + oldEntries.size()
+                        + " older ride(s) and kept " + (entries.size() - oldEntries.size()) + " recent ride(s).");
             }
 
             Set<String> synced = XossSyncStore.getSyncedKeys(ctx);
-            long sinceMs = XossSyncStore.getSyncSinceMs(ctx);
             List<XossProtocol.WorkoutEntry> todo = new ArrayList<>();
             for (XossProtocol.WorkoutEntry e : entries) {
                 if (synced.contains(e.syncKey())) {

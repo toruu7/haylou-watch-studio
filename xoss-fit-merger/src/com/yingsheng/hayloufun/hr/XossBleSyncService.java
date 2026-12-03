@@ -234,8 +234,14 @@ public final class XossBleSyncService extends Service {
         // If XOSS is actively recording (STATE_MOTION), back off extra 15 min so we don't wake either radio mid-ride!
         XossSyncStore.setLastScanTriggerMs(this, res.deviceBusy ? (now + MOTION_BACKOFF_EXTRA_MS) : now);
 
-        String latestFitPath = res.downloadedFiles.isEmpty() ? null : res.downloadedFiles.get(0).getAbsolutePath();
         String mergedName = merge.latestMergedFile == null ? null : merge.latestMergedFile.getName();
+        String latestFitPath = null;
+        if (merge.latestMergedFile != null && merge.latestMergedFile.isFile()) {
+            // tryAutoMergePending() deletes the raw xoss_pending/ file once merged, so always point UI at the merged file!
+            latestFitPath = merge.latestMergedFile.getAbsolutePath();
+        } else if (!res.downloadedFiles.isEmpty() && res.downloadedFiles.get(0).isFile()) {
+            latestFitPath = res.downloadedFiles.get(0).getAbsolutePath();
+        }
         broadcastState(finalMsg, mergedName, latestFitPath, -1);
     }
 
