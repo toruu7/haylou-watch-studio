@@ -31,7 +31,15 @@ public final class XossProtocol {
     public static final UUID SERVICE_BATTERY = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb");
     public static final UUID CHAR_BATTERY_LEVEL = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb");
 
-    // XLinkCommand opcodes (CHAR_CMD 6e400004) — verified against co.xoss Lx/p;
+    // Standard BLE Device Information Service (0x180A) — exposed natively by XOSS G+ Gen2 (N8)
+    public static final UUID SERVICE_DEVICE_INFO = UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb");
+    public static final UUID CHAR_MODEL_NUMBER = UUID.fromString("00002a24-0000-1000-8000-00805f9b34fb");
+    public static final UUID CHAR_SERIAL_NUMBER = UUID.fromString("00002a25-0000-1000-8000-00805f9b34fb");
+    public static final UUID CHAR_FIRMWARE_REV = UUID.fromString("00002a26-0000-1000-8000-00805f9b34fb");
+    public static final UUID CHAR_HARDWARE_REV = UUID.fromString("00002a27-0000-1000-8000-00805f9b34fb");
+    public static final UUID CHAR_MANUFACTURER = UUID.fromString("00002a29-0000-1000-8000-00805f9b34fb");
+
+    // XLinkCommand opcodes (CHAR_CMD 6e400004) — verified against co.xoss Lx/p; & SprintHomeModelImpl
     public static final byte STATE_IDLE = 0x04;
     public static final byte CMD_GET_FILE = 0x05;
     public static final byte STATE_POSTING = 0x06;
@@ -45,7 +53,8 @@ public final class XossProtocol {
     public static final byte STATE_OUT_OF_MEMORY = 0x13;
     public static final byte STATE_NOT_IDLE = 0x14;
     public static final byte CMD_ABORT = 0x1F;
-    public static final byte CMD_SEND_TIME = 0x56;
+    public static final byte CMD_SEND_TIME_UTC = 0x54;   // 4B LE UTC seconds (verified for G+ Gen2 N8 / Sprint)
+    public static final byte CMD_SEND_TIME = 0x56;       // 8B LE [utc, local] (newer Nav/X2 models)
     public static final byte CMD_REQUEST_EPHEMERIS_EXPIRED_TIME = 0x77;
     public static final byte CMD_RESPONSE_EPHEMERIS_STATUS = 0x78;
     public static final byte STATE_MOTION = (byte) 0xAC;
@@ -60,13 +69,14 @@ public final class XossProtocol {
     public static final byte YM_CAN = 0x18;
     public static final byte YM_C   = 0x43; // 'C'
 
-    // Head-unit virtual filesystem entries (co.imxingzhe.xlink.core.model.data.file.XLinkFile)
+    // Head-unit virtual filesystem entries (verified live on XOSS G+ Gen2 N8 FW V1.09.2980)
     public static final String FILE_WORKOUTS_JSON = "workouts.json";
     public static final String FILE_WORKOUTS_LEGACY = "filelist.txt";
     public static final String FILE_OFFLINE_GNSS = "offline.gnss";
     public static final String FILE_SETTINGS_JSON = "settings.json";
     public static final String FILE_SETTING_LEGACY = "Setting.json";
     public static final String FILE_GEAR_PROFILE = "gear_profile.json";
+    public static final String FILE_USER_PROFILE = "user_profile.json";
     public static final String FILE_PANELS_JSON = "panels.json";
 
     // XOSS YMODEM CRC-16 nibble lookup table (identical to Garmin FIT / Modbus LSB-first 0xA001)
@@ -118,8 +128,18 @@ public final class XossProtocol {
     }
 
     /**
+     * Builds XOSS CMD_SEND_TIME_UTC (0x54) with 4-byte LE UTC Unix seconds payload.
+     * Verified against SprintHomeModelImpl$4 + xf.a.t for XOSS G+ Gen2 (N8).
+     */
+    public static byte[] buildSendTimeUtcCommand(long utcSeconds) {
+        byte[] payload = new byte[4];
+        putUInt32LE(payload, 0, utcSeconds);
+        return buildCommand(CMD_SEND_TIME_UTC, payload);
+    }
+
+    /**
      * Builds XOSS CMD_SEND_TIME (0x56) with 8-byte payload: [4B UTC sec LE, 4B Local sec LE].
-     * Verified against co.xoss XossService.sendTime.
+     * Verified against co.xoss XossService.sendTime for newer Nav/X2 models.
      */
     public static byte[] buildSendTimeCommand(long utcSeconds, long localSeconds) {
         byte[] payload = new byte[8];
@@ -268,61 +288,336 @@ public final class XossProtocol {
     }
 
     /**
+     * Parsed XOSS flash storage capacity from opcode 0x0A payload ("<remainingKb>/<totalKb>", e.g. "224/8104").
+     * Verified against co.xoss SprintHomeModelImpl$2 and XossDeviceHomeUI.setMemoryInfo.
+     */
+    public static final class StorageInfo {
+        public final long remainingKb;
+        public final long totalKb;
+
+        public StorageInfo(long remainingKb, long totalKb) {
+            this.remainingKb = Math.max(0L, remainingKb);
+            this.totalKb = Math.max(1L, totalKb);
+        }
+
+        public int usedPercent() {
+            long usedKb = Math.max(0L, totalKb - remainingKb);
+            int pct = (int) Math.round((usedKb * 100.0) / totalKb);
+            return Math.max(0, Math.min(100, pct));
+        }
+
+        public double remainingMb() {
+            return remainingKb / 1024.0;
+        }
+
+        public double totalMb() {
+            return totalKb / 1024.0;
+        }
+
+        /** Estimated recording hours left using XOSS's exact formula: (remainingKb * 1024) / 30 / 3600. */
+        public int remainingHours() {
+            return (int) ((remainingKb * 1024L) / 30L / 3600L);
+        }
+    }
+
+    public static StorageInfo parseStorageCapacity(byte[] payload) {
+        if (payload == null || payload.length < 3) return null;
+        String s = new String(payload, StandardCharsets.US_ASCII).trim();
+        int slash = s.indexOf('/');
+        if (slash <= 0 || slash >= s.length() - 1) return null;
+        long rem = parseLeadingLong(s.substring(0, slash).trim());
+        long tot = parseLeadingLong(s.substring(slash + 1).trim());
+        if (rem < 0L || tot <= 0L) return null;
+        return new StorageInfo(rem, tot);
+    }
+
+    /**
      * Pure-Java representation and safe in-place JSON patcher for XOSS head-unit settings
-     * (settings.json on newer firmware and Setting.json on legacy G+ Gen2 firmware).
+     * (verified live against XOSS G+ Gen2 N8 settings.json v2.0.0 and co.xoss SGSettingsConstants).
+     *
+     * Verified enum semantics (SGSettingsConstants):
+     *   auto_pause:       0 = On (TYPE_ON),       1 = Off (TYPE_OFF)
+     *   backlight:        0 = Auto,               1 = Always On,      2 = Off
+     *   keytone:          true = On,              false = Off
+     *   unit:             0 = Metric (km),        1 = Imperial (mi)
+     *   temperature_unit: 0 = °C,                 1 = °F
+     *   time_formatter:   0 = 24h,                1 = 12h
+     *   overwrite:        0 = Auto/On,            1 = Off
      */
     public static final class DeviceSettings {
         public final String sourceFileName; // "settings.json" or "Setting.json"
         public final String rawJson;
-        public int autoPause;      // 0 = Off, 1 = On (or threshold cm/s)
-        public int backlight;      // 0 = Auto, 1 = On, 2 = Off (or seconds)
-        public boolean keytone;    // true = On, false = Off
-        public int unit;           // 0 = Metric (km/h), 1 = Imperial (mph)
-        public int gpsModel;       // 0 = GPS, 1 = GPS+GLONASS/BDS, etc.
-        public int wheelSizeMm;    // e.g. 2096 mm (700x23c) or 2136 mm (700x28c), 0 if absent
+        public final boolean hasAutoPause;
+        public final boolean hasBacklight;
+        public final boolean hasKeytone;
+        public final boolean hasUnit;
+        public final boolean hasTemperatureUnit;
+        public final boolean hasTimeFormatter;
+        public final boolean hasOverwrite;
+        public final boolean hasGpsModel;
+        public final boolean hasWheelSize;
 
-        public DeviceSettings(String sourceFileName, String rawJson, int autoPause, int backlight,
-                              boolean keytone, int unit, int gpsModel, int wheelSizeMm) {
+        public int autoPause;        // 0 = On, 1 = Off
+        public int backlight;        // 0 = Auto, 1 = Always On, 2 = Off
+        public boolean keytone;      // true = On, false = Off
+        public int unit;             // 0 = Metric, 1 = Imperial
+        public int temperatureUnit;  // 0 = °C, 1 = °F
+        public int timeFormatter;    // 0 = 24h, 1 = 12h
+        public int overwrite;        // 0 = Auto (On), 1 = Off
+        public int gpsModel;         // Only present on models with gps_model key
+        public int wheelSizeMm;      // Only in legacy settings; on N8 lives in gear_profile.json
+
+        public DeviceSettings(String sourceFileName, String rawJson,
+                              boolean hasAutoPause, int autoPause,
+                              boolean hasBacklight, int backlight,
+                              boolean hasKeytone, boolean keytone,
+                              boolean hasUnit, int unit,
+                              boolean hasTemperatureUnit, int temperatureUnit,
+                              boolean hasTimeFormatter, int timeFormatter,
+                              boolean hasOverwrite, int overwrite,
+                              boolean hasGpsModel, int gpsModel,
+                              boolean hasWheelSize, int wheelSizeMm) {
             this.sourceFileName = sourceFileName;
             this.rawJson = rawJson;
+            this.hasAutoPause = hasAutoPause;
             this.autoPause = autoPause;
+            this.hasBacklight = hasBacklight;
             this.backlight = backlight;
+            this.hasKeytone = hasKeytone;
             this.keytone = keytone;
+            this.hasUnit = hasUnit;
             this.unit = unit;
+            this.hasTemperatureUnit = hasTemperatureUnit;
+            this.temperatureUnit = temperatureUnit;
+            this.hasTimeFormatter = hasTimeFormatter;
+            this.timeFormatter = timeFormatter;
+            this.hasOverwrite = hasOverwrite;
+            this.overwrite = overwrite;
+            this.hasGpsModel = hasGpsModel;
             this.gpsModel = gpsModel;
+            this.hasWheelSize = hasWheelSize;
             this.wheelSizeMm = wheelSizeMm;
         }
+
+        public boolean isAutoPauseOn() { return autoPause == 0; }
+        public void setAutoPauseOn(boolean on) { this.autoPause = on ? 0 : 1; }
+        public boolean isOverwriteOn() { return overwrite == 0; }
+        public void setOverwriteOn(boolean on) { this.overwrite = on ? 0 : 1; }
     }
 
     public static DeviceSettings parseDeviceSettings(String fileName, String json) {
         if (json == null || json.trim().isEmpty()) return null;
-        int ap = extractJsonInt(json, "auto_pause", 1);
-        int bl = extractJsonInt(json, "backlight", 0);
-        boolean kt = extractJsonBool(json, "keytone", true);
-        int un = extractJsonInt(json, "unit", 0);
-        int gps = extractJsonInt(json, "gps_model", 1);
-        int wheel = extractJsonInt(json, "wheel_size", 0);
-        return new DeviceSettings(fileName, json, ap, bl, kt, un, gps, wheel);
+        boolean hasAp = hasJsonKey(json, "auto_pause");
+        boolean hasBl = hasJsonKey(json, "backlight");
+        boolean hasKt = hasJsonKey(json, "keytone");
+        boolean hasUn = hasJsonKey(json, "unit");
+        boolean hasTmp = hasJsonKey(json, "temperature_unit");
+        boolean hasTf = hasJsonKey(json, "time_formatter");
+        boolean hasOw = hasJsonKey(json, "overwrite");
+        boolean hasGps = hasJsonKey(json, "gps_model");
+        boolean hasWh = hasJsonKey(json, "wheel_size");
+        return new DeviceSettings(
+                fileName, json,
+                hasAp, extractJsonInt(json, "auto_pause", 0),
+                hasBl, extractJsonInt(json, "backlight", 0),
+                hasKt, extractJsonBool(json, "keytone", true),
+                hasUn, extractJsonInt(json, "unit", 0),
+                hasTmp, extractJsonInt(json, "temperature_unit", 0),
+                hasTf, extractJsonInt(json, "time_formatter", 0),
+                hasOw, extractJsonInt(json, "overwrite", 0),
+                hasGps, extractJsonInt(json, "gps_model", 0),
+                hasWh, extractJsonInt(json, "wheel_size", 0));
     }
 
     /**
      * Safely updates edited keys inside the original settings JSON while preserving all
-     * unknown firmware metadata (sn, device_model, version, display_profiles, lap, etc.).
+     * unknown firmware metadata (sn, device_model, version, language_i18n, lap, etc.).
      */
     public static String patchDeviceSettingsJson(DeviceSettings s) {
+        return patchDeviceSettingsJson(s, System.currentTimeMillis() / 1000L);
+    }
+
+    public static String patchDeviceSettingsJson(DeviceSettings s, long nowUnixSec) {
         if (s == null) return "{}";
         String out = (s.rawJson == null || s.rawJson.trim().isEmpty())
-                ? "{\"settings\":{\"auto_pause\":1,\"backlight\":0,\"keytone\":true,\"unit\":0,\"gps_model\":1}}"
+                ? "{\"settings\":{\"auto_pause\":0,\"backlight\":0,\"keytone\":true,\"unit\":0}}"
                 : s.rawJson;
-        out = replaceJsonNumber(out, "auto_pause", s.autoPause);
-        out = replaceJsonNumber(out, "backlight", s.backlight);
-        out = replaceJsonBool(out, "keytone", s.keytone);
-        out = replaceJsonNumber(out, "unit", s.unit);
-        out = replaceJsonNumber(out, "gps_model", s.gpsModel);
-        if (s.wheelSizeMm > 0) {
+        if (s.hasAutoPause) out = replaceJsonNumber(out, "auto_pause", s.autoPause);
+        if (s.hasBacklight) out = replaceJsonNumber(out, "backlight", s.backlight);
+        if (s.hasKeytone) out = replaceJsonBool(out, "keytone", s.keytone);
+        if (s.hasUnit) out = replaceJsonNumber(out, "unit", s.unit);
+        if (s.hasTemperatureUnit) out = replaceJsonNumber(out, "temperature_unit", s.temperatureUnit);
+        if (s.hasTimeFormatter) out = replaceJsonNumber(out, "time_formatter", s.timeFormatter);
+        if (s.hasOverwrite) out = replaceJsonNumber(out, "overwrite", s.overwrite);
+        if (s.hasGpsModel) out = replaceJsonNumber(out, "gps_model", s.gpsModel);
+        if (s.hasWheelSize && s.wheelSizeMm > 0) {
             out = replaceJsonNumber(out, "wheel_size", s.wheelSizeMm);
         }
+        if (nowUnixSec > 0L && hasJsonKey(out, "update_at")) {
+            out = replaceJsonLong(out, "update_at", nowUnixSec);
+        }
         return out;
+    }
+
+    /**
+     * Parsed active bike profile from gear_profile.json on XOSS G+ Gen2 (N8).
+     * Example: {"gears":[{"gid":0,"weight":11000,"wheel_size":2096,"activated":true,"name":"Vi","type":"bike"}]}
+     */
+    public static final class GearProfile {
+        public final String rawJson;
+        public final String bikeName;
+        public final int weightGrams;
+        public int wheelSizeMm;
+
+        public GearProfile(String rawJson, String bikeName, int weightGrams, int wheelSizeMm) {
+            this.rawJson = rawJson;
+            this.bikeName = bikeName == null ? "" : bikeName;
+            this.weightGrams = weightGrams;
+            this.wheelSizeMm = wheelSizeMm;
+        }
+    }
+
+    public static GearProfile parseGearProfile(String json) {
+        if (json == null || json.trim().isEmpty()) return null;
+        int[] range = findActiveGearRange(json);
+        String sub = json.substring(range[0], range[1]);
+        int wheel = extractJsonInt(sub, "wheel_size", 0);
+        int weight = extractJsonInt(sub, "weight", 0);
+        String name = extractJsonString(sub, "name", "");
+        if (wheel <= 0 && name.isEmpty()) return null;
+        return new GearProfile(json, name, weight, wheel);
+    }
+
+    public static String patchGearProfileJson(GearProfile g) {
+        return patchGearProfileJson(g, System.currentTimeMillis() / 1000L);
+    }
+
+    public static String patchGearProfileJson(GearProfile g, long nowUnixSec) {
+        if (g == null || g.rawJson == null || g.rawJson.trim().isEmpty()) return "{}";
+        String out = g.rawJson;
+        if (g.wheelSizeMm > 0) {
+            int[] range = findActiveGearRange(out);
+            String sub = out.substring(range[0], range[1]);
+            if (hasJsonKey(sub, "wheel_size")) {
+                String patchedSub = replaceJsonNumber(sub, "wheel_size", g.wheelSizeMm);
+                out = out.substring(0, range[0]) + patchedSub + out.substring(range[1]);
+            }
+        }
+        if (nowUnixSec > 0L && hasJsonKey(out, "update_at")) {
+            out = replaceJsonLong(out, "update_at", nowUnixSec);
+        }
+        return out;
+    }
+
+    private static int[] findActiveGearRange(String json) {
+        int keyIdx = json.indexOf("\"gears\"");
+        if (keyIdx < 0) return new int[]{0, json.length()};
+        int arrStart = json.indexOf('[', keyIdx);
+        if (arrStart < 0) return new int[]{0, json.length()};
+        int depth = 0;
+        int objStart = -1;
+        boolean inQuotes = false;
+        int[] firstRange = null;
+        for (int i = arrStart + 1; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"' && (i == 0 || json.charAt(i - 1) != '\\')) {
+                inQuotes = !inQuotes;
+                continue;
+            }
+            if (inQuotes) continue;
+            if (c == ']' && depth == 0) break;
+            if (c == '{') {
+                if (depth == 0) objStart = i;
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0 && objStart >= 0) {
+                    int[] r = new int[]{objStart, i + 1};
+                    if (firstRange == null) firstRange = r;
+                    String sub = json.substring(r[0], r[1]);
+                    if (extractJsonBool(sub, "activated", false)) {
+                        return r;
+                    }
+                    objStart = -1;
+                }
+            }
+        }
+        return firstRange != null ? firstRange : new int[]{0, json.length()};
+    }
+
+    /**
+     * Parsed rider profile from user_profile.json on XOSS G+ Gen2 (N8).
+     */
+    public static final class UserProfile {
+        public final String userName;
+        public final int maxHr;
+        public final int lthr;
+        public final int ftp;
+        public final int alertHr;
+        public final int alertSpeed;
+        public final int weightGrams;
+        public final int heightMm;
+        public final int timeZoneSec;
+
+        public UserProfile(String userName, int maxHr, int lthr, int ftp,
+                           int alertHr, int alertSpeed, int weightGrams, int heightMm, int timeZoneSec) {
+            this.userName = userName == null ? "" : userName;
+            this.maxHr = maxHr;
+            this.lthr = lthr;
+            this.ftp = ftp;
+            this.alertHr = alertHr;
+            this.alertSpeed = alertSpeed;
+            this.weightGrams = weightGrams;
+            this.heightMm = heightMm;
+            this.timeZoneSec = timeZoneSec;
+        }
+    }
+
+    public static UserProfile parseUserProfile(String json) {
+        if (json == null || json.trim().isEmpty()) return null;
+        int maxHr = extractJsonInt(json, "MAXHR", 0);
+        int lthr = extractJsonInt(json, "LTHR", 0);
+        int ftp = extractJsonInt(json, "FTP", 0);
+        int alaHr = extractJsonInt(json, "ALAHR", 0);
+        int alaSpd = extractJsonInt(json, "ALASPEED", 0);
+        int wt = extractJsonInt(json, "weight", 0);
+        int ht = extractJsonInt(json, "height", 0);
+        int tz = extractJsonInt(json, "time_zone", 0);
+        String nm = extractJsonString(json, "user_name", "");
+        if (maxHr <= 0 && lthr <= 0 && ftp <= 0 && nm.isEmpty()) return null;
+        return new UserProfile(nm, maxHr, lthr, ftp, alaHr, alaSpd, wt, ht, tz);
+    }
+
+    private static boolean hasJsonKey(String json, String key) {
+        return json != null && json.contains("\"" + key + "\"");
+    }
+
+    private static String extractJsonString(String json, String key, String defVal) {
+        String pat = "\"" + key + "\"";
+        int idx = json.indexOf(pat);
+        if (idx < 0) return defVal;
+        int colon = json.indexOf(':', idx + pat.length());
+        if (colon < 0) return defVal;
+        int q1 = json.indexOf('"', colon + 1);
+        if (q1 < 0) return defVal;
+        int q2 = json.indexOf('"', q1 + 1);
+        if (q2 < 0) return defVal;
+        return json.substring(q1 + 1, q2);
+    }
+
+    private static String replaceJsonLong(String json, String key, long newVal) {
+        String pat = "\"" + key + "\"";
+        int idx = json.indexOf(pat);
+        if (idx < 0) return json;
+        int colon = json.indexOf(':', idx + pat.length());
+        if (colon < 0) return json;
+        int p = colon + 1;
+        while (p < json.length() && Character.isWhitespace(json.charAt(p))) p++;
+        int start = p;
+        if (p < json.length() && json.charAt(p) == '-') p++;
+        while (p < json.length() && json.charAt(p) >= '0' && json.charAt(p) <= '9') p++;
+        if (p == start) return json;
+        return json.substring(0, start) + newVal + json.substring(p);
     }
 
     private static int extractJsonInt(String json, String key, int defVal) {

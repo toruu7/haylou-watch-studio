@@ -3403,7 +3403,7 @@ public final class MainActivity extends Activity {
         final GlassBottomSheet sheet = openSheet(devName + " Control", "Direct BLE clock, AGPS & device settings");
         LinearLayout box = sheet.getContentContainer();
 
-        // Status & Capabilities Card
+        // Status, Hardware & Storage Card
         LinearLayout infoCard = makeGlassCard();
         infoCard.setPadding(dp(16), dp(14), dp(16), dp(14));
 
@@ -3414,30 +3414,67 @@ public final class MainActivity extends Activity {
         tvHuStatus.setLineSpacing(dp(3), 1.0f);
         infoCard.addView(tvHuStatus);
 
+        final TextView tvStorageLine = new TextView(this);
+        tvStorageLine.setTextColor(LiquidGlass.C_SECONDARY);
+        tvStorageLine.setTextSize(12.5f);
+        tvStorageLine.setFontFeatureSettings("tnum");
+        tvStorageLine.setPadding(0, dp(6), 0, 0);
+        tvStorageLine.setVisibility(View.GONE);
+        infoCard.addView(tvStorageLine);
+
         final TextView tvFeatChips = new TextView(this);
         tvFeatChips.setTextColor(LiquidGlass.C_ALPINE);
         tvFeatChips.setTextSize(11.5f);
         tvFeatChips.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvFeatChips.setPadding(0, dp(8), 0, 0);
+        tvFeatChips.setPadding(0, dp(6), 0, 0);
+        tvFeatChips.setLineSpacing(dp(2), 1.0f);
         tvFeatChips.setVisibility(View.GONE);
         infoCard.addView(tvFeatChips);
 
+        final boolean[] hasReadLive = {false};
+
         final Runnable updateHuHeader = () -> {
             int bat = XossSyncStore.getDeviceBatteryPct(MainActivity.this);
+            String model = XossSyncStore.getDeviceModel(MainActivity.this);
+            String fw = XossSyncStore.getDeviceFwRev(MainActivity.this);
+            String hw = XossSyncStore.getDeviceHwRev(MainActivity.this);
+            StringBuilder topLine = new StringBuilder();
+            topLine.append(bat >= 0 ? (bat + "% battery") : "Battery —");
+            if (!model.isEmpty()) topLine.append(" · ").append(model);
+            if (!fw.isEmpty()) topLine.append(" · FW ").append(fw);
+            if (!hw.isEmpty()) topLine.append(" · HW ").append(hw);
+            if (model.isEmpty() && fw.isEmpty()) topLine.append(" · ").append(mac);
+
             long expSec = XossAgpsClient.getDeviceExpireSec(MainActivity.this);
-            String batStr = bat >= 0 ? (bat + "% battery") : "Battery —";
+            long lastPushMs = XossAgpsClient.getLastPushMs(MainActivity.this);
             String agpsStr;
             if (expSec > 0L) {
                 long daysLeft = (expSec * 1000L - System.currentTimeMillis()) / 86_400_000L;
                 agpsStr = daysLeft >= 0
                         ? ("AGPS valid " + daysLeft + "d (" + fmtDateTime.format(new Date(expSec * 1000L)) + ")")
                         : "AGPS expired — push fresh ephemeris";
+            } else if (lastPushMs > 0L) {
+                agpsStr = "AGPS pushed " + fmtDateTime.format(new Date(lastPushMs));
             } else if (XossAgpsClient.hasFreshCache(MainActivity.this)) {
                 agpsStr = "Cached offline.gnss ready to push";
+            } else if (hasReadLive[0]) {
+                agpsStr = "AGPS ready — configure token or import .gnss";
             } else {
-                agpsStr = "AGPS status unknown — tap Read Unit";
+                agpsStr = "Tap Read Unit to inspect live hardware & settings";
             }
-            tvHuStatus.setText(batStr + " · " + mac + "\n" + agpsStr);
+            tvHuStatus.setText(topLine.toString() + "\n" + agpsStr);
+
+            XossProtocol.StorageInfo storage = XossSyncStore.getDeviceStorage(MainActivity.this);
+            if (storage != null) {
+                int usedPct = storage.usedPercent();
+                tvStorageLine.setText(String.format(Locale.US,
+                        "Storage: %.1f / %.1f MB free (%d%% used · ~%dh left)",
+                        storage.remainingMb(), storage.totalMb(), usedPct, storage.remainingHours()));
+                tvStorageLine.setTextColor(usedPct >= 90 ? LiquidGlass.C_AMBER : LiquidGlass.C_SECONDARY);
+                tvStorageLine.setVisibility(View.VISIBLE);
+            } else {
+                tvStorageLine.setVisibility(View.GONE);
+            }
         };
         updateHuHeader.run();
         box.addView(infoCard);
@@ -3503,7 +3540,7 @@ public final class MainActivity extends Activity {
 
         final LinearLayout cfgCard = makeGlassCard();
         final TextView tvCfgHint = new TextView(this);
-        tvCfgHint.setText("Tap Read Unit while your XOSS G+ Gen2 is awake to inspect capabilities, AGPS expiry, and live settings.json.");
+        tvCfgHint.setText("Tap Read Unit while your XOSS is awake to read live settings, bike wheel size, flash storage, and firmware info.");
         tvCfgHint.setTextColor(LiquidGlass.C_TERTIARY);
         tvCfgHint.setTextSize(12.5f);
         tvCfgHint.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -3513,49 +3550,91 @@ public final class MainActivity extends Activity {
         cfgControls.setOrientation(LinearLayout.VERTICAL);
         cfgControls.setVisibility(View.GONE);
 
-        // Auto-Pause switch
+        // Auto-Pause switch (verified N8 polarity: 0 = On, 1 = Off)
         final Switch swAutoPause = new Switch(this);
-        cfgControls.addView(makeSheetSwitchRow("Auto-Pause", "Pause recording when stopped", swAutoPause));
-        cfgControls.addView(makeInsetDivider());
+        final View rowAutoPause = makeSheetSwitchRow("Auto-Pause", "Pause recording when stopped", swAutoPause);
+        cfgControls.addView(rowAutoPause);
 
         // Key Tone switch
+        final View divKeyTone = makeInsetDivider();
+        cfgControls.addView(divKeyTone);
         final Switch swKeyTone = new Switch(this);
-        cfgControls.addView(makeSheetSwitchRow("Key Tone", "Button beep audio", swKeyTone));
-        cfgControls.addView(makeInsetDivider());
+        final View rowKeyTone = makeSheetSwitchRow("Key Tone", "Button beep audio", swKeyTone);
+        cfgControls.addView(rowKeyTone);
 
-        // Backlight segmented (Auto | On | Off)
+        // Auto-Overwrite switch (verified N8 polarity: 0 = Auto/On, 1 = Off)
+        final View divOverwrite = makeInsetDivider();
+        cfgControls.addView(divOverwrite);
+        final Switch swOverwrite = new Switch(this);
+        final View rowOverwrite = makeSheetSwitchRow("Auto-Overwrite", "Overwrite oldest rides when flash is full", swOverwrite);
+        cfgControls.addView(rowOverwrite);
+
+        // Backlight segmented (0 = Auto, 1 = Always On, 2 = Off)
+        final View divBacklight = makeInsetDivider();
+        cfgControls.addView(divBacklight);
         final int[] blState = {0};
         final TextView[] blChips = new TextView[3];
-        cfgControls.addView(makeSheetSegmentRow("Backlight", new String[]{"Auto", "On", "Off"}, blChips, blState));
-        cfgControls.addView(makeInsetDivider());
+        final View rowBacklight = makeSheetSegmentRow("Backlight", new String[]{"Auto", "On", "Off"}, blChips, blState);
+        cfgControls.addView(rowBacklight);
 
-        // Units segmented (km/h | mph)
+        // Units segmented (0 = Metric, 1 = Imperial)
+        final View divUnit = makeInsetDivider();
+        cfgControls.addView(divUnit);
         final int[] unitState = {0};
         final TextView[] unitChips = new TextView[2];
-        cfgControls.addView(makeSheetSegmentRow("Units", new String[]{"Metric (km)", "Imperial (mi)"}, unitChips, unitState));
-        cfgControls.addView(makeInsetDivider());
+        final View rowUnit = makeSheetSegmentRow("Units", new String[]{"Metric (km)", "Imperial (mi)"}, unitChips, unitState);
+        cfgControls.addView(rowUnit);
 
-        // GNSS Mode segmented (GPS | Multi-GNSS)
-        final int[] gpsState = {1};
+        // Temperature segmented (0 = °C, 1 = °F)
+        final View divTemp = makeInsetDivider();
+        cfgControls.addView(divTemp);
+        final int[] tempState = {0};
+        final TextView[] tempChips = new TextView[2];
+        final View rowTemp = makeSheetSegmentRow("Temperature", new String[]{"°C", "°F"}, tempChips, tempState);
+        cfgControls.addView(rowTemp);
+
+        // Clock Format segmented (0 = 24h, 1 = 12h)
+        final View divTimeFmt = makeInsetDivider();
+        cfgControls.addView(divTimeFmt);
+        final int[] timeFmtState = {0};
+        final TextView[] timeFmtChips = new TextView[2];
+        final View rowTimeFmt = makeSheetSegmentRow("Clock Format", new String[]{"24-Hour", "12-Hour"}, timeFmtChips, timeFmtState);
+        cfgControls.addView(rowTimeFmt);
+
+        // GNSS Mode segmented (ONLY shown on head units whose settings.json exposes gps_model)
+        final View divGps = makeInsetDivider();
+        cfgControls.addView(divGps);
+        final int[] gpsState = {0};
         final TextView[] gpsChips = new TextView[2];
-        cfgControls.addView(makeSheetSegmentRow("GNSS Mode", new String[]{"GPS Only", "Multi-GNSS"}, gpsChips, gpsState));
-        cfgControls.addView(makeInsetDivider());
+        final View rowGps = makeSheetSegmentRow("GNSS Mode", new String[]{"GPS Only", "Multi-GNSS"}, gpsChips, gpsState);
+        cfgControls.addView(rowGps);
 
-        // Wheel size row (optional mm)
-        LinearLayout wheelRow = new LinearLayout(this);
+        // Wheel size row (populated from gear_profile.json on N8, or legacy settings.wheel_size)
+        final View divWheel = makeInsetDivider();
+        cfgControls.addView(divWheel);
+        final LinearLayout wheelRow = new LinearLayout(this);
         wheelRow.setOrientation(LinearLayout.HORIZONTAL);
         wheelRow.setGravity(Gravity.CENTER_VERTICAL);
         wheelRow.setPadding(dp(16), dp(10), dp(14), dp(12));
-        TextView tvWheel = new TextView(this);
+        final TextView tvWheel = new TextView(this);
         tvWheel.setText("Wheel (mm)");
         tvWheel.setTextColor(LiquidGlass.C_TEXT);
         tvWheel.setTextSize(14f);
         wheelRow.addView(tvWheel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final EditText etWheel = makeSheetInput("2105", "", InputType.TYPE_CLASS_NUMBER);
+        final EditText etWheel = makeSheetInput("2096", "", InputType.TYPE_CLASS_NUMBER);
         etWheel.setMinWidth(dp(96));
         etWheel.setGravity(Gravity.END);
         wheelRow.addView(etWheel);
         cfgControls.addView(wheelRow);
+
+        final View[] settingRows = {
+                rowAutoPause, rowKeyTone, rowOverwrite, rowBacklight,
+                rowUnit, rowTemp, rowTimeFmt, rowGps, wheelRow
+        };
+        final View[] settingDivs = {
+                null, divKeyTone, divOverwrite, divBacklight,
+                divUnit, divTemp, divTimeFmt, divGps, divWheel
+        };
 
         cfgCard.addView(cfgControls);
         box.addView(cfgCard);
@@ -3569,10 +3648,12 @@ public final class MainActivity extends Activity {
         box.addView(btnSaveCfg);
 
         final XossProtocol.DeviceSettings[] loadedSettings = {null};
+        final XossProtocol.GearProfile[] loadedGear = {null};
+        final int[] initialGearWheel = {0};
 
         btnSyncClock.setOnClickListener(v -> {
             setControlEnabled(btnSyncClock, false);
-            tvHuStatus.setText("Syncing UTC & local clock to " + devName + "...");
+            tvHuStatus.setText("Syncing phone clock to " + devName + "...");
             executor.execute(() -> {
                 XossBleClient client = new XossBleClient(MainActivity.this,
                         msg -> runOnUiThread(() -> tvHuStatus.setText(msg)));
@@ -3630,38 +3711,116 @@ public final class MainActivity extends Activity {
 
         btnReadUnit.setOnClickListener(v -> {
             setControlEnabled(btnReadUnit, false);
-            tvHuStatus.setText("Reading capabilities, AGPS & settings from " + devName + "...");
+            tvHuStatus.setText("Reading hardware, storage & settings from " + devName + "...");
             executor.execute(() -> {
                 XossBleClient client = new XossBleClient(MainActivity.this,
                         msg -> runOnUiThread(() -> tvHuStatus.setText(msg)));
                 final XossBleClient.HeadUnitInfo info = client.readHeadUnitInfo(mac);
                 runOnUiThread(() -> {
                     setControlEnabled(btnReadUnit, true);
+                    if (info.connected) hasReadLive[0] = true;
                     refreshXossBleCard();
                     updateHuHeader.run();
-                    if (info.features != null) {
-                        List<String> tags = info.features.summaryTags();
-                        if (!tags.isEmpty()) {
-                            StringBuilder sb = new StringBuilder();
-                            for (int i = 0; i < tags.size(); i++) {
-                                if (i > 0) sb.append(" · ");
-                                sb.append(tags.get(i));
-                            }
-                            tvFeatChips.setText(sb.toString());
-                            tvFeatChips.setVisibility(View.VISIBLE);
+
+                    // Build real bike, rider & capability badges from live head-unit files
+                    List<String> metaParts = new ArrayList<>();
+                    if (info.gearProfile != null) {
+                        StringBuilder b = new StringBuilder("Bike");
+                        if (!info.gearProfile.bikeName.isEmpty()) {
+                            b.append(": ").append(info.gearProfile.bikeName);
                         }
+                        List<String> specs = new ArrayList<>();
+                        if (info.gearProfile.wheelSizeMm > 0) specs.add(info.gearProfile.wheelSizeMm + " mm");
+                        if (info.gearProfile.weightGrams > 0) {
+                            specs.add(String.format(Locale.US, "%.1f kg", info.gearProfile.weightGrams / 1000.0));
+                        }
+                        if (!specs.isEmpty()) {
+                            b.append(" (");
+                            for (int i = 0; i < specs.size(); i++) {
+                                if (i > 0) b.append(" · ");
+                                b.append(specs.get(i));
+                            }
+                            b.append(")");
+                        }
+                        metaParts.add(b.toString());
                     }
+                    if (info.userProfile != null) {
+                        if (info.userProfile.maxHr > 0) metaParts.add("Max HR " + info.userProfile.maxHr);
+                        if (info.userProfile.lthr > 0) metaParts.add("LTHR " + info.userProfile.lthr);
+                        if (info.userProfile.ftp > 0) metaParts.add("FTP " + info.userProfile.ftp + "W");
+                    }
+                    if (info.features != null) {
+                        metaParts.addAll(info.features.summaryTags());
+                    }
+                    if (!metaParts.isEmpty()) {
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < metaParts.size(); i++) {
+                            if (i > 0) sb.append(" · ");
+                            sb.append(metaParts.get(i));
+                        }
+                        tvFeatChips.setText(sb.toString());
+                        tvFeatChips.setVisibility(View.VISIBLE);
+                    } else {
+                        tvFeatChips.setVisibility(View.GONE);
+                    }
+
                     if (info.settings != null) {
                         loadedSettings[0] = info.settings;
-                        swAutoPause.setChecked(info.settings.autoPause != 0);
+                        loadedGear[0] = info.gearProfile;
+                        initialGearWheel[0] = info.gearProfile != null ? info.gearProfile.wheelSizeMm : 0;
+
+                        rowAutoPause.setVisibility(info.settings.hasAutoPause ? View.VISIBLE : View.GONE);
+                        swAutoPause.setChecked(info.settings.isAutoPauseOn());
+
+                        rowKeyTone.setVisibility(info.settings.hasKeytone ? View.VISIBLE : View.GONE);
                         swKeyTone.setChecked(info.settings.keytone);
+
+                        rowOverwrite.setVisibility(info.settings.hasOverwrite ? View.VISIBLE : View.GONE);
+                        swOverwrite.setChecked(info.settings.isOverwriteOn());
+
+                        rowBacklight.setVisibility(info.settings.hasBacklight ? View.VISIBLE : View.GONE);
                         blState[0] = Math.max(0, Math.min(2, info.settings.backlight));
-                        unitState[0] = info.settings.unit != 0 ? 1 : 0;
-                        gpsState[0] = info.settings.gpsModel != 0 ? 1 : 0;
                         refreshSegmentVisuals(blChips, blState[0]);
+
+                        rowUnit.setVisibility(info.settings.hasUnit ? View.VISIBLE : View.GONE);
+                        unitState[0] = info.settings.unit != 0 ? 1 : 0;
                         refreshSegmentVisuals(unitChips, unitState[0]);
+
+                        rowTemp.setVisibility(info.settings.hasTemperatureUnit ? View.VISIBLE : View.GONE);
+                        tempState[0] = info.settings.temperatureUnit != 0 ? 1 : 0;
+                        refreshSegmentVisuals(tempChips, tempState[0]);
+
+                        rowTimeFmt.setVisibility(info.settings.hasTimeFormatter ? View.VISIBLE : View.GONE);
+                        timeFmtState[0] = info.settings.timeFormatter != 0 ? 1 : 0;
+                        refreshSegmentVisuals(timeFmtChips, timeFmtState[0]);
+
+                        rowGps.setVisibility(info.settings.hasGpsModel ? View.VISIBLE : View.GONE);
+                        gpsState[0] = info.settings.gpsModel != 0 ? 1 : 0;
                         refreshSegmentVisuals(gpsChips, gpsState[0]);
-                        etWheel.setText(info.settings.wheelSizeMm > 0 ? String.valueOf(info.settings.wheelSizeMm) : "");
+
+                        boolean showWheel = (info.gearProfile != null && info.gearProfile.wheelSizeMm > 0)
+                                || info.settings.hasWheelSize;
+                        wheelRow.setVisibility(showWheel ? View.VISIBLE : View.GONE);
+                        if (info.gearProfile != null && info.gearProfile.wheelSizeMm > 0) {
+                            tvWheel.setText(info.gearProfile.bikeName.isEmpty()
+                                    ? "Wheel (mm)"
+                                    : ("Wheel · " + info.gearProfile.bikeName + " (mm)"));
+                            etWheel.setText(String.valueOf(info.gearProfile.wheelSizeMm));
+                        } else if (info.settings.hasWheelSize) {
+                            tvWheel.setText("Wheel (mm)");
+                            etWheel.setText(info.settings.wheelSizeMm > 0 ? String.valueOf(info.settings.wheelSizeMm) : "");
+                        }
+
+                        // Sync inset dividers cleanly so only visible adjacent rows have dividers
+                        boolean seenVisible = false;
+                        for (int i = 0; i < settingRows.length; i++) {
+                            boolean vis = settingRows[i].getVisibility() == View.VISIBLE;
+                            if (settingDivs[i] != null) {
+                                settingDivs[i].setVisibility(vis && seenVisible ? View.VISIBLE : View.GONE);
+                            }
+                            if (vis) seenVisible = true;
+                        }
+
                         tvCfgHint.setVisibility(View.GONE);
                         cfgControls.setVisibility(View.VISIBLE);
                         btnSaveCfg.setVisibility(View.VISIBLE);
@@ -3673,25 +3832,50 @@ public final class MainActivity extends Activity {
 
         btnSaveCfg.setOnClickListener(v -> {
             if (loadedSettings[0] == null) return;
-            XossProtocol.DeviceSettings s = loadedSettings[0];
-            s.autoPause = swAutoPause.isChecked() ? 1 : 0;
-            s.keytone = swKeyTone.isChecked();
-            s.backlight = blState[0];
-            s.unit = unitState[0];
-            s.gpsModel = gpsState[0];
-            try {
-                String w = etWheel.getText().toString().trim();
-                if (!w.isEmpty()) s.wheelSizeMm = Integer.parseInt(w);
-            } catch (NumberFormatException ignored) {}
+            final XossProtocol.DeviceSettings s = loadedSettings[0];
+            if (s.hasAutoPause) s.setAutoPauseOn(swAutoPause.isChecked());
+            if (s.hasKeytone) s.keytone = swKeyTone.isChecked();
+            if (s.hasOverwrite) s.setOverwriteOn(swOverwrite.isChecked());
+            if (s.hasBacklight) s.backlight = blState[0];
+            if (s.hasUnit) s.unit = unitState[0];
+            if (s.hasTemperatureUnit) s.temperatureUnit = tempState[0];
+            if (s.hasTimeFormatter) s.timeFormatter = timeFmtState[0];
+            if (s.hasGpsModel) s.gpsModel = gpsState[0];
+
+            XossProtocol.GearProfile gearToSave = null;
+            int parsedWheel = 0;
+            String wStr = etWheel.getText().toString().trim();
+            if (wheelRow.getVisibility() == View.VISIBLE && !wStr.isEmpty()) {
+                try {
+                    parsedWheel = Integer.parseInt(wStr);
+                } catch (NumberFormatException ignored) {}
+                if (parsedWheel < 500 || parsedWheel > 3500) {
+                    showStatus("Wheel circumference must be 500–3500 mm.", LiquidGlass.C_AMBER);
+                    return;
+                }
+                if (loadedGear[0] != null) {
+                    if (parsedWheel != initialGearWheel[0]) {
+                        loadedGear[0].wheelSizeMm = parsedWheel;
+                        gearToSave = loadedGear[0];
+                    }
+                } else if (s.hasWheelSize) {
+                    s.wheelSizeMm = parsedWheel;
+                }
+            }
+            final XossProtocol.GearProfile finalGear = gearToSave;
+            final int savedWheel = parsedWheel;
 
             setControlEnabled(btnSaveCfg, false);
-            tvHuStatus.setText("Uploading " + s.sourceFileName + " to " + devName + "...");
+            tvHuStatus.setText("Uploading settings to " + devName + "...");
             executor.execute(() -> {
                 XossBleClient client = new XossBleClient(MainActivity.this,
                         msg -> runOnUiThread(() -> tvHuStatus.setText(msg)));
-                final XossBleClient.OpResult res = client.writeDeviceSettings(mac, s);
+                final XossBleClient.OpResult res = client.writeDeviceSettings(mac, s, finalGear);
                 runOnUiThread(() -> {
                     setControlEnabled(btnSaveCfg, true);
+                    if (res.success && finalGear != null && savedWheel >= 500) {
+                        initialGearWheel[0] = savedWheel;
+                    }
                     updateHuHeader.run();
                     showStatus(res.message, res.success ? LiquidGlass.C_GREEN : LiquidGlass.C_AMBER);
                 });

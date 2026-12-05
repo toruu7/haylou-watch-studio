@@ -483,6 +483,18 @@ public final class FitHrInjectorTest {
                         && XossProtocol.readUInt32LE(tfParsed.payload, 4) == testLocal,
                 "CMD_SEND_TIME (0x56) dual UTC+Local LE encoding");
 
+        XossProtocol.CommandFrame tfUtc = XossProtocol.parseCommand(XossProtocol.buildSendTimeUtcCommand(testUtc));
+        check(tfUtc != null && tfUtc.checksumValid && tfUtc.opcode == XossProtocol.CMD_SEND_TIME_UTC
+                        && tfUtc.payload.length == 4
+                        && XossProtocol.readUInt32LE(tfUtc.payload, 0) == testUtc,
+                "CMD_SEND_TIME_UTC (0x54) 4-byte LE UTC encoding for XOSS G+ Gen2 (N8)");
+
+        XossProtocol.StorageInfo stInfo = XossProtocol.parseStorageCapacity(
+                "224/8104".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        check(stInfo != null && stInfo.remainingKb == 224 && stInfo.totalKb == 8104
+                        && stInfo.usedPercent() == 97 && stInfo.remainingHours() == 2,
+                "Storage capacity (0x0A '224/8104') parser & remaining hours math");
+
         XossProtocol.CommandFrame ephCmd = XossProtocol.parseCommand(XossProtocol.buildRequestEphemerisExpiredCommand());
         check(ephCmd != null && ephCmd.checksumValid && ephCmd.opcode == XossProtocol.CMD_REQUEST_EPHEMERIS_EXPIRED_TIME,
                 "CMD_REQUEST_EPHEMERIS_EXPIRED_TIME (0x77) frame");
@@ -517,21 +529,59 @@ public final class FitHrInjectorTest {
                         && feats.antSensor && feats.hrSensor && feats.powerSensor && !feats.bleSensor,
                 "28-byte XossFeatures (6e400005) bitmask decoding");
 
-        String origCfg = "{\"sn\":\"XN8999\",\"settings\":{\"auto_pause\":1,\"backlight\":0,\"keytone\":true,\"unit\":0,\"gps_model\":1,\"wheel_size\":2096,\"custom_flag\":42}}";
-        XossProtocol.DeviceSettings ds = XossProtocol.parseDeviceSettings(XossProtocol.FILE_SETTINGS_JSON, origCfg);
-        check(ds != null && ds.autoPause == 1 && ds.backlight == 0 && ds.keytone && ds.unit == 0 && ds.wheelSizeMm == 2096,
-                "DeviceSettings JSON parser");
-        ds.autoPause = 0;
+        // Verified live XOSS G+ Gen2 (N8 FW V1.09.2980) settings.json v2.0.0 schema:
+        // auto_pause: 0 = On, 1 = Off; overwrite: 0 = Auto/On, 1 = Off; no gps_model or wheel_size
+        String n8Cfg = "{\"version\":\"2.0.0\",\"device_model\":\"N8\",\"sn\":\"01525894\",\"update_at\":1796281216,"
+                + "\"settings\":{\"language_i18n\":\"en\",\"unit\":0,\"temperature_unit\":0,\"time_formatter\":0,"
+                + "\"backlight\":0,\"auto_pause\":0,\"overwrite\":0,\"keytone\":true}}";
+        XossProtocol.DeviceSettings ds = XossProtocol.parseDeviceSettings(XossProtocol.FILE_SETTINGS_JSON, n8Cfg);
+        check(ds != null && ds.hasAutoPause && ds.isAutoPauseOn() && ds.autoPause == 0
+                        && ds.hasOverwrite && ds.isOverwriteOn() && ds.overwrite == 0
+                        && ds.hasKeytone && ds.keytone && ds.hasBacklight && ds.backlight == 0
+                        && ds.hasUnit && ds.unit == 0 && ds.hasTemperatureUnit && ds.temperatureUnit == 0
+                        && ds.hasTimeFormatter && ds.timeFormatter == 0
+                        && !ds.hasGpsModel && !ds.hasWheelSize,
+                "XOSS G+ Gen2 (N8) settings.json parser & verified Auto-Pause/Overwrite polarity");
+        ds.setAutoPauseOn(false);
+        ds.setOverwriteOn(false);
         ds.backlight = 2;
         ds.keytone = false;
         ds.unit = 1;
-        ds.wheelSizeMm = 2136;
-        String patchedCfg = XossProtocol.patchDeviceSettingsJson(ds);
+        ds.temperatureUnit = 1;
+        ds.timeFormatter = 1;
+        String patchedCfg = XossProtocol.patchDeviceSettingsJson(ds, 1_796_300_000L);
         XossProtocol.DeviceSettings ds2 = XossProtocol.parseDeviceSettings(XossProtocol.FILE_SETTINGS_JSON, patchedCfg);
-        check(ds2 != null && ds2.autoPause == 0 && ds2.backlight == 2 && !ds2.keytone && ds2.unit == 1
-                        && ds2.wheelSizeMm == 2136 && patchedCfg.contains("\"sn\":\"XN8999\"")
-                        && patchedCfg.contains("\"custom_flag\":42"),
-                "DeviceSettings in-place JSON patcher preserves unknown firmware fields");
+        check(ds2 != null && !ds2.isAutoPauseOn() && ds2.autoPause == 1
+                        && !ds2.isOverwriteOn() && ds2.overwrite == 1
+                        && ds2.backlight == 2 && !ds2.keytone && ds2.unit == 1
+                        && ds2.temperatureUnit == 1 && ds2.timeFormatter == 1
+                        && patchedCfg.contains("\"sn\":\"01525894\"")
+                        && patchedCfg.contains("\"language_i18n\":\"en\"")
+                        && patchedCfg.contains("\"update_at\":1796300000"),
+                "DeviceSettings in-place JSON patcher updates polarity, timestamp & preserves firmware metadata");
+
+        // Verified live N8 gear_profile.json (multi-bike safe active-gear selection & wheel_size patching)
+        String gearJson = "{\"version\":\"1.0.0\",\"update_at\":1796281216,\"gears\":["
+                + "{\"gid\":0,\"weight\":13000,\"wheel_size\":2288,\"activated\":false,\"name\":\"MTB\",\"type\":\"bike\"},"
+                + "{\"gid\":1,\"weight\":11000,\"wheel_size\":2096,\"activated\":true,\"name\":\"Vi\",\"type\":\"bike\"}]}";
+        XossProtocol.GearProfile gp = XossProtocol.parseGearProfile(gearJson);
+        check(gp != null && "Vi".equals(gp.bikeName) && gp.wheelSizeMm == 2096 && gp.weightGrams == 11000,
+                "GearProfile parser picks activated bike ('Vi', 2096 mm, 11.0 kg)");
+        gp.wheelSizeMm = 2136;
+        String patchedGear = XossProtocol.patchGearProfileJson(gp, 1_796_300_001L);
+        XossProtocol.GearProfile gp2 = XossProtocol.parseGearProfile(patchedGear);
+        check(gp2 != null && "Vi".equals(gp2.bikeName) && gp2.wheelSizeMm == 2136
+                        && patchedGear.contains("\"wheel_size\":2288")
+                        && patchedGear.contains("\"update_at\":1796300001"),
+                "GearProfile patcher updates only activated bike wheel_size & update_at");
+
+        // Verified live N8 user_profile.json
+        String userJson = "{\"version\":\"1.0.0\",\"user_name\":\"XOSS#3E151A\",\"weight\":75000,\"height\":1720,"
+                + "\"MAXHR\":180,\"LTHR\":160,\"FTP\":160,\"ALAHR\":0,\"ALASPEED\":0,\"time_zone\":21600}";
+        XossProtocol.UserProfile up = XossProtocol.parseUserProfile(userJson);
+        check(up != null && "XOSS#3E151A".equals(up.userName) && up.maxHr == 180 && up.lthr == 160
+                        && up.ftp == 160 && up.weightGrams == 75000 && up.timeZoneSec == 21600,
+                "UserProfile parser decodes MAXHR/LTHR/FTP/weight/timezone");
 
         // Test 15: RideInsights (Best Splits, Peak HR, Auto-Detected Climbs, Aerobic Decoupling, Repeat-Route PR)
         int insN = 1200; // 20 minutes @ 1Hz, 8 m/s (~28.8 km/h) -> 9.6 km

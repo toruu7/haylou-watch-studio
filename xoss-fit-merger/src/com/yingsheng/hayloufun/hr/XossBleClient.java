@@ -84,21 +84,45 @@ public final class XossBleClient {
         public final boolean connected;
         public final boolean deviceBusy;
         public final int batteryPct;
+        public final String modelNumber;
+        public final String serialNumber;
+        public final String hardwareRev;
+        public final String firmwareRev;
+        public final XossProtocol.StorageInfo storage;
         public final long ephemerisExpireSec;
         public final XossProtocol.XossFeaturesInfo features;
         public final XossProtocol.DeviceSettings settings;
+        public final XossProtocol.GearProfile gearProfile;
+        public final XossProtocol.UserProfile userProfile;
         public final String message;
 
         public HeadUnitInfo(boolean connected, boolean deviceBusy, int batteryPct,
-                            long ephemerisExpireSec, XossProtocol.XossFeaturesInfo features,
-                            XossProtocol.DeviceSettings settings, String message) {
+                            String modelNumber, String serialNumber, String hardwareRev, String firmwareRev,
+                            XossProtocol.StorageInfo storage, long ephemerisExpireSec,
+                            XossProtocol.XossFeaturesInfo features,
+                            XossProtocol.DeviceSettings settings,
+                            XossProtocol.GearProfile gearProfile,
+                            XossProtocol.UserProfile userProfile,
+                            String message) {
             this.connected = connected;
             this.deviceBusy = deviceBusy;
             this.batteryPct = batteryPct;
+            this.modelNumber = modelNumber == null ? "" : modelNumber;
+            this.serialNumber = serialNumber == null ? "" : serialNumber;
+            this.hardwareRev = hardwareRev == null ? "" : hardwareRev;
+            this.firmwareRev = firmwareRev == null ? "" : firmwareRev;
+            this.storage = storage;
             this.ephemerisExpireSec = ephemerisExpireSec;
             this.features = features;
             this.settings = settings;
+            this.gearProfile = gearProfile;
+            this.userProfile = userProfile;
             this.message = message;
+        }
+
+        public static HeadUnitInfo error(boolean connected, boolean deviceBusy, int batteryPct, String message) {
+            return new HeadUnitInfo(connected, deviceBusy, batteryPct,
+                    "", "", "", "", null, 0L, null, null, null, null, message);
         }
     }
 
@@ -522,34 +546,59 @@ public final class XossBleClient {
 
     /**
      * Reads live head-unit diagnostics & settings in one short BLE session:
-     * battery %, 28-byte hardware features (6e400005), AGPS expiration timestamp (0x77 -> 0x78),
-     * and settings.json (with legacy Setting.json fallback).
+     * battery % (0x180F), hardware/firmware/model/serial (0x180A DIS), flash storage (0x09 -> 0x0A),
+     * optional 28-byte features (6e400005), optional AGPS expiry (0x77 -> 0x78),
+     * settings.json (with legacy Setting.json fallback), gear_profile.json, and user_profile.json.
      */
     public HeadUnitInfo readHeadUnitInfo(String macAddress) {
         BluetoothDevice device = resolveDevice(macAddress);
         if (device == null) {
-            return new HeadUnitInfo(false, false, -1, 0L, null, null, "Bluetooth off or no XOSS paired.");
+            return HeadUnitInfo.error(false, false, -1, "Bluetooth off or no XOSS paired.");
         }
         try {
             emit("Connecting to " + XossSyncStore.getPairedName(ctx) + "...");
             if (!connectAndSetup(device)) {
-                return new HeadUnitInfo(false, false, -1, 0L, null, null, "Could not connect — wake your XOSS unit.");
+                return HeadUnitInfo.error(false, false, -1, "Could not connect — wake your XOSS unit.");
             }
             if (isActivelyRecording()) {
-                return new HeadUnitInfo(true, true, XossSyncStore.getDeviceBatteryPct(ctx), 0L, null, null,
+                return HeadUnitInfo.error(true, true, XossSyncStore.getDeviceBatteryPct(ctx),
                         "XOSS is actively recording — stop ride before editing head-unit settings.");
             }
             try {
                 if (gatt != null) gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
             } catch (Throwable ignored) {}
 
+            // 1. Standard BLE Device Information Service (0x180A)
+            String model = "";
+            String serial = "";
+            String hwRev = "";
+            String fwRev = "";
+            android.bluetooth.BluetoothGattService dis = gatt.getService(XossProtocol.SERVICE_DEVICE_INFO);
+            if (dis != null) {
+                model = readDisString(dis, XossProtocol.CHAR_MODEL_NUMBER);
+                serial = readDisString(dis, XossProtocol.CHAR_SERIAL_NUMBER);
+                hwRev = readDisString(dis, XossProtocol.CHAR_HARDWARE_REV);
+                fwRev = readDisString(dis, XossProtocol.CHAR_FIRMWARE_REV);
+                XossSyncStore.saveDeviceHardwareInfo(ctx, model, serial, hwRev, fwRev);
+            }
+
+            // 2. Optional 6e400005 capability bitmask (Nav/X2; absent on G+ Gen2 N8)
             XossProtocol.XossFeaturesInfo feats = readFeaturesQuietly();
+
+            // 3. Flash storage capacity (0x09 -> 0x0A "<remainingKb>/<totalKb>")
+            XossProtocol.StorageInfo storage = queryStorageCapacity();
+            if (storage != null) {
+                XossSyncStore.saveDeviceStorage(ctx, storage);
+            }
+
+            // 4. Optional AGPS expiry query (short 700ms timeout because N8 FW does not reply to 0x77)
             long agpsExpire = queryEphemerisExpiredSec();
             if (agpsExpire > 0L) {
                 XossAgpsClient.saveDeviceExpireSec(ctx, agpsExpire);
             }
 
-            emit("Reading settings from XOSS...");
+            // 5. Device settings (settings.json on Gen2, fallback Setting.json)
+            emit("Reading settings & bike profile from XOSS...");
             XossProtocol.DeviceSettings cfg = null;
             byte[] modern = downloadFile(XossProtocol.FILE_SETTINGS_JSON);
             if (modern != null && modern.length > 2) {
@@ -562,14 +611,33 @@ public final class XossBleClient {
                             XossProtocol.FILE_SETTING_LEGACY, new String(legacy, StandardCharsets.UTF_8));
                 }
             }
+
+            // 6. Active bike profile (gear_profile.json — holds real wheel_size & bike name on N8)
+            XossProtocol.GearProfile gear = null;
+            byte[] gearBytes = downloadFile(XossProtocol.FILE_GEAR_PROFILE);
+            if (gearBytes != null && gearBytes.length > 2) {
+                gear = XossProtocol.parseGearProfile(new String(gearBytes, StandardCharsets.UTF_8));
+            }
+
+            // 7. Rider profile (user_profile.json — MAXHR, LTHR, FTP, weight, timezone)
+            XossProtocol.UserProfile rider = null;
+            byte[] userBytes = downloadFile(XossProtocol.FILE_USER_PROFILE);
+            if (userBytes != null && userBytes.length > 2) {
+                rider = XossProtocol.parseUserProfile(new String(userBytes, StandardCharsets.UTF_8));
+            }
+
             int bat = XossSyncStore.getDeviceBatteryPct(ctx);
-            return new HeadUnitInfo(true, false, bat, agpsExpire, feats, cfg,
-                    cfg != null ? ("Loaded " + cfg.sourceFileName) : "Connected (settings file not present on unit).");
+            String msg = cfg != null
+                    ? ("Synced live data from " + (model.isEmpty() ? XossSyncStore.getPairedName(ctx) : model)
+                            + (fwRev.isEmpty() ? "" : (" (" + fwRev + ")")))
+                    : "Connected (settings file not present on unit).";
+            return new HeadUnitInfo(true, false, bat, model, serial, hwRev, fwRev,
+                    storage, agpsExpire, feats, cfg, gear, rider, msg);
         } catch (SecurityException se) {
-            return new HeadUnitInfo(false, false, -1, 0L, null, null, "Grant Bluetooth (Nearby Devices) permission.");
+            return HeadUnitInfo.error(false, false, -1, "Grant Bluetooth (Nearby Devices) permission.");
         } catch (Exception e) {
             Log.w(TAG, "readHeadUnitInfo error: " + e.getMessage(), e);
-            return new HeadUnitInfo(isConnected, false, XossSyncStore.getDeviceBatteryPct(ctx), 0L, null, null,
+            return HeadUnitInfo.error(isConnected, false, XossSyncStore.getDeviceBatteryPct(ctx),
                     "Read failed: " + e.getMessage());
         } finally {
             closeGatt();
@@ -577,7 +645,9 @@ public final class XossBleClient {
     }
 
     /**
-     * Sends exact UTC + Local time to XOSS G+ Gen2 using verified opcode CMD_SEND_TIME (0x56).
+     * Sends exact phone clock to XOSS head unit:
+     *   - G+ Gen2 (N8 / Sprint family, no 6e400005): CMD_SEND_TIME_UTC (0x54, 4B LE UTC seconds)
+     *   - Newer Nav/X2 models (with 6e400005): CMD_SEND_TIME (0x56, 8B LE [utc, local])
      */
     public OpResult syncDeviceTime(String macAddress) {
         BluetoothDevice device = resolveDevice(macAddress);
@@ -592,13 +662,10 @@ public final class XossBleClient {
             }
             long nowMs = System.currentTimeMillis();
             long utcSec = nowMs / 1000L;
-            int tzOffSec = java.util.TimeZone.getDefault().getOffset(nowMs) / 1000;
-            long localSec = utcSec + tzOffSec;
-            cmdQueue.clear();
-            boolean ok = writeChar(cmdChar, XossProtocol.buildSendTimeCommand(utcSec, localSec));
+            boolean ok = sendClockSyncCommand(nowMs);
             if (ok) {
-                cmdQueue.poll(1200, TimeUnit.MILLISECONDS);
-                return new OpResult(true, true, "Clock synced to phone UTC & local timezone.", utcSec);
+                cmdQueue.poll(800, TimeUnit.MILLISECONDS);
+                return new OpResult(true, true, "Clock synced to phone time.", utcSec);
             }
             return new OpResult(false, true, "Failed to write clock sync command.");
         } catch (SecurityException se) {
@@ -612,7 +679,7 @@ public final class XossBleClient {
 
     /**
      * Uploads offline.gnss AGPS ephemeris to XOSS G+ Gen2 over verified XOSS YMODEM upload,
-     * then queries the head unit's updated ephemeris expiration timestamp (0x77 -> 0x78).
+     * after syncing exact UTC time so orbital ephemeris math matches the unit clock.
      */
     public OpResult pushAgpsFile(String macAddress, byte[] gnssBytes) {
         if (gnssBytes == null || gnssBytes.length < 64) {
@@ -632,12 +699,9 @@ public final class XossBleClient {
                 if (gatt != null) gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
             } catch (Throwable ignored) {}
 
-            // Also sync exact clock first so ephemeris orbital math matches current UTC!
-            long nowMs = System.currentTimeMillis();
-            long utcSec = nowMs / 1000L;
-            long localSec = utcSec + (java.util.TimeZone.getDefault().getOffset(nowMs) / 1000);
-            writeChar(cmdChar, XossProtocol.buildSendTimeCommand(utcSec, localSec));
-            cmdQueue.poll(600, TimeUnit.MILLISECONDS);
+            // Sync exact clock first so ephemeris orbital math matches current UTC
+            sendClockSyncCommand(System.currentTimeMillis());
+            cmdQueue.poll(500, TimeUnit.MILLISECONDS);
 
             emit(String.format(Locale.US, "Uploading offline.gnss (%d KB)...", Math.max(1, gnssBytes.length / 1024)));
             boolean ok = uploadFile(XossProtocol.FILE_OFFLINE_GNSS, gnssBytes);
@@ -662,10 +726,16 @@ public final class XossBleClient {
         }
     }
 
-    /**
-     * Writes updated head-unit settings JSON back to XOSS G+ Gen2 (settings.json or Setting.json).
-     */
     public OpResult writeDeviceSettings(String macAddress, XossProtocol.DeviceSettings settings) {
+        return writeDeviceSettings(macAddress, settings, null);
+    }
+
+    /**
+     * Writes updated settings.json (and optionally gear_profile.json when bike wheel size changed)
+     * back to XOSS G+ Gen2 in one BLE session.
+     */
+    public OpResult writeDeviceSettings(String macAddress, XossProtocol.DeviceSettings settings,
+                                        XossProtocol.GearProfile gearToSave) {
         if (settings == null) return new OpResult(false, false, "No settings to save.");
         BluetoothDevice device = resolveDevice(macAddress);
         if (device == null) return new OpResult(false, false, "Bluetooth off or no XOSS paired.");
@@ -681,15 +751,28 @@ public final class XossBleClient {
                 if (gatt != null) gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
             } catch (Throwable ignored) {}
 
-            String patched = XossProtocol.patchDeviceSettingsJson(settings);
+            long nowSec = System.currentTimeMillis() / 1000L;
+            String patched = XossProtocol.patchDeviceSettingsJson(settings, nowSec);
             byte[] payload = patched.getBytes(StandardCharsets.UTF_8);
             String remote = (settings.sourceFileName != null && !settings.sourceFileName.isEmpty())
                     ? settings.sourceFileName : XossProtocol.FILE_SETTINGS_JSON;
             emit("Uploading " + remote + "...");
             boolean ok = uploadFile(remote, payload);
-            return ok
-                    ? new OpResult(true, true, "Saved " + remote + " to XOSS G+ Gen2.")
-                    : new OpResult(false, true, "Failed to write " + remote + " — keep XOSS awake.");
+            if (!ok) {
+                return new OpResult(false, true, "Failed to write " + remote + " — keep XOSS awake.");
+            }
+
+            if (gearToSave != null && gearToSave.wheelSizeMm > 0) {
+                Thread.sleep(250);
+                emit("Uploading " + XossProtocol.FILE_GEAR_PROFILE + "...");
+                String patchedGear = XossProtocol.patchGearProfileJson(gearToSave, nowSec);
+                boolean gearOk = uploadFile(XossProtocol.FILE_GEAR_PROFILE, patchedGear.getBytes(StandardCharsets.UTF_8));
+                if (!gearOk) {
+                    return new OpResult(false, true, "Saved " + remote + ", but failed to write " + XossProtocol.FILE_GEAR_PROFILE + ".");
+                }
+                return new OpResult(true, true, "Saved settings & bike wheel size to XOSS.");
+            }
+            return new OpResult(true, true, "Saved " + remote + " to XOSS.");
         } catch (SecurityException se) {
             return new OpResult(false, false, "Grant Bluetooth (Nearby Devices) permission.");
         } catch (Exception e) {
@@ -699,12 +782,40 @@ public final class XossBleClient {
         }
     }
 
+    private boolean sendClockSyncCommand(long nowMs) throws Exception {
+        long utcSec = nowMs / 1000L;
+        cmdQueue.clear();
+        if (featuresChar == null) {
+            // Verified against co.xoss SprintHomeModelImpl$4 + xf.a.t for G+ Gen2 (N8): 0x54 + 4B LE UTC
+            return writeChar(cmdChar, XossProtocol.buildSendTimeUtcCommand(utcSec));
+        }
+        int tzOffSec = java.util.TimeZone.getDefault().getOffset(nowMs) / 1000;
+        return writeChar(cmdChar, XossProtocol.buildSendTimeCommand(utcSec, utcSec + tzOffSec));
+    }
+
     private BluetoothDevice resolveDevice(String macAddress) {
         if (macAddress == null || macAddress.trim().isEmpty()) return null;
         BluetoothManager bm = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adapter = bm == null ? null : bm.getAdapter();
         if (adapter == null || !adapter.isEnabled()) return null;
         return adapter.getRemoteDevice(macAddress.trim().toUpperCase(Locale.US));
+    }
+
+    private String readDisString(android.bluetooth.BluetoothGattService dis, java.util.UUID charUuid) {
+        try {
+            BluetoothGattCharacteristic ch = dis.getCharacteristic(charUuid);
+            if (ch == null) return "";
+            readQueue.clear();
+            if (gatt.readCharacteristic(ch)) {
+                byte[] v = readQueue.poll(1000, TimeUnit.MILLISECONDS);
+                if (v != null && v.length > 0) {
+                    return new String(v, StandardCharsets.UTF_8).replace("\0", "").trim();
+                }
+            }
+        } catch (Throwable t) {
+            Log.d(TAG, "DIS read skipped for " + charUuid + ": " + t.getMessage());
+        }
+        return "";
     }
 
     private XossProtocol.XossFeaturesInfo readFeaturesQuietly() {
@@ -721,13 +832,29 @@ public final class XossBleClient {
         return null;
     }
 
+    private XossProtocol.StorageInfo queryStorageCapacity() {
+        try {
+            cmdQueue.clear();
+            if (!writeChar(cmdChar, XossProtocol.buildRequestMemoryCapacityCommand())) {
+                return null;
+            }
+            XossProtocol.CommandFrame rsp = cmdQueue.poll(1500, TimeUnit.MILLISECONDS);
+            if (rsp != null && rsp.opcode == XossProtocol.STATE_DEVICE_MEMORY_CAPACITY) {
+                return XossProtocol.parseStorageCapacity(rsp.payload);
+            }
+        } catch (Throwable t) {
+            Log.d(TAG, "Storage capacity query skipped: " + t.getMessage());
+        }
+        return null;
+    }
+
     private long queryEphemerisExpiredSec() {
         try {
             cmdQueue.clear();
             if (!writeChar(cmdChar, XossProtocol.buildRequestEphemerisExpiredCommand())) {
                 return 0L;
             }
-            XossProtocol.CommandFrame rsp = cmdQueue.poll(2500, TimeUnit.MILLISECONDS);
+            XossProtocol.CommandFrame rsp = cmdQueue.poll(700, TimeUnit.MILLISECONDS);
             if (rsp != null && rsp.opcode == XossProtocol.CMD_RESPONSE_EPHEMERIS_STATUS
                     && rsp.payload != null && rsp.payload.length >= 4) {
                 long sec = XossProtocol.readUInt32LE(rsp.payload, 0);

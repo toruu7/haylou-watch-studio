@@ -47,6 +47,12 @@ public final class XossSyncStore {
     private static final String KEY_BATTERY_PCT = "xoss_battery_pct";
     private static final String KEY_BATTERY_MS = "xoss_battery_ms";
     private static final String KEY_LOW_BAT_NOTIF_MS = "xoss_low_bat_notif_ms";
+    private static final String KEY_MODEL_NUM = "xoss_model_num";
+    private static final String KEY_SERIAL_NUM = "xoss_serial_num";
+    private static final String KEY_HW_REV = "xoss_hw_rev";
+    private static final String KEY_FW_REV = "xoss_fw_rev";
+    private static final String KEY_STORAGE_REM_KB = "xoss_storage_rem_kb";
+    private static final String KEY_STORAGE_TOTAL_KB = "xoss_storage_total_kb";
 
     public static final String CHANNEL_READY = "xoss_ride_ready";
     public static final String CHANNEL_SYNC = "xoss_ble_sync";
@@ -71,6 +77,8 @@ public final class XossSyncStore {
         if (prevMac.isEmpty() || !prevMac.equalsIgnoreCase(mac == null ? "" : mac.trim())) {
             ed.putBoolean(KEY_BASELINE_DONE, false);
             ed.putLong(KEY_SYNC_SINCE_MS, System.currentTimeMillis() - 12L * 3600_000L);
+            ed.remove(KEY_MODEL_NUM).remove(KEY_SERIAL_NUM).remove(KEY_HW_REV).remove(KEY_FW_REV)
+                    .remove(KEY_STORAGE_REM_KB).remove(KEY_STORAGE_TOTAL_KB).remove(KEY_BATTERY_PCT);
         }
         ed.apply();
     }
@@ -79,6 +87,13 @@ public final class XossSyncStore {
         prefs(ctx).edit()
                 .remove(KEY_MAC)
                 .remove(KEY_NAME)
+                .remove(KEY_MODEL_NUM)
+                .remove(KEY_SERIAL_NUM)
+                .remove(KEY_HW_REV)
+                .remove(KEY_FW_REV)
+                .remove(KEY_STORAGE_REM_KB)
+                .remove(KEY_STORAGE_TOTAL_KB)
+                .remove(KEY_BATTERY_PCT)
                 .putBoolean(KEY_BASELINE_DONE, false)
                 .apply();
     }
@@ -188,6 +203,35 @@ public final class XossSyncStore {
 
     public static long getDeviceBatteryMs(Context ctx) {
         return prefs(ctx).getLong(KEY_BATTERY_MS, 0L);
+    }
+
+    public static void saveDeviceHardwareInfo(Context ctx, String model, String serial, String hwRev, String fwRev) {
+        SharedPreferences.Editor ed = prefs(ctx).edit();
+        if (model != null && !model.isEmpty()) ed.putString(KEY_MODEL_NUM, model);
+        if (serial != null && !serial.isEmpty()) ed.putString(KEY_SERIAL_NUM, serial);
+        if (hwRev != null && !hwRev.isEmpty()) ed.putString(KEY_HW_REV, hwRev);
+        if (fwRev != null && !fwRev.isEmpty()) ed.putString(KEY_FW_REV, fwRev);
+        ed.apply();
+    }
+
+    public static String getDeviceModel(Context ctx) { return prefs(ctx).getString(KEY_MODEL_NUM, ""); }
+    public static String getDeviceSerial(Context ctx) { return prefs(ctx).getString(KEY_SERIAL_NUM, ""); }
+    public static String getDeviceHwRev(Context ctx) { return prefs(ctx).getString(KEY_HW_REV, ""); }
+    public static String getDeviceFwRev(Context ctx) { return prefs(ctx).getString(KEY_FW_REV, ""); }
+
+    public static void saveDeviceStorage(Context ctx, XossProtocol.StorageInfo storage) {
+        if (storage == null || storage.totalKb <= 0L) return;
+        prefs(ctx).edit()
+                .putLong(KEY_STORAGE_REM_KB, storage.remainingKb)
+                .putLong(KEY_STORAGE_TOTAL_KB, storage.totalKb)
+                .apply();
+    }
+
+    public static XossProtocol.StorageInfo getDeviceStorage(Context ctx) {
+        long tot = prefs(ctx).getLong(KEY_STORAGE_TOTAL_KB, 0L);
+        if (tot <= 0L) return null;
+        long rem = prefs(ctx).getLong(KEY_STORAGE_REM_KB, 0L);
+        return new XossProtocol.StorageInfo(rem, tot);
     }
 
     public static void postLowBatteryNotification(Context ctx, int pct) {
