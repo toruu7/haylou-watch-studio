@@ -4,17 +4,30 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Clean monochrome themed icon (Android 13+ Material You / Samsung Color Palette) -->
+    <!-- VeloPulse monochrome themed icon (Android 13+ Material You / Samsung Color Palette) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M42,29 L66,29 C73.7,29 79,34.3 79,42 L79,66 C79,73.7 73.7,79 66,79 L42,79 C34.3,79 29,73.7 29,66 L29,42 C29,34.3 34.3,29 42,29 Z"
+        android:pathData="M35.5,48.5 A19.2,19.2 0 0,1 51.5,34.8"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="3.0" />
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M35,55 L43,55 L47.5,41 L54.5,65 L60.2,49 L64.5,55 L73,55"
+        android:pathData="M56.5,34.8 A19.2,19.2 0 0,1 72.5,48.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M71.5,61.5 A19.2,19.2 0 0,1 36.5,61.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36,54 L43,54 L48.5,65 L55.5,42.5 L61,58.5 L64.5,54 L72,54"
         android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="4.2" />
+        android:strokeWidth="3.2" />
 </vector>

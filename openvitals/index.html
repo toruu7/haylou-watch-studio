@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpenVitals · Haylou Watch 4S</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #060608;
+    --surface: #0b0c0f;
+    --surface-2: #111318;
+    --border: rgba(255, 255, 255, 0.095);
+    --border-hover: rgba(255, 255, 255, 0.2);
+    --text: #f5f7fa;
+    --muted: #9ca3b0;
+    --dim: #8a919e;
+    --coral: #ef4444;
+    --coral-soft: #f87171;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .app {
+    height: 100vh;
+    width: 100vw;
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 20px 28px 18px;
+    display: grid;
+    grid-template-rows: auto 1fr auto auto;
+    gap: 14px;
+    position: relative;
+  }
+
+  /* Subtle atmospheric vignette */
+  .app::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.032) 0%, rgba(239, 68, 68, 0.015) 28%, transparent 62%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app > * { position: relative; z-index: 1; }
+
+  /* ── Top Header ─────────────────────────────────────────────── */
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .header-left {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .date-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.01em;
+  }
+
+  .date-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .date-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    transition: all 0.15s ease;
+  }
+  .date-btn:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--border);
+    background: var(--surface-2);
+  }
+  .date-btn:disabled { opacity: 0.38; cursor: default; }
+
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  h1.title {
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+    color: var(--text);
+  }
+
+  .pills {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #c7ccd6;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .pill:hover {
+    border-color: var(--border-hover);
+    background: var(--surface-2);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dim);
+    flex-shrink: 0;
+  }
+  .dot.live {
+    background: var(--green);
+    animation: pulseDot 1.6s infinite;
+  }
+  .dot.synced {
+    background: var(--green);
+  }
+  .dot.cached {
+    background: var(--amber);
+  }
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: #c2c8d4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    position: relative;
+  }
+  .icon-btn:hover {
+    color: var(--text);
+    border-color: var(--border-hover);
+    background: var(--surface-2);
+  }
+  .icon-btn.active {
+    color: var(--text);
+    border-color: rgba(34, 197, 94, 0.5);
+    background: rgba(34, 197, 94, 0.1);
+  }
+  .icon-btn.spinning svg {
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Centerpiece 3D Heart + Radial Callouts ─────────────────── */
+  .stage {
+    position: relative;
+    min-height: 280px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  #heartCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  #heartCanvas:active { cursor: grabbing; }
+
+  .callouts-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .callout {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+  .callout:hover { opacity: 0.85; }
+
+  .callout.tl { top: 14%; left: 10%; align-items: flex-start; text-align: left; }
+  .callout.tr { top: 14%; right: 10%; align-items: flex-end; text-align: right; }
+  .callout.bl { bottom: 14%; left: 10%; align-items: flex-start; text-align: left; }
+  .callout.br { bottom: 14%; right: 10%; align-items: flex-end; text-align: right; }
+
+  .callout-val-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .callout-val {
+    font-size: clamp(42px, 5.2vw, 64px);
+    font-weight: 500;
+    letter-spacing: -0.04em;
+    line-height: 0.95;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+
+  .callout-unit {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+
+  .callout-label {
+    font-size: 11px;
+    font-family: var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+
+  .callout-sub {
+    font-size: 11px;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .live-bpm-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--coral);
+    margin-right: 4px;
+    vertical-align: middle;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+  .live-bpm-dot.on { opacity: 1; }
+
+  /* ── Bottom Split Cards ─────────────────────────────────────── */
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: minmax(260px, 1.05fr) minmax(380px, 2.05fr);
+    gap: 14px;
+    height: 196px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 16px 12px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+    flex-shrink: 0;
+  }
+
+  .card-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #c9cfd9;
+    letter-spacing: 0.01em;
+  }
+
+  .card-meta {
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .seg-toggle {
+    display: inline-flex;
+    background: #07080a;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .seg-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .seg-btn.active {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .canvas-wrap {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+  }
+
+  .canvas-wrap canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(12, 13, 18, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 11px;
+    color: var(--text);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    transform: translate(-50%, -105%);
+    transition: opacity 0.12s ease;
+    white-space: nowrap;
+    z-index: 10;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip .tt-h { font-family: var(--mono); color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+  .tooltip .tt-v { font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tooltip .tt-s { color: #b4bcc9; font-size: 11px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  /* ── Subtle Telemetry Footer ────────────────────────────────── */
+  .footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  .footer-metrics {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .footer-metrics span strong {
+    color: #d6dbe5;
+    font-weight: 500;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: #14161d;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 9px;
+    font-size: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.2s ease;
+    z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 860px) {
+    html, body { overflow: auto; }
+    .app { height: auto; min-height: 100vh; padding: 16px; }
+    .stage { min-height: 320px; }
+    .callout.tl { left: 4%; top: 8%; }
+    .callout.tr { right: 4%; top: 8%; }
+    .callout.bl { left: 4%; bottom: 8%; }
+    .callout.br { right: 4%; bottom: 8%; }
+    .bottom-grid { grid-template-columns: 1fr; height: auto; }
+    .card { height: 185px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Header -->
+  <header class="header">
+    <div class="header-left">
+      <div class="date-row">
+        <span id="dateLabel">Loading Watch 4S...</span>
+        <span class="date-nav">
+          <button class="date-btn" id="btnPrevDay" title="Previous day">&#8249;</button>
+          <button class="date-btn" id="btnNextDay" title="Next day">&#8250;</button>
+        </span>
+      </div>
+      <div class="title-row">
+        <h1 class="title">Heart</h1>
+        <div class="pills">
+          <button class="pill" id="pillSource" title="Click to connect Watch 4S over Web Bluetooth">
+            <span class="dot cached" id="dotSource"></span>
+            <span id="txtSource">Watch 4S · Cached</span>
+          </button>
+          <button class="pill" id="pillDevice" title="Click to refresh ADB Watch 4S logs">
+            <span id="txtDevice">HAYLOU Watch 4S</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <button class="icon-btn" id="btnBle" title="Connect Watch 4S via Direct BLE (0x180D / 0xFEEA)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m7 7 10 10-5 5V2l5 5L7 17"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="btnSync" title="Pull latest 24h vitals via ADB">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+          <path d="M16 16h5v5"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="btnSound" title="Toggle subtle cardiac pulse audio">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="btnExport" title="Export vitals JSON snapshot">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 3D Wireframe Heart Stage -->
+  <section class="stage">
+    <canvas id="heartCanvas"></canvas>
+    <div class="callouts-overlay">
+      <div class="callout tl" id="calloutTL" title="Current / Latest Heart Rate">
+        <div class="callout-val-row">
+          <span class="callout-val" id="valCurrent">--</span>
+          <span class="callout-unit">bpm</span>
+        </div>
+        <div class="callout-label"><span class="live-bpm-dot" id="liveBpmDot"></span><span id="lblCurrent">CURRENT HR</span></div>
+        <div class="callout-sub" id="subCurrent">Avg -- bpm</div>
+      </div>
+
+      <div class="callout tr" id="calloutTR" title="Click to toggle SpO2 / Peak HR">
+        <div class="callout-val-row">
+          <span class="callout-val" id="valTR">--</span>
+          <span class="callout-unit" id="unitTR">%</span>
+        </div>
+        <div class="callout-label" id="lblTR">BLOOD OXYGEN</div>
+        <div class="callout-sub" id="subTR">Peak -- bpm</div>
+      </div>
+
+      <div class="callout bl" id="calloutBL" title="Resting Heart Rate">
+        <div class="callout-val-row">
+          <span class="callout-val" id="valRhr">--</span>
+          <span class="callout-unit">bpm</span>
+        </div>
+        <div class="callout-label">RESTING HR</div>
+        <div class="callout-sub" id="subRhr">Min -- bpm</div>
+      </div>
+
+      <div class="callout br" id="calloutBR" title="Click to toggle HRV RMSSD / Stress">
+        <div class="callout-val-row">
+          <span class="callout-val" id="valBR">--</span>
+          <span class="callout-unit" id="unitBR">ms</span>
+        </div>
+        <div class="callout-label" id="lblBR">HRV RMSSD</div>
+        <div class="callout-sub" id="subBR">Stress -- · Recovery</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bottom Charts -->
+  <section class="bottom-grid">
+    <!-- Left: Real-time Cardiac Waveform -->
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="dot cached" id="dotEcg"></span>
+          <span id="txtEcgStatus">Telemetry Signal</span>
+        </div>
+        <div class="card-meta" id="txtRR">RR -- ms</div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="ecgCanvas"></canvas>
+      </div>
+    </div>
+
+    <!-- Right: Hourly Bar Timeline -->
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span id="txtChartTitle">Hourly Heart Rate</span>
+        </div>
+        <div class="card-meta">
+          <span id="txtChartRange">--</span>
+          <div class="seg-toggle">
+            <button class="seg-btn active" id="btnModeBpm">BPM</button>
+            <button class="seg-btn" id="btnModeHrv">HRV</button>
+          </div>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="barCanvas"></canvas>
+        <div class="tooltip" id="barTooltip">
+          <div class="tt-h" id="ttHour"></div>
+          <div class="tt-v" id="ttVal"></div>
+          <div class="tt-s" id="ttSub"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Subtle Footer -->
+  <footer class="footer">
+    <div class="footer-metrics">
+      <span>STEPS <strong id="ftSteps">--</strong></span>
+      <span>DIST <strong id="ftDist">--</strong></span>
+      <span>KCAL <strong id="ftKcal">--</strong></span>
+      <span>ACTIVE <strong id="ftActive">--</strong></span>
+      <span>STRESS <strong id="ftStress">--</strong></span>
+    </div>
+    <div id="ftSync">OpenVitals · Haylou Watch 4S</div>
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  // ── App State ────────────────────────────────────────────────────────────
+  const state = {
+    payload: null,
+    dayIndex: -1,
+    chartMode: 'bpm',       // 'bpm' | 'hrv'
+    trMode: 'spo2',         // 'spo2' | 'peak'
+    brMode: 'hrv',          // 'hrv' | 'avg'
+    liveBpm: null,
+    liveSpo2: null,
+    liveBattery: null,
+    liveSteps: null,
+    bleConnected: false,
+    bleDevice: null,
+    soundEnabled: false,
+    audioCtx: null,
+    beatPhase: 0,           // 0..1 within current cardiac cycle
+    lastBeatAt: performance.now(),
+    beatScale: 1.0,
+    rotY: 0.25,
+    rotX: 0.12,
+    dragging: false,
+    dragX: 0,
+    dragY: 0,
+    hoveredBar: -1,
+    barRects: [],
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  function currentDayData() {
+    if (!state.payload || !state.payload.days || !state.payload.days.length) return null;
+    const idx = Math.max(0, Math.min(state.payload.days.length - 1, state.dayIndex));
+    return state.payload.by_day[state.payload.days[idx]] || null;
+  }
+
+  function activeBpm() {
+    if (state.liveBpm) return state.liveBpm;
+    const d = currentDayData();
+    return (d && (d.latest_bpm || d.avg_bpm)) || 72;
+  }
+
+  // ── Procedural 3D Anatomical Wireframe Heart Mesh ────────────────────────
+  function buildAnatomicalHeartMesh() {
+    const verts = [];
+    const edges = [];
+    const edgeSet = new Set();
+
+    function addVert(x, y, z) {
+      verts.push([x, y, z]);
+      return verts.length - 1;
+    }
+
+    function addEdge(a, b) {
+      if (a === b) return;
+      const k = a < b ? `${a}_${b}` : `${b}_${a}`;
+      if (!edgeSet.has(k)) {
+        edgeSet.add(k);
+        edges.push([a, b]);
+      }
+    }
+
+    // 1. Main Ventricular + Atrial Body (asymmetric anatomical heart silhouette)
+    const rings = 16;
+    const segs = 22;
+    const grid = [];
+
+    for (let i = 0; i <= rings; i++) {
+      const v = i / rings; // 0 = apex (bottom), 1 = superior base (top)
+      const row = [];
+      for (let j = 0; j < segs; j++) {
+        const u = (j / segs) * Math.PI * 2;
+        const cu = Math.cos(u);
+        const su = Math.sin(u);
+
+        // Vertical profile: narrow rounded apex -> wide muscular mid-ventricle -> indented atrial crown
+        let y = (v - 0.48) * 2.15;
+        let rx, rz;
+        if (v < 0.04) {
+          rx = 0.06; rz = 0.05;
+        } else {
+          // Tear-drop ventricular taper + twin-lobe top
+          const bell = Math.sin(Math.pow(v, 0.72) * Math.PI);
+          rx = 0.92 * bell + 0.14 * Math.sin(v * Math.PI);
+          rz = 0.72 * bell + 0.10 * Math.sin(v * Math.PI);
+        }
+
+        // Anatomical asymmetry: apex leans to viewer's right (anatomical left), upper right atrium bulges left
+        let xOff = 0.24 * (1 - v) * (1 - v) - 0.10 * Math.sin(v * Math.PI);
+        let zOff = 0.06 * Math.sin(v * Math.PI);
+
+        // Interventricular sulcus (diagonal anterior/posterior groove)
+        const grooveAngle = u - (0.35 + v * 0.45);
+        const groove = 1.0 - 0.11 * Math.exp(-Math.pow(Math.sin(grooveAngle), 2) * 14) * Math.sin(v * Math.PI);
+
+        // Upper atrial twin-lobe indentation near v > 0.78
+        const topDip = v > 0.72 ? (1.0 - 0.14 * Math.pow((v - 0.72) / 0.28, 1.4) * Math.abs(su)) : 1.0;
+
+        // Slight organic facet sculpting
+        const x = cu * rx * groove * topDip + xOff;
+        const z = su * rz * groove + zOff;
+        const ySculpt = y + (v > 0.78 ? -0.10 * Math.pow((v - 0.78) / 0.22, 1.5) * Math.cos(u * 2) : 0);
+
+        row.push(addVert(x, ySculpt, z));
+      }
+      grid.push(row);
+    }
+
+    for (let i = 0; i < rings; i++) {
+      for (let j = 0; j < segs; j++) {
+        const jn = (j + 1) % segs;
+        const a = grid[i][j];
+        const b = grid[i][jn];
+        const c = grid[i + 1][j];
+        const d = grid[i + 1][jn];
+        addEdge(a, b);
+        addEdge(a, c);
+        if ((i + j) % 2 === 0) addEdge(a, d);
+        else addEdge(b, c);
+      }
+    }
+
+    // Helper: add a curved tubular vessel (Aorta, Superior Vena Cava, Pulmonary Trunk, branches)
+    function addTube(points, radii, radialSegs = 8) {
+      const ringsIdx = [];
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        const r = radii[i];
+        const prev = points[Math.max(0, i - 1)];
+        const next = points[Math.min(points.length - 1, i + 1)];
+        let tx = next[0] - prev[0], ty = next[1] - prev[1], tz = next[2] - prev[2];
+        const tl = Math.hypot(tx, ty, tz) || 1;
+        tx /= tl; ty /= tl; tz /= tl;
+
+        // Pick non-parallel up vector
+        let ux = 0, uy = 0, uz = 1;
+        if (Math.abs(tz) > 0.85) { ux = 1; uy = 0; uz = 0; }
+        // nx = t x u
+        let nx = ty * uz - tz * uy;
+        let ny = tz * ux - tx * uz;
+        let nz = tx * uy - ty * ux;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        // bx = t x n
+        const bx = ty * nz - tz * ny;
+        const by = tz * nx - tx * nz;
+        const bz = tx * ny - ty * nx;
+
+        const ring = [];
+        for (let k = 0; k < radialSegs; k++) {
+          const ang = (k / radialSegs) * Math.PI * 2;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          ring.push(addVert(
+            p[0] + r * (ca * nx + sa * bx),
+            p[1] + r * (ca * ny + sa * by),
+            p[2] + r * (ca * nz + sa * bz)
+          ));
+        }
+        ringsIdx.push(ring);
+      }
+      for (let i = 0; i < ringsIdx.length; i++) {
+        for (let k = 0; k < radialSegs; k++) {
+          const kn = (k + 1) % radialSegs;
+          addEdge(ringsIdx[i][k], ringsIdx[i][kn]);
+          if (i < ringsIdx.length - 1) {
+            addEdge(ringsIdx[i][k], ringsIdx[i + 1][k]);
+            addEdge(ringsIdx[i][k], ringsIdx[i + 1][kn]);
+          }
+        }
+      }
+    }
+
+    // 2. Aortic Arch (rising from center-top, arching up and back-right)
+    addTube(
+      [
+        [-0.04, 0.72, 0.04],
+        [-0.08, 1.02, 0.04],
+        [-0.02, 1.28, -0.02],
+        [0.18, 1.34, -0.10],
+        [0.34, 1.18, -0.18],
+        [0.32, 0.88, -0.24],
+      ],
+      [0.20, 0.19, 0.18, 0.17, 0.16, 0.15],
+      9
+    );
+
+    // 3. Three Superior Aortic Branches
+    addTube([[-0.03, 1.24, -0.01], [-0.09, 1.56, 0.02]], [0.065, 0.052], 6);
+    addTube([[0.09, 1.31, -0.06], [0.10, 1.60, -0.05]], [0.055, 0.045], 6);
+    addTube([[0.22, 1.30, -0.11], [0.27, 1.55, -0.12]], [0.055, 0.045], 6);
+
+    // 4. Superior Vena Cava (left side rising vertically)
+    addTube(
+      [
+        [-0.46, 0.56, -0.08],
+        [-0.50, 0.92, -0.08],
+        [-0.52, 1.32, -0.06],
+      ],
+      [0.17, 0.16, 0.15],
+      8
+    );
+
+    // 5. Pulmonary Artery Trunk (curving in front of aorta toward right)
+    addTube(
+      [
+        [0.08, 0.62, 0.24],
+        [0.16, 0.92, 0.22],
+        [0.42, 0.98, 0.10],
+        [0.64, 0.94, 0.02],
+      ],
+      [0.17, 0.15, 0.13, 0.11],
+      8
+    );
+
+    return { verts, edges };
+  }
+
+  const heartMesh = buildAnatomicalHeartMesh();
+
+  // ── WebAudio Optional Soft Lub-Dub Pulse ─────────────────────────────────
+  function playHeartbeatSound() {
+    if (!state.soundEnabled) return;
+    try {
+      if (!state.audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AC();
+      }
+      const ctx = state.audioCtx;
+      if (ctx.state === 'suspended') ctx.resume();
+      const now = ctx.currentTime;
+
+      const thump = (t, freq, gainPeak) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(32, t + 0.09);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(gainPeak, t + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.12);
+      };
+      thump(now, 68, 0.10);
+      thump(now + 0.17, 56, 0.065);
+    } catch (_) {}
+  }
+
+  // ── Heart 3D Renderer + Radial Callout Lines ─────────────────────────────
+  const heartCanvas = $('heartCanvas');
+  const hctx = heartCanvas.getContext('2d');
+
+  function renderHeart(now) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = heartCanvas.clientWidth;
+    const h = heartCanvas.clientHeight;
+    if (w < 10 || h < 10) return;
+    if (heartCanvas.width !== Math.floor(w * dpr) || heartCanvas.height !== Math.floor(h * dpr)) {
+      heartCanvas.width = Math.floor(w * dpr);
+      heartCanvas.height = Math.floor(h * dpr);
+    }
+
+    hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    hctx.clearRect(0, 0, w, h);
+
+    // Advance cardiac cycle synced to live BPM
+    const bpm = activeBpm();
+    const cycleMs = 60000 / Math.max(38, Math.min(200, bpm));
+    const elapsed = now - state.lastBeatAt;
+    if (elapsed >= cycleMs) {
+      state.lastBeatAt = now - (elapsed % cycleMs);
+      playHeartbeatSound();
+    }
+    const phase = (now - state.lastBeatAt) / cycleMs;
+    state.beatPhase = phase;
+
+    // Realistic double-peak systolic/diastolic pulse (lub-dub)
+    const lub = Math.exp(-Math.pow((phase - 0.12) / 0.055, 2));
+    const dub = 0.48 * Math.exp(-Math.pow((phase - 0.30) / 0.065, 2));
+    const pulse = lub + dub;
+    const scalePulse = 1.0 + 0.058 * pulse;
+
+    if (!state.dragging) {
+      state.rotY += 0.0042;
+    }
+
+    const cx = w * 0.5;
+    const cy = h * 0.52;
+    const baseScale = Math.min(w * 0.23, h * 0.34) * scalePulse;
+
+    // Soft ambient radial glow behind heart (pulses gently with systolic peak)
+    const glow = hctx.createRadialGradient(cx, cy, baseScale * 0.1, cx, cy, baseScale * 1.45);
+    glow.addColorStop(0, `rgba(255, 255, 255, ${0.055 + 0.03 * pulse})`);
+    glow.addColorStop(0.5, `rgba(239, 68, 68, ${0.018 + 0.02 * pulse})`);
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    hctx.fillStyle = glow;
+    hctx.beginPath();
+    hctx.arc(cx, cy, baseScale * 1.45, 0, Math.PI * 2);
+    hctx.fill();
+
+    // Draw 4 straight radial callout connector lines anchored snugly to the heart silhouette
+    const anchors = [
+      { ax: cx - baseScale * 0.54, ay: cy - baseScale * 0.36, bx: w * 0.23, by: h * 0.24 },
+      { ax: cx + baseScale * 0.50, ay: cy - baseScale * 0.34, bx: w * 0.77, by: h * 0.24 },
+      { ax: cx - baseScale * 0.50, ay: cy + baseScale * 0.38, bx: w * 0.23, by: h * 0.76 },
+      { ax: cx + baseScale * 0.54, ay: cy + baseScale * 0.38, bx: w * 0.77, by: h * 0.76 },
+    ];
+    hctx.lineWidth = 1;
+    for (const ln of anchors) {
+      const grad = hctx.createLinearGradient(ln.ax, ln.ay, ln.bx, ln.by);
+      grad.addColorStop(0, 'rgba(255,255,255,0.32)');
+      grad.addColorStop(1, 'rgba(255,255,255,0.11)');
+      hctx.strokeStyle = grad;
+      hctx.beginPath();
+      hctx.moveTo(ln.ax, ln.ay);
+      hctx.lineTo(ln.bx, ln.by);
+      hctx.stroke();
+
+      // Tiny anchor node near heart perimeter
+      hctx.fillStyle = 'rgba(255,255,255,0.45)';
+      hctx.beginPath();
+      hctx.arc(ln.ax, ln.ay, 2, 0, Math.PI * 2);
+      hctx.fill();
+    }
+
+    // Project 3D vertices
+    const cosY = Math.cos(state.rotY), sinY = Math.sin(state.rotY);
+    const cosX = Math.cos(state.rotX), sinX = Math.sin(state.rotX);
+    const fov = 5.4;
+
+    const proj = new Array(heartMesh.verts.length);
+    for (let i = 0; i < heartMesh.verts.length; i++) {
+      const [vx, vy, vz] = heartMesh.verts[i];
+      // Rotate Y then X
+      const x1 = vx * cosY - vz * sinY;
+      const z1 = vx * sinY + vz * cosY;
+      const y2 = vy * cosX - z1 * sinX;
+      const z2 = vy * sinX + z1 * cosX;
+
+      const persp = fov / (fov - z2);
+      proj[i] = [cx + x1 * baseScale * persp, cy - y2 * baseScale * persp, z2];
+    }
+
+    // Sort edges back-to-front for clean depth-faded wireframe
+    const sortedEdges = heartMesh.edges.map(([a, b]) => {
+      const z = (proj[a][2] + proj[b][2]) * 0.5;
+      return [a, b, z];
+    });
+    sortedEdges.sort((e1, e2) => e1[2] - e2[2]);
+
+    for (let i = 0; i < sortedEdges.length; i++) {
+      const [a, b, z] = sortedEdges[i];
+      const pa = proj[a], pb = proj[b];
+      const depth = Math.max(0, Math.min(1, (z + 1.1) / 2.2));
+      const alpha = 0.10 + depth * (0.58 + 0.14 * pulse);
+      hctx.strokeStyle = `rgba(235, 240, 248, ${alpha.toFixed(3)})`;
+      hctx.lineWidth = 0.55 + depth * 0.65;
+      hctx.beginPath();
+      hctx.moveTo(pa[0], pa[1]);
+      hctx.lineTo(pb[0], pb[1]);
+      hctx.stroke();
+    }
+
+    // Subtle crisp vertex glints on front-facing nodes
+    for (let i = 0; i < proj.length; i += 2) {
+      const [px, py, pz] = proj[i];
+      if (pz > 0.25) {
+        const a = Math.min(0.65, (pz - 0.25) * 0.75 + 0.12 * pulse);
+        hctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
+        hctx.fillRect(px - 0.9, py - 0.9, 1.8, 1.8);
+      }
+    }
+  }
+
+  // Mouse drag to orbit heart
+  heartCanvas.addEventListener('pointerdown', (e) => {
+    state.dragging = true;
+    state.dragX = e.clientX;
+    state.dragY = e.clientY;
+    heartCanvas.setPointerCapture(e.pointerId);
+  });
+  heartCanvas.addEventListener('pointermove', (e) => {
+    if (!state.dragging) return;
+    const dx = e.clientX - state.dragX;
+    const dy = e.clientY - state.dragY;
+    state.dragX = e.clientX;
+    state.dragY = e.clientY;
+    state.rotY += dx * 0.009;
+    state.rotX = Math.max(-0.85, Math.min(0.85, state.rotX + dy * 0.008));
+  });
+  heartCanvas.addEventListener('pointerup', () => { state.dragging = false; });
+  heartCanvas.addEventListener('pointercancel', () => { state.dragging = false; });
+
+  // ── Real-time PQRST ECG Waveform Renderer ────────────────────────────────
+  const ecgCanvas = $('ecgCanvas');
+  const ectx = ecgCanvas.getContext('2d');
+  const ecgBuffer = new Float32Array(260);
+  let ecgLastT = performance.now();
+
+  function pqrstSample(phase) {
+    // Classic clean P-Q-R-S-T morphology in [0..1]
+    const p = 0.11 * Math.exp(-Math.pow((phase - 0.16) / 0.032, 2));
+    const q = -0.14 * Math.exp(-Math.pow((phase - 0.27) / 0.011, 2));
+    const r = 1.00 * Math.exp(-Math.pow((phase - 0.30) / 0.013, 2));
+    const s = -0.26 * Math.exp(-Math.pow((phase - 0.335) / 0.013, 2));
+    const t = 0.24 * Math.exp(-Math.pow((phase - 0.54) / 0.055, 2));
+    return p + q + r + s + t;
+  }
+
+  function renderEcg(now) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = ecgCanvas.clientWidth;
+    const h = ecgCanvas.clientHeight;
+    if (w < 10 || h < 10) return;
+    if (ecgCanvas.width !== Math.floor(w * dpr) || ecgCanvas.height !== Math.floor(h * dpr)) {
+      ecgCanvas.width = Math.floor(w * dpr);
+      ecgCanvas.height = Math.floor(h * dpr);
+    }
+
+    const dt = Math.min(60, now - ecgLastT);
+    ecgLastT = now;
+
+    // Push samples proportionally to elapsed time (~60 samples/sec)
+    const steps = Math.max(1, Math.round(dt / 16.6));
+    for (let s = 0; s < steps; s++) {
+      ecgBuffer.copyWithin(0, 1);
+      const val = pqrstSample(state.beatPhase) + (Math.random() - 0.5) * 0.018;
+      ecgBuffer[ecgBuffer.length - 1] = val;
+    }
+
+    ectx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ectx.clearRect(0, 0, w, h);
+
+    // Subtle horizontal reference grid
+    ectx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+    ectx.lineWidth = 1;
+    const baseY = h * 0.64;
+    for (const fy of [0.25, 0.64, 0.88]) {
+      ectx.beginPath();
+      ectx.moveTo(0, h * fy);
+      ectx.lineTo(w, h * fy);
+      ectx.stroke();
+    }
+
+    // Crisp white waveform with leading fade
+    const grad = ectx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
+    grad.addColorStop(0.25, 'rgba(255, 255, 255, 0.55)');
+    grad.addColorStop(0.92, 'rgba(255, 255, 255, 0.96)');
+    grad.addColorStop(1, state.bleConnected ? '#f87171' : '#ffffff');
+
+    ectx.strokeStyle = grad;
+    ectx.lineWidth = 1.65;
+    ectx.lineJoin = 'round';
+    ectx.beginPath();
+    const amp = h * 0.44;
+    for (let i = 0; i < ecgBuffer.length; i++) {
+      const x = (i / (ecgBuffer.length - 1)) * (w - 4);
+      const y = baseY - ecgBuffer[i] * amp;
+      if (i === 0) ectx.moveTo(x, y);
+      else ectx.lineTo(x, y);
+    }
+    ectx.stroke();
+
+    // Glowing leading tip dot
+    const lastX = w - 4;
+    const lastY = baseY - ecgBuffer[ecgBuffer.length - 1] * amp;
+    ectx.fillStyle = state.bleConnected ? '#ef4444' : '#ffffff';
+    ectx.beginPath();
+    ectx.arc(lastX, lastY, 2.5, 0, Math.PI * 2);
+    ectx.fill();
+  }
+
+  // ── Hourly Timeline Bar Chart (OpenVitals Gray -> Coral-Red) ─────────────
+  const barCanvas = $('barCanvas');
+  const bctx = barCanvas.getContext('2d');
+
+  function renderBars() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = barCanvas.clientWidth;
+    const h = barCanvas.clientHeight;
+    if (w < 10 || h < 10) return;
+    if (barCanvas.width !== Math.floor(w * dpr) || barCanvas.height !== Math.floor(h * dpr)) {
+      barCanvas.width = Math.floor(w * dpr);
+      barCanvas.height = Math.floor(h * dpr);
+    }
+
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bctx.clearRect(0, 0, w, h);
+
+    const day = currentDayData();
+    const hourly = (day && day.hourly) ? day.hourly : [];
+    const padL = 8, padR = 8, padT = 10, padB = 24;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    if (!hourly.length) {
+      bctx.fillStyle = '#555b66';
+      bctx.font = '12px Inter, sans-serif';
+      bctx.textAlign = 'center';
+      bctx.fillText('No hourly samples yet — sync phone via ADB or connect Watch 4S BLE', w / 2, h / 2);
+      return;
+    }
+
+    const isHrv = state.chartMode === 'hrv';
+    const vals = hourly.map((b) => isHrv ? b.avg_hrv : b.avg_bpm);
+    const valid = vals.filter((v) => v != null);
+    const minV = isHrv ? 15 : Math.max(40, (valid.length ? Math.min(...valid) : 50) - 8);
+    const maxV = isHrv ? 110 : Math.max(115, (valid.length ? Math.max(...valid) : 110) + 8);
+    const span = Math.max(10, maxV - minV);
+
+    // Subtle baseline & mid-grid
+    bctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+    bctx.lineWidth = 1;
+    for (const f of [0.25, 0.6, 1.0]) {
+      const y = padT + plotH * f;
+      bctx.beginPath();
+      bctx.moveTo(padL, y);
+      bctx.lineTo(w - padR, y);
+      bctx.stroke();
+    }
+
+    const n = hourly.length;
+    const slotW = plotW / n;
+    const barW = Math.max(4, Math.min(18, slotW * 0.56));
+    state.barRects = [];
+
+    // Find last active hour so the rightmost active zone glows coral-red like OpenVitals
+    let lastActiveIdx = -1;
+    for (let i = n - 1; i >= 0; i--) {
+      if (vals[i] != null) { lastActiveIdx = i; break; }
+    }
+
+    for (let i = 0; i < n; i++) {
+      const v = vals[i];
+      const cx = padL + i * slotW + slotW * 0.5;
+      const x = cx - barW * 0.5;
+
+      if (v == null) {
+        // Subtle empty tick
+        bctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+        bctx.fillRect(x, padT + plotH - 2, barW, 2);
+        state.barRects.push({ x, y: padT, w: barW, h: plotH, idx: i, item: hourly[i] });
+        continue;
+      }
+
+      const norm = Math.max(0.08, Math.min(1, (v - minV) / span));
+      const bh = norm * plotH;
+      const y = padT + plotH - bh;
+
+      // Color gradient: muted slate gray on left/resting -> coral-red on elevated/recent hours
+      const isRecent = lastActiveIdx >= 0 && (lastActiveIdx - i) <= 5;
+      const isElevated = isHrv ? v >= 70 : v >= 86;
+      const isHovered = state.hoveredBar === i;
+
+      let fill;
+      if (isHrv) {
+        fill = isHovered ? '#ffffff' : (isRecent || isElevated ? '#34d399' : '#4a5260');
+      } else {
+        if (isHovered) fill = '#ffffff';
+        else if (isElevated || isRecent) {
+          const t = Math.min(1, Math.max(0, (v - 68) / 45));
+          const r = Math.round(205 + t * 44);
+          const g = Math.round(78 - t * 22);
+          const b = Math.round(80 - t * 20);
+          fill = `rgb(${r}, ${g}, ${b})`;
+        } else {
+          fill = '#525763';
+        }
+      }
+
+      bctx.fillStyle = fill;
+      const rad = Math.min(3.5, barW * 0.45);
+      bctx.beginPath();
+      bctx.roundRect(x, y, barW, bh, [rad, rad, 1, 1]);
+      bctx.fill();
+
+      state.barRects.push({ x: x - 3, y: padT, w: barW + 6, h: plotH, idx: i, item: hourly[i] });
+    }
+
+    // X-axis hourly labels (every 3 hours)
+    bctx.fillStyle = '#9aa1ae';
+    bctx.font = '11px "IBM Plex Mono", monospace';
+    bctx.textAlign = 'center';
+    for (let i = 0; i < n; i += 3) {
+      const cx = padL + i * slotW + slotW * 0.5;
+      const lbl = hourly[i].hour === 0 ? '12 AM'
+        : hourly[i].hour === 12 ? '12 PM'
+        : hourly[i].hour < 12 ? `${hourly[i].hour} AM` : `${hourly[i].hour - 12} PM`;
+      bctx.fillText(lbl, cx, h - 6);
+    }
+  }
+
+  barCanvas.addEventListener('pointermove', (e) => {
+    const rect = barCanvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    let found = -1;
+    for (const r of state.barRects) {
+      if (mx >= r.x && mx <= r.x + r.w) { found = r.idx; break; }
+    }
+    if (found !== state.hoveredBar) {
+      state.hoveredBar = found;
+      renderBars();
+    }
+    const tt = $('barTooltip');
+    if (found >= 0) {
+      const item = state.barRects[found].item;
+      const isHrv = state.chartMode === 'hrv';
+      const val = isHrv ? item.avg_hrv : item.avg_bpm;
+      if (val != null) {
+        $('ttHour').textContent = item.label;
+        $('ttVal').textContent = isHrv ? `${val} ms HRV` : `${val} bpm`;
+        $('ttSub').textContent = isHrv
+          ? `Stress ${item.avg_stress ?? '--'}`
+          : `Range ${item.min_bpm}–${item.max_bpm} bpm · ${item.count} pts`;
+        const cx = state.barRects[found].x + state.barRects[found].w * 0.5;
+        tt.style.left = `${Math.max(68, Math.min(rect.width - 68, cx))}px`;
+        tt.style.top = `${Math.max(36, e.clientY - rect.top)}px`;
+        tt.classList.add('show');
+        return;
+      }
+    }
+    tt.classList.remove('show');
+  });
+
+  barCanvas.addEventListener('pointerleave', () => {
+    state.hoveredBar = -1;
+    $('barTooltip').classList.remove('show');
+    renderBars();
+  });
+
+  // ── UI Binding ───────────────────────────────────────────────────────────
+  function refreshUI() {
+    const p = state.payload;
+    const d = currentDayData();
+    const days = (p && p.days) || [];
+
+    // Date & navigation
+    if (d) {
+      const isLatest = state.dayIndex === days.length - 1;
+      $('dateLabel').textContent = `${isLatest ? 'Latest · ' : ''}${d.display_date}`;
+      $('btnPrevDay').disabled = state.dayIndex <= 0;
+      $('btnNextDay').disabled = state.dayIndex >= days.length - 1;
+    } else {
+      $('dateLabel').textContent = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      $('btnPrevDay').disabled = true;
+      $('btnNextDay').disabled = true;
+    }
+
+    // Source & Device pills
+    const dotSrc = $('dotSource');
+    const dotEcg = $('dotEcg');
+    if (state.bleConnected) {
+      dotSrc.className = 'dot live';
+      dotEcg.className = 'dot live';
+      $('txtSource').textContent = 'Live BLE · Streaming';
+      $('txtEcgStatus').textContent = 'Live BLE · 0x180D';
+      $('liveBpmDot').classList.add('on');
+      $('btnBle').classList.add('active');
+    } else if (p && p.sync && p.sync.adb_connected) {
+      dotSrc.className = 'dot synced';
+      dotEcg.className = 'dot synced';
+      $('txtSource').textContent = `ADB Synced · ${d ? d.sample_count : 0} pts`;
+      $('txtEcgStatus').textContent = 'Watch 4S · ADB Synced';
+      $('liveBpmDot').classList.remove('on');
+      $('btnBle').classList.remove('active');
+    } else {
+      dotSrc.className = 'dot cached';
+      dotEcg.className = 'dot cached';
+      $('txtSource').textContent = d ? `Cached · ${d.sample_count} pts` : 'Offline · Connect BLE';
+      $('txtEcgStatus').textContent = d ? 'Cached Watch 4S Signal' : 'Offline';
+      $('liveBpmDot').classList.remove('on');
+      $('btnBle').classList.remove('active');
+    }
+
+    const devName = (p && p.device && p.device.name) || 'HAYLOU Watch 4S';
+    const bat = state.liveBattery ?? (p && p.device && p.device.battery);
+    $('txtDevice').textContent = bat != null ? `${devName} · ${bat}%` : devName;
+
+    // 4 Radial Callouts
+    const curBpm = state.liveBpm ?? (d && d.latest_bpm);
+    $('valCurrent').textContent = curBpm != null ? curBpm : '--';
+    $('lblCurrent').textContent = state.liveBpm != null ? 'LIVE HEART RATE' : 'LATEST HR';
+    $('subCurrent').textContent = d && d.avg_bpm != null ? `Day avg ${d.avg_bpm} bpm` : 'Tap BLE icon for live';
+
+    const spo2 = state.liveSpo2 ?? (p && p.latest_spo2);
+    if (state.trMode === 'spo2') {
+      $('valTR').textContent = spo2 != null ? spo2 : '--';
+      $('unitTR').textContent = '%';
+      $('lblTR').textContent = 'BLOOD OXYGEN';
+      $('subTR').textContent = d && d.max_bpm != null ? `Peak ${d.max_bpm} bpm` : 'SpO2';
+    } else {
+      $('valTR').textContent = d && d.max_bpm != null ? d.max_bpm : '--';
+      $('unitTR').textContent = 'bpm';
+      $('lblTR').textContent = 'PEAK HR';
+      $('subTR').textContent = spo2 != null ? `SpO2 ${spo2}%` : 'Max today';
+    }
+
+    $('valRhr').textContent = d && d.rhr != null ? d.rhr : '--';
+    $('subRhr').textContent = d && d.min_bpm != null ? `Low ${d.min_bpm} bpm` : 'Resting baseline';
+
+    if (state.brMode === 'hrv') {
+      $('valBR').textContent = d && d.avg_hrv != null ? d.avg_hrv : '--';
+      $('unitBR').textContent = 'ms';
+      $('lblBR').textContent = 'HRV RMSSD';
+      $('subBR').textContent = d && d.avg_stress != null ? `Stress ${d.avg_stress} · Avg ${d.avg_bpm ?? '--'}` : 'Derived from PPG';
+    } else {
+      $('valBR').textContent = d && d.avg_bpm != null ? d.avg_bpm : '--';
+      $('unitBR').textContent = 'bpm';
+      $('lblBR').textContent = 'AVG HEART RATE';
+      $('subBR').textContent = d && d.avg_hrv != null ? `HRV ${d.avg_hrv} ms` : '24h mean';
+    }
+
+    // ECG RR interval
+    const bpmForRR = activeBpm();
+    $('txtRR').textContent = `RR ${Math.round(60000 / bpmForRR)} ms`;
+
+    // Bar chart header
+    if (state.chartMode === 'hrv') {
+      $('txtChartTitle').textContent = 'Hourly HRV (RMSSD)';
+      $('txtChartRange').textContent = d && d.avg_hrv != null ? `Avg ${d.avg_hrv} ms` : '--';
+    } else {
+      $('txtChartTitle').textContent = 'Hourly Heart Rate';
+      $('txtChartRange').textContent = (d && d.min_bpm != null && d.max_bpm != null)
+        ? `${d.min_bpm}–${d.max_bpm} bpm` : '--';
+    }
+
+    // Footer telemetry
+    const st = (p && p.steps) || {};
+    const stepsVal = state.liveSteps ?? st.steps;
+    $('ftSteps').textContent = stepsVal ? stepsVal.toLocaleString() : '--';
+    $('ftDist').textContent = st.distance_m ? `${(st.distance_m / 1000).toFixed(2)} km` : '--';
+    $('ftKcal').textContent = st.calories ? `${st.calories}` : '--';
+    $('ftActive').textContent = st.active_min ? `${st.active_min}m` : '--';
+    $('ftStress').textContent = d && d.avg_stress != null ? `${d.avg_stress}` : '--';
+    $('ftSync').textContent = (p && p.sync && p.sync.status) || 'OpenVitals · Haylou Watch 4S';
+
+    renderBars();
+  }
+
+  // ── Backend ADB Sync ─────────────────────────────────────────────────────
+  async function loadVitals(force = false) {
+    $('btnSync').classList.add('spinning');
+    try {
+      const res = await fetch(`/api/vitals${force ? '?refresh=1' : ''}`, { cache: 'no-store' });
+      const data = await res.json();
+      state.payload = data;
+      if (state.dayIndex < 0 || state.dayIndex >= (data.days || []).length) {
+        state.dayIndex = Math.max(0, (data.days || []).length - 1);
+      }
+      refreshUI();
+      if (force) toast(data.sync ? data.sync.status : 'Synced');
+    } catch (err) {
+      toast('Failed to fetch Watch 4S telemetry');
+    } finally {
+      $('btnSync').classList.remove('spinning');
+    }
+  }
+
+  // ── Direct Watch 4S Web Bluetooth (0x180D HR + 0x180F Battery + 0xFEEA) ──
+  async function connectWatchBle() {
+    if (!navigator.bluetooth) {
+      toast('Web Bluetooth requires Chrome or Edge on 127.0.0.1');
+      return;
+    }
+    if (state.bleConnected && state.bleDevice && state.bleDevice.gatt.connected) {
+      state.bleDevice.gatt.disconnect();
+      return;
+    }
+    try {
+      toast('Scanning for HAYLOU Watch 4S...');
+      const device = await navigator.bluetooth.requestDevice({
+        filters: [
+          { namePrefix: 'HAYLOU' },
+          { namePrefix: 'Watch 4S' },
+          { services: [0x180d] },
+          { services: [0xfeea] },
+        ],
+        optionalServices: [0x180d, 0x180f, 0xfeea, 0xfee7],
+      });
+      state.bleDevice = device;
+      device.addEventListener('gattserverdisconnected', () => {
+        state.bleConnected = false;
+        state.liveBpm = null;
+        refreshUI();
+        toast('Watch 4S BLE disconnected');
+      });
+
+      const server = await device.gatt.connect();
+      state.bleConnected = true;
+      let subscribedAny = false;
+
+      // 1. Standard Heart Rate Service 0x180D -> 0x2A37
+      try {
+        const hrSvc = await server.getPrimaryService(0x180d);
+        const hrChar = await hrSvc.getCharacteristic(0x2a37);
+        await hrChar.startNotifications();
+        hrChar.addEventListener('characteristicvaluechanged', (ev) => {
+          const dv = ev.target.value;
+          const flags = dv.getUint8(0);
+          const bpm = (flags & 0x01) ? dv.getUint16(1, true) : dv.getUint8(1);
+          if (bpm >= 30 && bpm <= 220) {
+            state.liveBpm = bpm;
+            refreshUI();
+            fetch('/api/ble-sample', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ bpm, spo2: state.liveSpo2, battery: state.liveBattery }),
+            }).catch(() => {});
+          }
+        });
+        subscribedAny = true;
+      } catch (_) {}
+
+      // 2. Standard Battery Service 0x180F -> 0x2A19
+      try {
+        const batSvc = await server.getPrimaryService(0x180f);
+        const batChar = await batSvc.getCharacteristic(0x2a19);
+        const val = await batChar.readValue();
+        state.liveBattery = val.getUint8(0);
+      } catch (_) {}
+
+      // 3. CRREPA 0xFEEA notify (0xFEE1) for live Watch 4S HR/SpO2 packets
+      try {
+        const crpSvc = await server.getPrimaryService(0xfeea);
+        const rx = await crpSvc.getCharacteristic(0xfee1);
+        await rx.startNotifications();
+        rx.addEventListener('characteristicvaluechanged', (ev) => {
+          const bytes = new Uint8Array(ev.target.value.buffer);
+          if (bytes.length >= 6 && bytes[0] === 0xfe && bytes[1] === 0xea) {
+            const cmd = bytes[4];
+            // Single/dynamic HR notifications (0x69 / 0x6e) or SpO2 (0x6c)
+            if ((cmd === 0x69 || cmd === 0x6e) && bytes[5] >= 35 && bytes[5] <= 220) {
+              state.liveBpm = bytes[5];
+              refreshUI();
+            } else if (cmd === 0x6c && bytes[5] >= 70 && bytes[5] <= 100) {
+              state.liveSpo2 = bytes[5];
+              refreshUI();
+            }
+          }
+        });
+        subscribedAny = true;
+      } catch (_) {}
+
+      refreshUI();
+      toast(subscribedAny
+        ? `Connected to ${device.name || 'Watch 4S'} over BLE`
+        : `Connected to ${device.name || 'Watch 4S'} (waiting for HR stream)`);
+    } catch (err) {
+      if (err && err.name !== 'NotFoundError') {
+        toast(`BLE error: ${err.message || err}`);
+      }
+    }
+  }
+
+  // ── Controls ─────────────────────────────────────────────────────────────
+  $('btnBle').addEventListener('click', connectWatchBle);
+  $('pillSource').addEventListener('click', connectWatchBle);
+  $('btnSync').addEventListener('click', () => loadVitals(true));
+  $('pillDevice').addEventListener('click', () => loadVitals(true));
+
+  $('btnSound').addEventListener('click', () => {
+    state.soundEnabled = !state.soundEnabled;
+    $('btnSound').classList.toggle('active', state.soundEnabled);
+    toast(state.soundEnabled ? 'Cardiac pulse audio ON' : 'Cardiac pulse audio OFF');
+  });
+
+  $('btnExport').addEventListener('click', () => {
+    if (!state.payload) return;
+    const blob = new Blob([JSON.stringify(state.payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `openvitals-watch4s-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    toast('Exported Watch 4S vitals JSON');
+  });
+
+  $('btnPrevDay').addEventListener('click', () => {
+    if (state.dayIndex > 0) { state.dayIndex--; refreshUI(); }
+  });
+  $('btnNextDay').addEventListener('click', () => {
+    if (state.payload && state.dayIndex < state.payload.days.length - 1) { state.dayIndex++; refreshUI(); }
+  });
+
+  $('btnModeBpm').addEventListener('click', () => {
+    state.chartMode = 'bpm';
+    $('btnModeBpm').classList.add('active');
+    $('btnModeHrv').classList.remove('active');
+    refreshUI();
+  });
+  $('btnModeHrv').addEventListener('click', () => {
+    state.chartMode = 'hrv';
+    $('btnModeHrv').classList.add('active');
+    $('btnModeBpm').classList.remove('active');
+    refreshUI();
+  });
+
+  $('calloutTR').addEventListener('click', () => {
+    state.trMode = state.trMode === 'spo2' ? 'peak' : 'spo2';
+    refreshUI();
+  });
+  $('calloutBR').addEventListener('click', () => {
+    state.brMode = state.brMode === 'hrv' ? 'avg' : 'hrv';
+    refreshUI();
+  });
+
+  window.addEventListener('resize', () => renderBars());
+
+  // ── Main 60fps Loop ──────────────────────────────────────────────────────
+  function loop(now) {
+    renderHeart(now);
+    renderEcg(now);
+    requestAnimationFrame(loop);
+  }
+
+  loadVitals(false);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

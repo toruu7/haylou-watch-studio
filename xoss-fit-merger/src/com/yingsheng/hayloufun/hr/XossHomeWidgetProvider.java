@@ -76,8 +76,13 @@ public final class XossHomeWidgetProvider extends AppWidgetProvider {
         rv.setTextViewText(R.id.tv_widget_hrs, String.format(Locale.US, "%.1f h", sum.totalMovingSec / 3600.0));
         rv.setTextViewText(R.id.tv_widget_ascent, "+" + sum.totalAscentM + " m");
 
-        String devName = XossSyncStore.isPaired(ctx) ? XossSyncStore.getPairedName(ctx) : "XOSS FIT";
-        rv.setTextViewText(R.id.tv_widget_title, devName);
+        String devName = XossSyncStore.isPaired(ctx) ? XossSyncStore.getPairedName(ctx) : "VeloPulse";
+        String pulseSummary = "";
+        try {
+            pulseSummary = new com.yingsheng.hayloufun.hr.pulse.PulseStore(ctx).getLatestWidgetSummary();
+        } catch (Throwable ignored) {}
+        rv.setTextViewText(R.id.tv_widget_title,
+                (pulseSummary != null && !pulseSummary.isEmpty()) ? (devName + " · " + pulseSummary) : devName);
 
         int bat = XossSyncStore.getDeviceBatteryPct(ctx);
         if (XossSyncStore.isPaired(ctx) && bat >= 0) {

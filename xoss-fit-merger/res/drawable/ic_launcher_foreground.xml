@@ -11,7 +11,7 @@
         android:fillColor="#48000000"
         android:pathData="M42,29 L66,29 C75,29 81,35 81,44 L81,68 C81,77 75,83 66,83 L42,83 C33,83 27,77 27,68 L27,44 C27,35 33,29 42,29 Z" />
 
-    <!-- Frosted Liquid Glass Squircle Prism (Centered in Adaptive 66dp Safe Zone) -->
+    <!-- Frosted Liquid Glass Squircle Prism -->
     <path android:pathData="M42,27 L66,27 C74.8,27 81,33.2 81,42 L81,66 C81,74.8 74.8,81 66,81 L42,81 C33.2,81 27,74.8 27,66 L27,42 C27,33.2 33.2,27 42,27 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -43,91 +43,51 @@
         </aapt:attr>
     </path>
 
-    <!-- Translucent Alpine Elevation Terrain Fill inside Glass Prism -->
-    <path android:pathData="M29,67 C35,64 39,58 45,59 C50,60 54,53 60,52 C66,51 71,59 79,57 L79,66 C79,73.7 73.7,79 66,79 L42,79 C34.3,79 29,73.7 29,66 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="54"
-                android:endY="79"
-                android:startX="54"
-                android:startY="52"
-                android:type="linear">
-                <item android:color="#4854C7FC" android:offset="0.0" />
-                <item android:color="#0A54C7FC" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Alpine Elevation Contour Ridge Line -->
+    <!-- VeloPulse Tri-Ring Halo: Sleep (Sky), Recovery (Emerald), Strain (Coral) -->
+    <!-- Top-Left Arc: Sleep (Sky Blue) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M31,66.5 C36.5,63.5 40,58.2 45.5,59 C50.5,59.8 54.5,53.2 60,52.2 C65.8,51.2 70.5,58.5 77,57.2"
-        android:strokeColor="#A854C7FC"
+        android:pathData="M35.5,48.5 A19.2,19.2 0 0,1 51.5,34.8"
+        android:strokeColor="#FF38BDF8"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="1.8" />
+        android:strokeWidth="3.2" />
 
-    <!-- Soft Warm Glow Behind Heart-Rate Pulse Waveform -->
+    <!-- Top-Right Arc: Recovery (Emerald Green) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M33.5,55.5 L42.5,55.5 L47.2,40.5 L54.2,65.5 L60.2,48.5 L64.8,55.5 L74.5,55.5"
+        android:pathData="M56.5,34.8 A19.2,19.2 0 0,1 72.5,48.5"
+        android:strokeColor="#FF22C55E"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Bottom Arc: Cycling Strain (Sunset Coral) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M71.5,61.5 A19.2,19.2 0 0,1 36.5,61.5"
+        android:strokeColor="#FFFF5A1F"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Central VeloPulse V-Chevron + Cardiac Pulse Waveform -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36,54 L43,54 L48.5,65 L55.5,42.5 L61,58.5 L64.5,54 L72,54"
         android:strokeColor="#48FF5A1F"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="7.2" />
-
-    <!-- Primary Sunset-Coral to Rose Telemetry Pulse Waveform -->
+        android:strokeWidth="6.4" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M33.5,55.5 L42.5,55.5 L47.2,40.5 L54.2,65.5 L60.2,48.5 L64.8,55.5 L74.5,55.5"
+        android:pathData="M36,54 L43,54 L48.5,65 L55.5,42.5 L61,58.5 L64.5,54 L72,54"
+        android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="3.6">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:endX="74.5"
-                android:endY="55.5"
-                android:startX="33.5"
-                android:startY="55.5"
-                android:type="linear">
-                <item android:color="#FFFF8442" android:offset="0.0" />
-                <item android:color="#FFFF5A1F" android:offset="0.45" />
-                <item android:color="#FFFF4571" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        android:strokeWidth="3.0" />
 
-    <!-- Crisp Luminous Specular Core Highlight Along Pulse -->
+    <!-- Peak Telemetry Node -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M34,55.5 L42.5,55.5 L47.2,40.5 L54.2,65.5 L60.2,48.5 L64.8,55.5 L74,55.5"
-        android:strokeColor="#CCFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="1.25" />
-
-    <!-- Live Peak Telemetry Dot (Top Peak Specular Pin) -->
-    <path
-        android:fillColor="#48FFFFFF"
-        android:pathData="M47.2,36.2 a4.3,4.3 0 1,0 0,8.6 a4.3,4.3 0 1,0 0,-8.6 z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M47.2,38.4 a2.1,2.1 0 1,0 0,4.2 a2.1,2.1 0 1,0 0,-4.2 z" />
-
-    <!-- Minimal Specular Sync Arcs Framing Upper-Right & Lower-Left Corners -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M62,34.5 A19.5,19.5 0 0,1 73.5,46"
-        android:strokeColor="#78FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.6" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M71.2,44.2 L73.6,46.2 L74.4,43.1"
-        android:strokeColor="#78FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="1.5" />
+        android:fillColor="#FF22C55E"
+        android:pathData="M55.5,39.8 a2.7,2.7 0 1,0 0,5.4 a2.7,2.7 0 1,0 0,-5.4 z" />
 
     <!-- Directional Refractive Liquid Glass Rim -->
     <path

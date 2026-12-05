@@ -257,7 +257,7 @@ public final class XossBleSyncService extends Service {
                 ? new Notification.Builder(this, XossSyncStore.CHANNEL_SYNC)
                 : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle("XOSS FIT Merger")
+                .setContentTitle("VeloPulse")
                 .setContentText(text)
                 .setOngoing(true)
                 .setContentIntent(pi);

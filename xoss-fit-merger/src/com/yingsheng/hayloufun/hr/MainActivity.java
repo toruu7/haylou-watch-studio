@@ -78,12 +78,14 @@ public final class MainActivity extends Activity {
     private static final int REQ_BLE_PERMS = 1003;
     private static final int REQ_PICK_AGPS = 1004;
     private static final int REQ_PICK_STITCH_FIT = 1005;
+    private static final int REQ_HEALTH_CONNECT = 1006;
     private static final String APP_PREFS = "xoss_merger_prefs";
     private static final String K_AUTO_UPLOAD = "auto_upload_on_share";
 
     private static final int TAB_SYNC = 0;
     private static final int TAB_RIDE = 1;
     private static final int TAB_CLOUD = 2;
+    private static final int TAB_PULSE = 3;
 
     private static boolean passiveScanArmedOnce = false;
 
@@ -118,6 +120,8 @@ public final class MainActivity extends Activity {
     private AppleFloatingTabBar floatingTabBar;
     private PullRefreshScrollView syncScrollView;
     private final LinearLayout[] tabRoots = new LinearLayout[3];
+    private com.yingsheng.hayloufun.hr.pulse.PulseTabController pulseTabController;
+    private View pulseTabView;
     private GlassBottomSheet activeSheet;
 
     // Tab 0: Sync views
@@ -295,6 +299,7 @@ public final class MainActivity extends Activity {
         refreshPrivacyCard();
         refreshTrainingSummary();
         refreshWellnessAsync(false);
+        if (pulseTabController != null) pulseTabController.onResumeSync();
         XossHomeWidgetProvider.requestRefreshAll(this);
     }
 
@@ -550,6 +555,15 @@ public final class MainActivity extends Activity {
         tabPager.addView(buildSyncTab());
         tabPager.addView(buildRideTab());
         tabPager.addView(buildCloudTab());
+        pulseTabController = new com.yingsheng.hayloufun.hr.pulse.PulseTabController(
+                this,
+                () -> {
+                    com.yingsheng.hayloufun.hr.pulse.HealthConnectBridge.INSTANCE.requestPermissions(
+                            this, REQ_HEALTH_CONNECT);
+                    return kotlin.Unit.INSTANCE;
+                });
+        pulseTabView = pulseTabController.buildView(dp(36), dp(12));
+        tabPager.addView(pulseTabView);
         mainContentLayer.addView(tabPager, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -622,6 +636,10 @@ public final class MainActivity extends Activity {
                 for (LinearLayout root : tabRoots) {
                     if (root != null) root.setPadding(dp(18), topPad, dp(18), botPad);
                 }
+                if (pulseTabView != null) {
+                    pulseTabView.setPadding(dp(16), sys.top + dp(14), dp(16), sys.bottom + dp(112));
+                }
+                if (pulseTabController != null) pulseTabController.setTopInsetPx(sys.top + dp(8));
                 if (syncScrollView != null) syncScrollView.setTopInsetPx(sys.top + dp(8));
 
                 topScrimLp.height = sys.top + dp(18);
@@ -2662,6 +2680,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_HEALTH_CONNECT) {
+            if (pulseTabController != null) pulseTabController.onHealthConnectPermissionsResult();
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         if (requestCode == REQ_PICK_FIT) {
             pendingAutoUpload = false;
@@ -2930,6 +2952,28 @@ public final class MainActivity extends Activity {
                     refreshRideInsights();
                     updateExportButtonsEnabled(ready);
                     populateAutoTitle();
+
+                    // Publish merged XOSS + Watch 4S cycling session to Android Health Connect (deduplicated)
+                    if (ready && pulseTabController != null && s.firstTimestampUnixSec > 0L) {
+                        long startMs = s.firstTimestampUnixSec * 1000L;
+                        long endMs = Math.max(startMs + 60_000L, s.lastTimestampUnixSec * 1000L);
+                        String rideTitle = (etRideTitle != null && etRideTitle.getText() != null)
+                                ? etRideTitle.getText().toString().trim() : "";
+                        long[] hrTsMs = null;
+                        int[] hrBpms = null;
+                        if (sess.heartrate != null && sess.heartrate.length > 0 && sess.startTimeMs > 0L) {
+                            long stepMs = Math.max(1000L, sess.hearrateInterval * 1000L);
+                            long baseMs = sess.startTimeMs + (mr.alignment.autoTzShiftSec + mr.alignment.manualOffsetSec) * 1000L;
+                            hrTsMs = new long[sess.heartrate.length];
+                            hrBpms = new int[sess.heartrate.length];
+                            for (int k = 0; k < sess.heartrate.length; k++) {
+                                hrTsMs[k] = baseMs + k * stepMs;
+                                hrBpms[k] = sess.heartrate[k];
+                            }
+                        }
+                        pulseTabController.exportMergedRideAsync(
+                                buildOutputFilename(), rideTitle, startMs, endMs, hrTsMs, hrBpms);
+                    }
 
                     if (pendingAutoUpload) {
                         pendingAutoUpload = false;
@@ -3231,8 +3275,34 @@ public final class MainActivity extends Activity {
 
         File latestReady = XossSyncStore.getLatestReadyFit(this);
         if (latestReady != null) {
-            tvHeroReadySub.setText(latestReady.getName() + " · Tap Choose Files → Save");
+            // Auto-clear if this ride (by filename OR matching uploaded ride timestamp/date) is already on Strava
+            String readyNm = latestReady.getName();
+            long readyMod = latestReady.lastModified();
+            boolean alreadyOnStrava = false;
+            for (RideArchiveStore.RideRecord rec : RideArchiveStore.loadAll(this)) {
+                if (rec == null || !rec.stravaUploaded) continue;
+                if (readyNm.equals(rec.fileName)
+                        || (rec.fileName != null && readyNm.contains(rec.fileName.replace("_with_hr.fit", "")))
+                        || (rec.rideStartMs > 0L && Math.abs(rec.rideStartMs - readyMod) < 18L * 3600_000L)) {
+                    alreadyOnStrava = true;
+                    break;
+                }
+            }
+            if (alreadyOnStrava) {
+                XossSyncStore.markUploadedReadyFile(this, readyNm);
+                latestReady = XossSyncStore.getLatestReadyFit(this);
+            }
+        }
+        if (latestReady != null) {
+            final String readyName = latestReady.getName();
+            tvHeroReadySub.setText(readyName + " · Tap to auto-upload · Hold to dismiss");
             heroReadyBanner.setVisibility(View.VISIBLE);
+            heroReadyBanner.setOnLongClickListener(v -> {
+                XossSyncStore.markUploadedReadyFile(MainActivity.this, readyName);
+                refreshXossBleCard();
+                showStatus("Cleared " + readyName + " from upload queue.", LiquidGlass.C_GREEN);
+                return true;
+            });
             if (floatingTabBar != null) floatingTabBar.setShowSyncBadge(true);
         } else {
             heroReadyBanner.setVisibility(View.GONE);
@@ -4745,6 +4815,10 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_HEALTH_CONNECT) {
+            if (pulseTabController != null) pulseTabController.onHealthConnectPermissionsResult();
+            return;
+        }
         if (requestCode != REQ_BLE_PERMS) return;
         int act = pendingPermAction;
         pendingPermAction = 0;

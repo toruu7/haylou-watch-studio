@@ -231,6 +231,16 @@ public final class StravaWebUploadActivity extends Activity {
         public void markAttached() {
             fileSuppliedOnce = true;
         }
+
+        @JavascriptInterface
+        public void markDuplicateOrUploaded() {
+            runOnUiThread(() -> {
+                if (stagedFileName != null && !stagedFileName.isEmpty()) {
+                    XossSyncStore.markUploadedReadyFile(StravaWebUploadActivity.this, stagedFileName);
+                    RideArchiveStore.markUploaded(StravaWebUploadActivity.this, stagedFileName, true, false);
+                }
+            });
+        }
     }
 
     private void injectAutoUploadScript(WebView view) {
@@ -269,9 +279,15 @@ public final class StravaWebUploadActivity extends Activity {
                 + "    tries++;"
                 + "    if(hasChallenge()){clearInterval(timer); B.onStatus('Verification required — please complete it on the page.', true); return;}"
                 + "    var bodyTxt = (document.body && document.body.innerText) ? document.body.innerText : '';"
-                + "    if(/duplicate of|already exists|could not be processed|error uploading/i.test(bodyTxt)){"
+                + "    if(/duplicate of|already exists|already uploaded/i.test(bodyTxt)){"
                 + "      clearInterval(timer);"
-                + "      B.onStatus('Strava reported a duplicate or upload issue — check page below.', true);"
+                + "      B.markDuplicateOrUploaded();"
+                + "      B.onStatus('Already on Strava — cleared from upload queue! Tap Done.', false);"
+                + "      return;"
+                + "    }"
+                + "    if(/could not be processed|error uploading/i.test(bodyTxt)){"
+                + "      clearInterval(timer);"
+                + "      B.onStatus('Strava reported an upload issue — check page below.', true);"
                 + "      return;"
                 + "    }"
                 + "    var title = B.getRideTitle();"
@@ -352,9 +368,11 @@ public final class StravaWebUploadActivity extends Activity {
                     view.loadUrl(STRAVA_UPLOAD_URL);
                 } else if (url.contains("strava.com/upload/select")) {
                     injectAutoUploadScript(view);
-                } else if (url.contains("strava.com/activities/")) {
+                } else if (url.contains("strava.com/activities/")
+                        || (fileSuppliedOnce && url.contains("strava.com/dashboard"))) {
                     if (stagedFileName != null && !stagedFileName.isEmpty()) {
                         XossSyncStore.markUploadedReadyFile(StravaWebUploadActivity.this, stagedFileName);
+                        RideArchiveStore.markUploaded(StravaWebUploadActivity.this, stagedFileName, true, false);
                     }
                     tvBanner.setTextColor(C_GREEN);
                     tvBanner.setText("Uploaded to Strava and cleared from queue! Tap Done to return.");
