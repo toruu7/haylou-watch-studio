@@ -1,16 +1,17 @@
-# Haylou Watchface Studio — Watch 4S & RS5 + Companion App Patcher
+# VeloPulse & Haylou Watchface Studio — Watch 4S, RS5 & Companion Patcher
 
+[![VeloPulse Release](https://img.shields.io/badge/VeloPulse%20APK-Download%20Latest-22C55E?style=flat-square)](https://github.com/toruu7/haylou-watch4s-watchface-maker/releases/latest)
 [![Watch 4S](https://img.shields.io/badge/Watch%204S-LS26%20%C2%B7%20466%C3%97466%20Round-0A84FF?style=flat-square)](docs/hardware_architecture.md)
 [![Haylou RS5](https://img.shields.io/badge/Haylou%20RS5-LS19%20%C2%B7%20410%C3%97502%20Square-A855F7?style=flat-square)](docs/protocol_specs.md)
 [![Python](https://img.shields.io/badge/Python-3.9%2B%20(Zero%20Java)-FFD60A?style=flat-square)](requirements.txt)
 [![License](https://img.shields.io/badge/License-MIT-8E8E93?style=flat-square)](LICENSE)
 
-An all-in-one, **point-and-click Watchface Studio** for both the **Haylou Watch 4S** (`LS26` · `466×466` Round AMOLED) and **Haylou RS5** (`LS19` · `410×502` Square AMOLED), plus a **Haylou Fun companion app patcher** for Watch 4S.
+An all-in-one open-source suite for **Haylou Watch 4S** (`LS26` · `466×466` Round AMOLED) and **Haylou RS5** (`LS19` · `410×502` Square AMOLED):
 
-- **Multi-Device Watchface Studio in your browser** — switch cleanly between **Haylou Watch 4S (`466×466` Round)** and **Haylou RS5 (`410×502` Square)** with device-accurate watch bezels, automatic live coordinate & dial scaling when toggling devices, drag-and-drop placement, **28 built-in templates** (4 native RS5 + all 24 Watch 4S templates auto-adapted for RS5: Jaeger-LeCoultre Master Ultra Thin Moon, Breguet Classique 7137, Longines Heritage Classic Sector, Tissot PRX Powermatic 80, Montrex Avanti, Seiko Presage/Prospex, Ben 10 Omnitrix, Alien Force Holograms, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler, Tactical HUD, Diver Chrono, etc.), custom fonts, analog hands, live weather/steps/HR/battery gauges, animated sprites, and direct `.bin` import/export.
-- **Unlock & fix the Haylou Fun Android app** — enables hidden Watch 4S health cards, fixes cycling phantom steps & missing speed/HR charts, fixes Health Connect sleep sync crashes, adds night-only wrist-wake off, and rings your watch for WhatsApp/Messenger/Telegram/Discord/Instagram/Viber calls with working wrist reject.
-- **100% safe & reversible** — never flashes watch firmware or bootloaders. Everything installs through the watch's official cloud watchface slot, and switching faces on the watch restores stock dials instantly.
-- **No Java or Android Studio required** — runs purely on Python.
+- **[VeloPulse Android App](https://github.com/toruu7/haylou-watch4s-watchface-maker/releases/latest)** (`xoss-fit-merger/`) — Liquid Glass OLED companion app with **PC-less Watch 4S Studio** (8 hardware-verified dials + on-phone 466×466 photo watchface compiler + `.bin` validator & safe handoff), **Pulse Biometrics** (5-page Recovery, Sleep, Strain, HRV, Journal, Morning Readiness briefing & Live Watch 4S BLE HR), and **XOSS G+ Gen2** direct BLE `.fit` HR merger + \$0 Strava web uploader.
+- **Desktop Watchface Studio in your browser** (`studio/`) — switch cleanly between **Haylou Watch 4S (`466×466` Round)** and **Haylou RS5 (`410×502` Square)** with device-accurate watch bezels, automatic live coordinate & dial scaling when toggling devices, drag-and-drop placement, **28 built-in templates** (4 native RS5 + all 24 Watch 4S templates auto-adapted for RS5: Jaeger-LeCoultre Master Ultra Thin Moon, Breguet Classique 7137, Longines Heritage Classic Sector, Tissot PRX Powermatic 80, Montrex Avanti, Seiko Presage/Prospex, Ben 10 Omnitrix, Alien Force Holograms, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler, Tactical HUD, Diver Chrono, etc.), custom fonts, analog hands, live weather/steps/HR/battery gauges, animated sprites, and direct `.bin` import/export.
+- **Haylou Fun v4.0.8 Companion Patcher** (`scripts/patch_and_build_apk.py`) — unlocks hidden Watch 4S health cards, bridges PC-less watchfaces from VeloPulse with automatic 3-dial full-storage cleanup, fixes cycling phantom steps & missing speed/HR charts, fixes Health Connect sleep sync crashes, adds night-only wrist-wake off, and rings your watch for WhatsApp/Messenger/Telegram/Discord/Instagram/Viber calls with working wrist reject.
+- **100% safe & reversible** — never flashes watch firmware or bootloaders. Every `.bin` passes a 6-point RLE & flash-ceiling validator (`<= 960 KB`), and switching faces on the watch restores stock dials instantly.
 
 > **Important note for Haylou RS5 (`LS19`) users:** While the generated `.bin` structure, CRC32, big-endian RGB565 RLE, glyph order (`"-./0123456789:"`), and analog hand headers match official `LS19001` binaries byte-for-byte (verified against **151** official cloud headers and **32** full binary decodes), RS5 sideloading has **not been tested on physical Haylou RS5 hardware**. Haylou RS5 (`LS19`, `Watch152`) uses **`UteWatchControlHelper`** (YouCy / UTE protocol, `classes7.dex`) and the `cache/dial/rect_410x502/` directory — not Watch 4S's `CrpWatchControlHelper` (`cache/ls25plate.bin`). Both Studio's **Save & Push** / **Push to Watch** and the `--noclock` APK patch now target `/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin` for RS5 (while Watch 4S continues using `cache/ls25plate.bin`), and **Download `.bin`** remains available anytime.
 
@@ -29,7 +30,8 @@ An all-in-one, **point-and-click Watchface Studio** for both the **Haylou Watch 
 
 ## Table of Contents
 
-- [Easy Step-by-Step Setup Guide (For Beginners)](#easy-step-by-step-setup-guide-for-beginners)
+- [VeloPulse Android App (PC-Less Dials, Pulse Biometrics & XOSS Sync)](#velopulse-android-app-pc-less-dials-pulse-biometrics--xoss-sync)
+- [Easy Step-by-Step Setup Guide (Desktop Studio & APK Patcher)](#easy-step-by-step-setup-guide-for-beginners)
 - [What Watchface Studio Can Build](#what-watchface-studio-can-build)
 - [What the Haylou Fun App Patcher Unlocks & Fixes](#what-the-haylou-fun-app-patcher-unlocks--fixes)
 - [Command-Line Tools (Optional / Advanced)](#command-line-tools-optional--advanced)
@@ -37,6 +39,23 @@ An all-in-one, **point-and-click Watchface Studio** for both the **Haylou Watch 
 - [Documentation & Specs](#documentation--specs)
 - [Project Layout](#project-layout)
 - [Disclaimer & License](#disclaimer--license)
+
+---
+
+## VeloPulse Android App (PC-Less Dials, Pulse Biometrics & XOSS Sync)
+
+Download the latest signed **`VeloPulse`** Android APK directly from **[GitHub Releases](https://github.com/toruu7/haylou-watch4s-watchface-maker/releases/latest)** *(note: stock/patched Haylou Fun APKs are never distributed in releases for copyright reasons — build your patched Haylou Fun locally with Step 3 below)*.
+
+| Tab | Features |
+| :--- | :--- |
+| **Dials (PC-Less Watch 4S Studio)** | Flash custom watchfaces from your phone without a PC: **8 bundled hardware-verified dials** (JLC Ultra Thin Moon, Pip-Boy 3000, Arcade 8-Bit Boss, Skeleton Tourbillon, Cyberpunk HUD, Omnitrix Green/Red/2-Way), **Photo Studio** (pick any gallery photo, configure Top/Center/Bottom/No Clock, accent color & AMOLED brightness, compile `466×466` ARGB565-RLE on-phone), and **Import `.bin`**. Every binary passes a 6-point RLE validator (`10 KB–960 KB`) before staging via read-only `ContentProvider` (`com.yingsheng.hayloufun.hr.dial`) into patched Haylou Fun — with automatic oldest-dial cleanup when all 3 watch slots are full. |
+| **Pulse (Biometrics & Recovery)** | 5-subpage Whoop-style dashboard (**Home · Sleep · Recovery · Strain · Journal**) backed by Android Health Connect + local SQLite store, 9 interactive Canvas charts, Watch 4S HRV estimation, custom Journal habits/notes, **Morning Readiness Notification**, and on-demand **Watch 4S Live BLE HR (`0x180D`)**. |
+| **Sync / Ride / Cloud (XOSS G+ Gen2)** | Pull `.fit` rides directly from **XOSS G+ Gen2** over BLE (no XOSS app needed), inject lossless Watch 4S heart rate, inspect ride splits/elevation/HR zones, stitch rides, and upload via the built-in **\$0 Free Strava Web Uploader**. |
+
+### Flashing Watchfaces Without a PC (3 Taps)
+1. Open **VeloPulse → Dials**.
+2. Tap **Stage Dial** on a library dial (or compile a custom photo in **Photo Studio** / import a `.bin`).
+3. Tap **Open Haylou Fun to Flash**, go to **Watch Faces**, and tap **Install** on any cloud dial — patched Haylou Fun pulls your validated dial automatically and safely frees the oldest slot if your watch is full.
 
 ---
 
@@ -262,10 +281,15 @@ haylou-watch4s-watchface-maker/
 ├── tests/
 │   └── test_watch4s.py                # Automated compiler, DEX/APK signer & security tests
 ├── xoss-fit-merger/
-│   ├── build_apk.py                   # Zero-Gradle builder + 40-case JVM FIT/HR/BLE unit test runner
-│   ├── README.md                      # XOSS G+ Gen2 BLE sync + Free Strava Web Uploader guide
-│   ├── src/                           # Direct XOSS BLE YMODEM client, binary FIT HR injector, Free Strava WebView
-│   └── test/                          # Standalone binary FIT + CRC-16 + XOSS BLE protocol unit tests
+│   ├── app/src/main/java/.../pulse/   # VeloPulse 5-page Biometrics, Health Connect, Notifications & Live BLE HR
+│   ├── app/src/main/java/.../dials/   # PC-less Watch 4S Studio: ARGB565-RLE compiler, 6-point validator & DialBridgeProvider
+│   ├── app/src/main/assets/dials/     # 8 hardware-verified Watch 4S .bin watchfaces + circular WebP previews
+│   ├── src/                           # XOSS G+ Gen2 BLE YMODEM client, binary FIT HR injector, Free Strava WebView
+│   ├── app/src/test/                  # Pure-JVM unit tests (FIT, HR alignment, Pulse scoring, Watch 4S compiler/validator)
+│   └── README.md                      # VeloPulse & XOSS G+ Gen2 companion guide
+├── openvitals/
+│   ├── server.py                      # Local desktop biometrics dashboard server
+│   └── index.html                     # OpenVitals web UI
 ├── docs/
 │   ├── apk_patcher_guide.md
 │   ├── firmware_teardown.md
