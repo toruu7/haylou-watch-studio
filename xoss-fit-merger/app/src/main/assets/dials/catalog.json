@@ -1,0 +1,82 @@
+[
+  {
+    "id": "jaeger-lecoultre_master_ultra_thin_moon",
+    "title": "JLC Ultra Thin Moon",
+    "category": "Luxury Dress",
+    "subtitle": "Moonphase & silver sunburst",
+    "binAsset": "dials/jaeger-lecoultre_master_ultra_thin_moon.bin",
+    "previewAsset": "dials/jaeger-lecoultre_master_ultra_thin_moon.webp",
+    "sizeBytes": 193260,
+    "sectors": 48
+  },
+  {
+    "id": "pip-boy_3000_multi-theme",
+    "title": "Pip-Boy 3000",
+    "category": "Retro Sci-Fi",
+    "subtitle": "Multi-theme CRT Fallout HUD",
+    "binAsset": "dials/pip-boy_3000_multi-theme.bin",
+    "previewAsset": "dials/pip-boy_3000_multi-theme.webp",
+    "sizeBytes": 282840,
+    "sectors": 70
+  },
+  {
+    "id": "arcade_8bit_boss",
+    "title": "Arcade 8-Bit Boss",
+    "category": "Pixel Retro",
+    "subtitle": "Classic arcade boss health bar",
+    "binAsset": "dials/arcade_8bit_boss.bin",
+    "previewAsset": "dials/arcade_8bit_boss.webp",
+    "sizeBytes": 307920,
+    "sectors": 76
+  },
+  {
+    "id": "skeleton_tourbillon",
+    "title": "Skeleton Tourbillon",
+    "category": "Mechanical",
+    "subtitle": "Exposed golden gearwork",
+    "binAsset": "dials/skeleton_tourbillon.bin",
+    "previewAsset": "dials/skeleton_tourbillon.webp",
+    "sizeBytes": 323236,
+    "sectors": 79
+  },
+  {
+    "id": "cyberpunk_hud",
+    "title": "Cyberpunk HUD",
+    "category": "Neon Digital",
+    "subtitle": "High-contrast telemetry HUD",
+    "binAsset": "dials/cyberpunk_hud.bin",
+    "previewAsset": "dials/cyberpunk_hud.webp",
+    "sizeBytes": 388464,
+    "sectors": 95
+  },
+  {
+    "id": "omnitrix_alien_force_green",
+    "title": "Omnitrix AF Green",
+    "category": "Ben 10",
+    "subtitle": "Alien Force glowing green core",
+    "binAsset": "dials/omnitrix_alien_force_green.bin",
+    "previewAsset": "dials/omnitrix_alien_force_green.webp",
+    "sizeBytes": 409164,
+    "sectors": 100
+  },
+  {
+    "id": "omnitrix_timeout_red",
+    "title": "Omnitrix Timeout Red",
+    "category": "Ben 10",
+    "subtitle": "Recharge red alert core",
+    "binAsset": "dials/omnitrix_timeout_red.bin",
+    "previewAsset": "dials/omnitrix_timeout_red.webp",
+    "sizeBytes": 395860,
+    "sectors": 97
+  },
+  {
+    "id": "omnitrix_2way_dynamic",
+    "title": "Omnitrix 2-Way Dynamic",
+    "category": "Ben 10",
+    "subtitle": "Interactive multi-state dial",
+    "binAsset": "dials/omnitrix_2way_dynamic.bin",
+    "previewAsset": "dials/omnitrix_2way_dynamic.webp",
+    "sizeBytes": 912764,
+    "sectors": 223
+  }
+]

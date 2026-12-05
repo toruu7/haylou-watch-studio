@@ -27,6 +27,8 @@ class PulseStore(context: Context) : SQLiteOpenHelper(
         private const val KEY_SLEEP_NEED_MIN = "user_sleep_need_min"
         private const val KEY_BACKFILL_DONE = "hc_backfill_180_done"
         private const val KEY_LATEST_SUMMARY = "latest_widget_summary"
+        private const val KEY_BRIEFING_ENABLED = "morning_briefing_enabled"
+        private const val KEY_LAST_BRIEFING_DATE = "last_briefing_date_iso"
     }
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -106,6 +108,10 @@ class PulseStore(context: Context) : SQLiteOpenHelper(
     fun markInitialBackfillDone() { prefs.edit().putBoolean(KEY_BACKFILL_DONE, true).apply() }
     fun setLatestWidgetSummary(text: String) { prefs.edit().putString(KEY_LATEST_SUMMARY, text).apply() }
     fun getLatestWidgetSummary(): String = prefs.getString(KEY_LATEST_SUMMARY, "") ?: ""
+    fun isMorningBriefingEnabled(): Boolean = prefs.getBoolean(KEY_BRIEFING_ENABLED, true)
+    fun setMorningBriefingEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_BRIEFING_ENABLED, enabled).apply() }
+    fun getLastBriefingDate(): String = prefs.getString(KEY_LAST_BRIEFING_DATE, "") ?: ""
+    fun setLastBriefingDate(dateIso: String) { prefs.edit().putString(KEY_LAST_BRIEFING_DATE, dateIso).apply() }
 
     fun setSyncStatus(status: String, nowMs: Long = System.currentTimeMillis()) {
         prefs.edit()

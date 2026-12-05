@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -63,7 +64,10 @@ class PulseTabController(
     private lateinit var tvConfidence: TextView
     private lateinit var tvEnergyAge: TextView
     private lateinit var tvLatestHr: TextView
+    private lateinit var btnLiveBleHr: TextView
     private lateinit var intradayHrChart: PulseIntradayHrChartView
+    private var liveBleClient: WatchLiveHrBleClient? = null
+    private var liveBleBpm: Int? = null
     private lateinit var tvCoachHeadline: TextView
     private lateinit var tvCoachBody: TextView
     private lateinit var strainTargetBar: PulseStrainTargetBarView
@@ -248,10 +252,16 @@ class PulseTabController(
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(store.getSleepNeedMin().toString())
         }
+        val cbBriefing = CheckBox(activity).apply {
+            text = "Morning Readiness notification (once daily)"
+            isChecked = store.isMorningBriefingEnabled()
+            setPadding(0, dp(10), 0, 0)
+        }
         box.addView(lblHr)
         box.addView(etMaxHr)
         box.addView(lblSleep)
         box.addView(etSleep)
+        box.addView(cbBriefing)
 
         AlertDialog.Builder(activity)
             .setTitle("VeloPulse Calibration")
@@ -261,11 +271,29 @@ class PulseTabController(
                 val sn = etSleep.text?.toString()?.toIntOrNull()
                 if (mh != null) store.setUserMaxHr(mh)
                 if (sn != null) store.setSleepNeedMin(sn)
+                store.setMorningBriefingEnabled(cbBriefing.isChecked)
                 Toast.makeText(activity, "Saved Max HR ${store.getUserMaxHr()} · Sleep ${store.getSleepNeedMin()}m", Toast.LENGTH_SHORT).show()
                 refreshFromStore()
             }
+            .setNeutralButton("Preview Briefing") { _, _ ->
+                val latest = cachedScores.lastOrNull()
+                if (latest == null) {
+                    Toast.makeText(activity, "Sync Health Connect first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val sent = PulseNotificationHelper.maybePostMorningBriefing(activity, store, latest, forcePreview = true)
+                    Toast.makeText(
+                        activity,
+                        if (sent) "Sent Morning Readiness notification" else "Enable Notifications permission in Android Settings",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    fun onDestroy() {
+        liveBleClient?.disconnect("Closed")
     }
 
     private fun switchSubPage(idx: Int) {
@@ -315,18 +343,41 @@ class PulseTabController(
         ringsCard.addView(tvEnergyAge)
         col.addView(ringsCard)
 
-        // 2. Intraday Heart Rate Curve
+        // 2. Intraday Heart Rate Curve + On-Demand Watch 4S Live BLE HR (0x180D)
         val hrCard = makeGlassCard()
         val hrHead = makeRow()
-        hrHead.addView(makeCardTitle("24h Heart Rate (Touch to scrub)").apply {
+        hrHead.addView(makeCardTitle("24h Heart Rate").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         tvLatestHr = TextView(activity).apply {
             setTextColor(Color.parseColor("#F87171"))
-            textSize = 12.5f
+            textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(0, 0, dp(8), 0)
+        }
+        btnLiveBleHr = makePillButton("Live BLE", Color.parseColor("#181C26"), Color.parseColor("#9BA3B2")) {
+            if (liveBleClient == null) {
+                liveBleClient = WatchLiveHrBleClient(
+                    context = activity,
+                    onStatus = { connected, label ->
+                        btnLiveBleHr.text = if (connected) "● Live" else "Live BLE"
+                        btnLiveBleHr.setTextColor(if (connected) Color.parseColor("#4ADE80") else Color.parseColor("#9BA3B2"))
+                        btnLiveBleHr.background = pillBg(if (connected) Color.parseColor("#172A22") else Color.parseColor("#181C26"))
+                        if (!connected) liveBleBpm = null
+                        tvSubtitle.text = label
+                        bindAllPages()
+                    },
+                    onBpm = { bpm ->
+                        liveBleBpm = bpm
+                        tvLatestHr.text = "● LIVE $bpm bpm"
+                        tvLatestHr.setTextColor(Color.parseColor("#4ADE80"))
+                    }
+                )
+            }
+            liveBleClient?.toggle()
         }
         hrHead.addView(tvLatestHr)
+        hrHead.addView(btnLiveBleHr)
         hrCard.addView(hrHead)
         intradayHrChart = PulseIntradayHrChartView(activity)
         hrCard.addView(intradayHrChart)
@@ -736,6 +787,7 @@ class PulseTabController(
                 val summary = "Rec ${latest.recoveryScore ?: "--"}% · Str ${latest.strainScore21}"
                 withContext(Dispatchers.IO) { store.setLatestWidgetSummary(summary) }
                 XossHomeWidgetProvider.requestRefreshAll(activity)
+                PulseNotificationHelper.maybePostMorningBriefing(activity, store, latest, forcePreview = false)
             }
 
             cachedScores = scores
@@ -793,7 +845,13 @@ class PulseTabController(
             }
             val ageStr = s.pulseAgeDeltaYrs?.let { String.format("%+.1fy", it) } ?: "--"
             tvEnergyAge.text = "Energy Bank ${s.energyBank}%  ·  Pulse Age $ageStr  ·  Steps ${s.steps}"
-            tvLatestHr.text = "${s.latestHrBpm ?: "--"} bpm · Range ${s.minHrBpm ?: "--"}–${s.maxHrBpm ?: "--"}"
+            if (liveBleBpm != null) {
+                tvLatestHr.text = "● LIVE $liveBleBpm bpm"
+                tvLatestHr.setTextColor(Color.parseColor("#4ADE80"))
+            } else {
+                tvLatestHr.text = "${s.latestHrBpm ?: "--"} bpm · ${s.minHrBpm ?: "--"}–${s.maxHrBpm ?: "--"}"
+                tvLatestHr.setTextColor(Color.parseColor("#F87171"))
+            }
             intradayHrChart.setData(s.hourlyHrAvg, s.rhrBpm)
 
             strainTargetBar.setTarget(s.strainTargetPct, s.strainTargetLowPct, s.strainTargetHighPct)

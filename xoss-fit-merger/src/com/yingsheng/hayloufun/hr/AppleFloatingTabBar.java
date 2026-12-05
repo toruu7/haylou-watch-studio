@@ -27,8 +27,8 @@ public final class AppleFloatingTabBar extends View {
         void onTabSelected(int index);
     }
 
-    private static final String[] LABELS = {"Sync", "Ride", "Cloud", "Pulse"};
-    private static final int TAB_COUNT = 4;
+    private static final String[] LABELS = {"Sync", "Ride", "Cloud", "Pulse", "Dials"};
+    private static final int TAB_COUNT = 5;
 
     private static final int C_BAR_FILL_TOP = Color.parseColor("#F2171C28");
     private static final int C_BAR_FILL_BOT = Color.parseColor("#EC0D1018");
@@ -328,13 +328,25 @@ public final class AppleFloatingTabBar extends View {
             vectorPath.lineTo(0f, -0.6f * d);
             vectorPath.lineTo(2.8f * d, 2.2f * d);
             canvas.drawPath(vectorPath, iconPaint);
-        } else {
+        } else if (tabIndex == 3) {
             // Pulse: minimalist anatomical heart silhouette with readiness ring accent
             vectorPath.moveTo(0f, 7.2f * d);
             vectorPath.cubicTo(-8.8f * d, 1.8f * d, -9.2f * d, -5.6f * d, -4.4f * d, -6.6f * d);
             vectorPath.cubicTo(-1.8f * d, -7.2f * d, -0.4f * d, -4.6f * d, 0f, -3.2f * d);
             vectorPath.cubicTo(0.4f * d, -4.6f * d, 1.8f * d, -7.2f * d, 4.4f * d, -6.6f * d);
             vectorPath.cubicTo(9.2f * d, -5.6f * d, 8.8f * d, 1.8f * d, 0f, 7.2f * d);
+            canvas.drawPath(vectorPath, iconPaint);
+        } else {
+            // Dials: minimalist round Watch 4S bezel + crown + 10:10 watch hands
+            float r = 7.2f * d;
+            canvas.drawCircle(0f, 0f, r, iconPaint);
+            // Subtle side crown nub
+            canvas.drawLine(r + 0.6f * d, -2.0f * d, r + 1.8f * d, -2.0f * d, iconPaint);
+            canvas.drawLine(r + 0.6f * d, 2.0f * d, r + 1.8f * d, 2.0f * d, iconPaint);
+            // 10:10 hands
+            vectorPath.moveTo(-3.4f * d, -2.6f * d);
+            vectorPath.lineTo(0f, 0.3f * d);
+            vectorPath.lineTo(3.8f * d, -3.2f * d);
             canvas.drawPath(vectorPath, iconPaint);
         }
     }

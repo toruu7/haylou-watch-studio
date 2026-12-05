@@ -79,6 +79,8 @@ public final class MainActivity extends Activity {
     private static final int REQ_PICK_AGPS = 1004;
     private static final int REQ_PICK_STITCH_FIT = 1005;
     private static final int REQ_HEALTH_CONNECT = 1006;
+    private static final int REQ_PICK_DIAL_PHOTO = 1007;
+    private static final int REQ_PICK_DIAL_BIN = 1008;
     private static final String APP_PREFS = "xoss_merger_prefs";
     private static final String K_AUTO_UPLOAD = "auto_upload_on_share";
 
@@ -122,6 +124,8 @@ public final class MainActivity extends Activity {
     private final LinearLayout[] tabRoots = new LinearLayout[3];
     private com.yingsheng.hayloufun.hr.pulse.PulseTabController pulseTabController;
     private View pulseTabView;
+    private com.yingsheng.hayloufun.hr.dials.DialsTabController dialsTabController;
+    private View dialsTabView;
     private GlassBottomSheet activeSheet;
 
     // Tab 0: Sync views
@@ -327,6 +331,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (pulseTabController != null) pulseTabController.onDestroy();
+        if (dialsTabController != null) dialsTabController.onDestroy();
         mainHandler.removeCallbacks(hideStatusRunnable);
         executor.shutdownNow();
     }
@@ -564,6 +570,28 @@ public final class MainActivity extends Activity {
                 });
         pulseTabView = pulseTabController.buildView(dp(36), dp(12));
         tabPager.addView(pulseTabView);
+        dialsTabController = new com.yingsheng.hayloufun.hr.dials.DialsTabController(
+                this,
+                () -> {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("image/*");
+                    startActivityForResult(pick, REQ_PICK_DIAL_PHOTO);
+                    return kotlin.Unit.INSTANCE;
+                },
+                () -> {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(pick, REQ_PICK_DIAL_BIN);
+                    return kotlin.Unit.INSTANCE;
+                },
+                (msg, color) -> {
+                    showStatus(msg, color);
+                    return kotlin.Unit.INSTANCE;
+                });
+        dialsTabView = dialsTabController.buildView(dp(36), dp(112));
+        tabPager.addView(dialsTabView);
         mainContentLayer.addView(tabPager, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -640,6 +668,7 @@ public final class MainActivity extends Activity {
                     pulseTabView.setPadding(dp(16), sys.top + dp(14), dp(16), sys.bottom + dp(112));
                 }
                 if (pulseTabController != null) pulseTabController.setTopInsetPx(sys.top + dp(8));
+                if (dialsTabController != null) dialsTabController.setInsets(sys.top + dp(14), sys.bottom + dp(112));
                 if (syncScrollView != null) syncScrollView.setTopInsetPx(sys.top + dp(8));
 
                 topScrimLp.height = sys.top + dp(18);
@@ -2694,6 +2723,10 @@ public final class MainActivity extends Activity {
             importAgpsFromUri(data.getData());
         } else if (requestCode == REQ_PICK_STITCH_FIT) {
             stitchSecondFitFromUri(data.getData());
+        } else if (requestCode == REQ_PICK_DIAL_PHOTO) {
+            if (dialsTabController != null) dialsTabController.onPhotoPicked(data.getData());
+        } else if (requestCode == REQ_PICK_DIAL_BIN) {
+            if (dialsTabController != null) dialsTabController.onBinPicked(data.getData());
         }
     }
 

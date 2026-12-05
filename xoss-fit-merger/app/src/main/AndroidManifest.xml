@@ -32,6 +32,7 @@
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <package android:name="com.yingsheng.hayloufun" />
     </queries>
 
     <uses-feature
@@ -144,6 +145,11 @@
             android:authorities="com.yingsheng.hayloufun.hr.fitprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <provider
+            android:name=".dials.DialBridgeProvider"
+            android:authorities="com.yingsheng.hayloufun.hr.dial"
+            android:exported="true" />
 
         <receiver
             android:name=".HrExportReceiver"

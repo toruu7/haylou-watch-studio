@@ -464,8 +464,206 @@ def patch_classes5_hourly_charts(dex_bytes: bytes) -> bytes:
 # 3. classes6.dex — Watchface Sideload / Capture + PAI & VO2 Max Engines
 # --------------------------------------------------------------------------- #
 
+def _build_dial_bridge_insns(refs: dict) -> tuple[bytes, list[tuple[int, int, int]]]:
+    """
+    Build try/catch-wrapped static helper:
+      pullStagedDialFromVeloPulse()V
+    Reads content://com.yingsheng.hayloufun.hr.dial/ls25plate.bin into memory first
+    (enforcing 10 KB <= size <= 960 KB so a truncated or oversized stream NEVER touches
+    cache/ls25plate.bin), then writes it cleanly to <externalCacheDir>/ls25plate.bin.
+    If VeloPulse is not installed or has no dial staged, fails silently and preserves
+    any existing cache/ls25plate.bin.
+    """
+    a = DalvikAssembler()
+
+    # regs=12 (v0..v11), ins=0, outs=4
+    a.label("db_try_start")
+    a.invoke_static([], refs["M_HYAPP_CTX"])
+    a.move_result_object(0)
+    a.if_eqz(0, "db_done")
+
+    a.invoke_virtual([0], refs["M_CTX_EXT_CACHE"])
+    a.move_result_object(11)  # v11 = externalCacheDir
+    a.if_eqz(11, "db_done")
+
+    a.invoke_virtual([0], refs["M_CTX_CR"])
+    a.move_result_object(1)   # v1 = ContentResolver
+    a.if_eqz(1, "db_done")
+
+    # Build "content://com.yingsheng.hayloufun.hr.dial/ls25plate.bin"
+    a.const_string(0, refs["S_CONTENT"])
+    a.const_string(2, refs["S_PKG_BASE"])
+    a.invoke_virtual([0, 2], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.const_string(3, refs["S_DOT"])
+    a.invoke_virtual([0, 3], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.const_string(2, refs["S_HR"])
+    a.invoke_virtual([0, 2], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.invoke_virtual([0, 3], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.const_string(2, refs["S_DIAL"])
+    a.invoke_virtual([0, 2], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.const_string(2, refs["S_SLASH"])
+    a.invoke_virtual([0, 2], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+    a.const_string(2, refs["S_BIN_NAME"])
+    a.invoke_virtual([0, 2], refs["M_STR_CONCAT"])
+    a.move_result_object(0)
+
+    a.invoke_static([0], refs["M_URI_PARSE"])
+    a.move_result_object(0)
+    a.invoke_virtual([1, 0], refs["M_CR_OPEN_IS"])
+    a.move_result_object(10)  # v10 = InputStream
+    a.if_eqz(10, "db_done")
+
+    a.new_instance(9, refs["T_BAOS"])
+    a.invoke_direct([9], refs["M_BAOS_INIT"])
+
+    a.const16(0, 8192)
+    a.new_array(8, 0, refs["T_BYTE_ARR"])  # v8 = new byte[8192]
+    a.const4(7, 0)                         # v7 = total
+
+    a.label("db_loop")
+    a.invoke_virtual([10, 8], refs["M_IS_READ"])
+    a.move_result(6)                       # v6 = n
+    a.if_lez(6, "db_read_done")
+    a.add_int_2addr(7, 6)
+    a.const32(0, 960000)                   # MAX_WATCH_BIN_BYTES
+    a.if_gt(7, 0, "db_abort_close")
+    a.const4(0, 0)
+    a.invoke_virtual([9, 8, 0, 6], refs["M_BAOS_WRITE"])
+    a.goto16("db_loop")
+
+    a.label("db_abort_close")
+    a.invoke_virtual([10], refs["M_IS_CLOSE"])
+    a.goto16("db_done")
+
+    a.label("db_read_done")
+    a.invoke_virtual([10], refs["M_IS_CLOSE"])
+    a.const16(0, 10240)                    # MIN_WATCH_BIN_BYTES (10 KB)
+    a.if_lt(7, 0, "db_done")
+
+    a.invoke_virtual([9], refs["M_BAOS_TO_BYTES"])
+    a.move_result_object(5)                # v5 = byte[] data
+
+    a.new_instance(0, refs["T_FILE"])
+    a.const_string(1, refs["S_BIN_NAME"])
+    a.invoke_direct([0, 11, 1], refs["M_FILE_INIT"])
+
+    a.new_instance(4, refs["T_FOS"])
+    a.invoke_direct([4, 0], refs["M_FOS_INIT"])
+    a.invoke_virtual([4, 5], refs["M_FOS_WRITE"])
+    a.invoke_virtual([4], refs["M_FOS_CLOSE"])
+    a.label("db_try_end")
+
+    a.label("db_done")
+    a.return_void()
+
+    a.label("db_catch_all")
+    a.move_exception(0)
+    a.return_void()
+
+    raw = a.assemble()
+    lbl = a.last_labels
+    tries = [(lbl["db_try_start"], lbl["db_try_end"] - lbl["db_try_start"], lbl["db_catch_all"])]
+    return raw, tries
+
+
+def _install_dial_bridge_helper(buf: bytearray, d6: DexFile) -> int:
+    """
+    Swap HaylouMapOptions.getForegroundLoadColor$annotations()V with
+    FcWatchControl.handleDeviceVerifySuccess()V (254 words, tries=0) and install
+    the try/catch-wrapped VeloPulse dial bridge helper. Returns the entry method_idx.
+    """
+    refs = {
+        "T_BAOS": d6.find_idx("type", "Ljava/io/ByteArrayOutputStream;"),
+        "T_FOS": d6.find_idx("type", "Ljava/io/FileOutputStream;"),
+        "T_FILE": d6.find_idx("type", "Ljava/io/File;"),
+        "T_BYTE_ARR": d6.find_idx("type", "[B"),
+        "M_HYAPP_CTX": d6.find_idx("method", "Lcom/liesheng/haylou/app/HyApplication;->getContext()Lcom/liesheng/haylou/app/HyApplication;"),
+        "M_CTX_EXT_CACHE": d6.find_idx("method", "Landroid/content/Context;->getExternalCacheDir()Ljava/io/File;"),
+        "M_CTX_CR": d6.find_idx("method", "Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;"),
+        "M_URI_PARSE": d6.find_idx("method", "Landroid/net/Uri;->parse(Ljava/lang/String;)Landroid/net/Uri;"),
+        "M_CR_OPEN_IS": d6.find_idx("method", "Landroid/content/ContentResolver;->openInputStream(Landroid/net/Uri;)Ljava/io/InputStream;"),
+        "M_BAOS_INIT": d6.find_idx("method", "Ljava/io/ByteArrayOutputStream;-><init>()V"),
+        "M_BAOS_WRITE": d6.find_idx("method", "Ljava/io/ByteArrayOutputStream;->write([BII)V"),
+        "M_BAOS_TO_BYTES": d6.find_idx("method", "Ljava/io/ByteArrayOutputStream;->toByteArray()[B"),
+        "M_IS_READ": d6.find_idx("method", "Ljava/io/InputStream;->read([B)I"),
+        "M_IS_CLOSE": d6.find_idx("method", "Ljava/io/InputStream;->close()V"),
+        "M_FILE_INIT": d6.find_idx("method", "Ljava/io/File;-><init>(Ljava/io/File;Ljava/lang/String;)V"),
+        "M_FOS_INIT": d6.find_idx("method", "Ljava/io/FileOutputStream;-><init>(Ljava/io/File;)V"),
+        "M_FOS_WRITE": d6.find_idx("method", "Ljava/io/FileOutputStream;->write([B)V"),
+        "M_FOS_CLOSE": d6.find_idx("method", "Ljava/io/FileOutputStream;->close()V"),
+        "M_STR_CONCAT": d6.find_idx("method", "Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;"),
+        "S_CONTENT": d6.find_idx("string", "content://"),
+        "S_PKG_BASE": d6.find_idx("string", "com.yingsheng.hayloufun"),
+        "S_DOT": d6.find_idx("string", "."),
+        "S_HR": d6.find_idx("string", "hr"),
+        "S_DIAL": d6.find_idx("string", "dial"),
+        "S_SLASH": d6.find_idx("string", "/"),
+        "S_BIN_NAME": d6.find_idx("string", "ls25plate.bin"),
+    }
+
+    m_entry = d6.find_method_info(
+        "Lcom/liesheng/maps/map/HaylouMapOptions;",
+        "Lcom/liesheng/maps/map/HaylouMapOptions;->getForegroundLoadColor$annotations()V",
+        allow_tries=True,
+    )
+    m_host = d6.find_method_info(
+        "Lcom/liesheng/haylou/service/watch/fitcloud/FcWatchControl;",
+        "Lcom/liesheng/haylou/service/watch/fitcloud/FcWatchControl;->handleDeviceVerifySuccess()V",
+        allow_tries=True,
+    )
+
+    raw_insns, tries = _build_dial_bridge_insns(refs)
+    handlers_buf = bytearray(_encode_uleb128(len(tries)))
+    tries_buf = bytearray()
+    for t_start, t_len, catch_pc in tries:
+        h_off = len(handlers_buf)
+        handlers_buf += b"\x00" + _encode_uleb128(catch_pc)
+        tries_buf += struct.pack("<IHH", t_start, t_len, h_off)
+    try_blob = bytes(tries_buf + handlers_buf)
+
+    slot_bytes = 254 * 2  # Original FcWatchControl.handleDeviceVerifySuccess() body size (4-byte aligned)
+    helper_words = 2 * ((slot_bytes - len(try_blob)) // 4)
+    assert len(raw_insns) <= helper_words * 2, f"dial bridge helper too large: {len(raw_insns)} > {helper_words * 2}"
+    insns_padded = raw_insns + b"\x00" * (helper_words * 2 - len(raw_insns))
+    assert ((len(insns_padded) + len(try_blob) + 3) & ~3) == slot_bytes
+
+    def _write_code_item(code_off: int) -> None:
+        struct.pack_into("<4H2I", buf, code_off, 12, 0, 4, len(tries), 0, helper_words)
+        end_insns = code_off + 16 + len(insns_padded)
+        buf[code_off + 16 : end_insns] = insns_padded
+        buf[end_insns : end_insns + len(try_blob)] = try_blob
+        pad_rem = slot_bytes - (len(insns_padded) + len(try_blob))
+        if pad_rem > 0:
+            buf[end_insns + len(try_blob) : end_insns + len(try_blob) + pad_rem] = b"\x00" * pad_rem
+
+    if m_entry["insns_size"] >= 100:
+        _write_code_item(m_entry["code_off"])
+    else:
+        assert m_entry["code_pos_len"] == 4 and m_host["code_pos_len"] == 4
+        _write_code_item(m_host["code_off"])
+        # 1-word return-void stub for FcWatchControl.handleDeviceVerifySuccess() (ins=1)
+        stub = DalvikAssembler()
+        stub.return_void()
+        stub_bytes = stub.assemble(pad_to_words=m_entry["insns_size"])
+        struct.pack_into("<4H2I", buf, m_entry["code_off"], 1, 1, 0, 0, 0, m_entry["insns_size"])
+        buf[m_entry["code_off"] + 16 : m_entry["code_off"] + 16 + len(stub_bytes)] = stub_bytes
+
+        buf[m_entry["code_pos"] : m_entry["code_pos"] + 4] = encode_uleb128_4bytes(m_host["code_off"])
+        buf[m_host["code_pos"] : m_host["code_pos"] + 4] = encode_uleb128_4bytes(m_entry["code_off"])
+
+    return m_entry["method_idx"]
+
+
 def patch_classes6_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
     data = bytearray(dex_bytes)
+    d6 = DexFile(dex_bytes)
+    dial_bridge_mid = _install_dial_bridge_helper(data, d6) if mode == "sideload" else 0
     off = 0x26099C
     orig_expected = bytes([
         0x6E, 0x10, 0xB0, 0x01, 0x0D, 0x00,  # invoke-virtual {v13}, Context.getFilesDir()
@@ -493,8 +691,11 @@ def patch_classes6_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
     # Stock code compares watchFreeSpace against cloudDialByteArray.length (v15), so tapping
     # a small cloud dial (e.g. 200 KB) skips auto-deleting old watchfaces even when our
     # sideloaded ls25plate.bin is larger (e.g. 589 KB) -> watch aborts at 0% with error code 3.
-    # In sideload mode, compare watchFreeSpace against (ls25plate.bin.length() + 4096) instead
-    # (falling back to v15.length if ls25plate.bin is missing), so old dials are freed cleanly.
+    # In sideload mode:
+    #   1) Pulls any staged dial from VeloPulse (content://com.yingsheng.hayloufun.hr.dial/ls25plate.bin)
+    #      into cache/ls25plate.bin (silently skipped if VeloPulse has nothing staged).
+    #   2) Compares watchFreeSpace against (ls25plate.bin.length() + 4096) instead
+    #      (falling back to v15.length if ls25plate.bin is missing), so old dials are freed cleanly.
     space_off = 0x260868
     orig_space_bytes = bytes.fromhex(
         "6e 10 ee 0d 0c 00 0a 02 71 10 d4 ee 0d 00 0c 03 "
@@ -504,30 +705,56 @@ def patch_classes6_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
         "0c 02 71 20 d4 f2 42 00 6e 10 ee 0d 0c 00 0a 02 "
         "21 f3 36 32 66 00"
     )
-    sideload_space_bytes = bytes([
-        0x71, 0x00, 0x6A, 0x37, 0x00, 0x00,  # 0046: invoke-static {}, HyApplication.getContext()
-        0x0C, 0x02,                          # 0049: move-result-object v2
-        0x38, 0x02, 0x19, 0x00,              # 004a: if-eqz v2, -> 0063 (fallback)
-        0x6E, 0x10, 0xAD, 0x01, 0x02, 0x00,  # 004c: invoke-virtual {v2}, Context.getExternalCacheDir()
-        0x0C, 0x02,                          # 004f: move-result-object v2
-        0x38, 0x02, 0x13, 0x00,              # 0050: if-eqz v2, -> 0063 (fallback)
-        0x1A, 0x03, 0x5A, 0x9D,              # 0052: const-string v3, "ls25plate.bin"
-        0x22, 0x09, 0xDD, 0x2F,              # 0054: new-instance v9, Ljava/io/File;
-        0x70, 0x30, 0xB3, 0xEA, 0x29, 0x03,  # 0056: invoke-direct {v9, v2, v3}, File.<init>(File, String)V
-        0x6E, 0x10, 0xC6, 0xEA, 0x09, 0x00,  # 0059: invoke-virtual {v9}, File.length()J
-        0x0B, 0x09,                          # 005c: move-result-wide v9 (v9:v10)
-        0x84, 0x93,                          # 005d: long-to-int v3, v9
-        0x3D, 0x03, 0x05, 0x00,              # 005e: if-lez v3, -> 0063 (fallback if missing/empty)
-        0xD0, 0x33, 0x00, 0x10,              # 0060: add-int/lit16 v3, v3, 4096 (4KB flash sector margin)
-        0x28, 0x02,                          # 0062: goto -> 0064
-        0x21, 0xF3,                          # 0063: array-length v3, v15 (fallback to cloud dial size)
-        0x6E, 0x10, 0xEE, 0x0D, 0x0C, 0x00,  # 0064: invoke-virtual {v12}, getWatchFaceMaxSize()I
-        0x0A, 0x02,                          # 0067: move-result v2
-        0x36, 0x32, 0x6D, 0x00,              # 0068: if-gt v2, v3, -> 00d5 (enough room -> sendPlate!)
-        0x28, 0x07,                          # 006a: goto -> 0071 (delete oldest watchface!)
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # 006b..006d: nop
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # 006e..0070: nop
+    legacy_sideload_space_bytes = bytes([
+        0x71, 0x00, 0x6A, 0x37, 0x00, 0x00,
+        0x0C, 0x02,
+        0x38, 0x02, 0x19, 0x00,
+        0x6E, 0x10, 0xAD, 0x01, 0x02, 0x00,
+        0x0C, 0x02,
+        0x38, 0x02, 0x13, 0x00,
+        0x1A, 0x03, 0x5A, 0x9D,
+        0x22, 0x09, 0xDD, 0x2F,
+        0x70, 0x30, 0xB3, 0xEA, 0x29, 0x03,
+        0x6E, 0x10, 0xC6, 0xEA, 0x09, 0x00,
+        0x0B, 0x09,
+        0x84, 0x93,
+        0x3D, 0x03, 0x05, 0x00,
+        0xD0, 0x33, 0x00, 0x10,
+        0x28, 0x02,
+        0x21, 0xF3,
+        0x6E, 0x10, 0xEE, 0x0D, 0x0C, 0x00,
+        0x0A, 0x02,
+        0x36, 0x32, 0x6D, 0x00,
+        0x28, 0x07,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     ])
+    sideload_space_bytes = (
+        struct.pack("<HHH", 0x0071, dial_bridge_mid, 0x0000)  # 0046: invoke-static {}, pullStagedDial()
+        + bytes([
+            0x71, 0x00, 0x6A, 0x37, 0x00, 0x00,  # 0049: invoke-static {}, HyApplication.getContext()
+            0x0C, 0x02,                          # 004c: move-result-object v2
+            0x38, 0x02, 0x19, 0x00,              # 004d: if-eqz v2, -> 0066 (fallback)
+            0x6E, 0x10, 0xAD, 0x01, 0x02, 0x00,  # 004f: invoke-virtual {v2}, Context.getExternalCacheDir()
+            0x0C, 0x02,                          # 0052: move-result-object v2
+            0x38, 0x02, 0x13, 0x00,              # 0053: if-eqz v2, -> 0066 (fallback)
+            0x1A, 0x03, 0x5A, 0x9D,              # 0055: const-string v3, "ls25plate.bin"
+            0x22, 0x09, 0xDD, 0x2F,              # 0057: new-instance v9, Ljava/io/File;
+            0x70, 0x30, 0xB3, 0xEA, 0x29, 0x03,  # 0059: invoke-direct {v9, v2, v3}, File.<init>(File, String)V
+            0x6E, 0x10, 0xC6, 0xEA, 0x09, 0x00,  # 005c: invoke-virtual {v9}, File.length()J
+            0x0B, 0x09,                          # 005f: move-result-wide v9 (v9:v10)
+            0x84, 0x93,                          # 0060: long-to-int v3, v9
+            0x3D, 0x03, 0x05, 0x00,              # 0061: if-lez v3, -> 0066 (fallback if missing/empty)
+            0xD0, 0x33, 0x00, 0x10,              # 0063: add-int/lit16 v3, v3, 4096 (4KB flash sector margin)
+            0x28, 0x02,                          # 0065: goto -> 0067
+            0x21, 0xF3,                          # 0066: array-length v3, v15 (fallback to cloud dial size)
+            0x6E, 0x10, 0xEE, 0x0D, 0x0C, 0x00,  # 0067: invoke-virtual {v12}, getWatchFaceMaxSize()I
+            0x0A, 0x02,                          # 006a: move-result v2
+            0x36, 0x32, 0x6A, 0x00,              # 006b: if-gt v2, v3, -> 00d5 (enough room -> sendPlate!)
+            0x28, 0x04,                          # 006d: goto -> 0071 (delete oldest watchface!)
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # 006e..0070: nop
+        ])
+    )
     assert len(orig_space_bytes) == 86 and len(sideload_space_bytes) == 86
 
     cur = bytes(data[off : off + 28])
@@ -541,7 +768,6 @@ def patch_classes6_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
     # assets/dial/ycy/rect_410x502.zip, which would wipe our sideloaded
     # cache/dial/rect_410x502/ls19plate.bin if the user opens DIY Watchface.
     # ZipUtils.unzipFile cleanly overwrites template PNG/TXT files in place without deleting .bin files.
-    d6 = DexFile(dex_bytes)
     m_df = d6.find_method_info(
         "Lcom/liesheng/module_device/dial/helper/d;",
         "Lcom/liesheng/module_device/dial/helper/d;->f(Lcom/yingsheng/protocol/data/bean/WatchFaceInfo;)V",
@@ -557,19 +783,20 @@ def patch_classes6_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
     target_df_del = orig_df_del if mode == "capture" else nop_df_del
 
     if cur == target and cur_space == target_space and cur_df_del == target_df_del:
-        print(f"[*] classes6.dex watchface path ({mode}): already patched [skip].")
-        return bytes(data)
+        out = recompute_dex_checksums(data)
+        print(f"[*] classes6.dex watchface path ({mode}): dial bridge refreshed [ok].")
+        return out
 
     if cur not in (orig_expected, sideload_bytes, capture_bytes):
         raise RuntimeError(f"Unexpected bytes at classes6.dex 0x{off:x}: {cur.hex()}")
-    if cur_space not in (orig_space_bytes, sideload_space_bytes):
+    if cur_space not in (orig_space_bytes, legacy_sideload_space_bytes, sideload_space_bytes):
         raise RuntimeError(f"Unexpected bytes at classes6.dex 0x{space_off:x}: {cur_space.hex()}")
     if cur_df_del not in (orig_df_del, nop_df_del):
         raise RuntimeError(f"Unexpected bytes at classes6.dex d.f +0x5b (0x{df_del_off:x}): {cur_df_del.hex()}")
 
     print(
-        f"[*] Patching classes6.dex (watchface {mode.upper()} mode + ls25plate.bin free-space check "
-        f"+ RS5 cache/dial/rect_410x502/ preservation)..."
+        f"[*] Patching classes6.dex (watchface {mode.upper()} mode + VeloPulse dial bridge "
+        f"+ ls25plate.bin free-space check + RS5 cache/dial/rect_410x502/ preservation)..."
     )
     data[off : off + 28] = target
     data[space_off : space_off + 86] = target_space
