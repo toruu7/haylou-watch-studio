@@ -1,6 +1,6 @@
 # VeloPulse & Haylou Watchface Studio — Watch 4S, RS5 & Companion Patcher
 
-[![VeloPulse Release](https://img.shields.io/badge/VeloPulse%20APK-Download%20Latest-22C55E?style=flat-square)](https://github.com/toruu7/haylou-watch4s-watchface-maker/releases/latest)
+[![VeloPulse Release](https://img.shields.io/badge/VeloPulse%20APK-Download%20Latest-22C55E?style=flat-square)](https://github.com/toruu7/haylou-watch-studio/releases/latest)
 [![Watch 4S](https://img.shields.io/badge/Watch%204S-LS26%20%C2%B7%20466%C3%97466%20Round-0A84FF?style=flat-square)](docs/hardware_architecture.md)
 [![Haylou RS5](https://img.shields.io/badge/Haylou%20RS5-LS19%20%C2%B7%20410%C3%97502%20Square-A855F7?style=flat-square)](docs/protocol_specs.md)
 [![Python](https://img.shields.io/badge/Python-3.9%2B%20(Zero%20Java)-FFD60A?style=flat-square)](requirements.txt)
@@ -8,7 +8,7 @@
 
 An all-in-one open-source suite for **Haylou Watch 4S** (`LS26` · `466×466` Round AMOLED) and **Haylou RS5** (`LS19` · `410×502` Square AMOLED):
 
-- **[VeloPulse Android App](https://github.com/toruu7/haylou-watch4s-watchface-maker/releases/latest)** (`xoss-fit-merger/`) — Liquid Glass OLED companion app with **PC-less Watch 4S Studio** (all 23 built-in Studio templates + on-phone 466×466 photo watchface compiler + `.bin` validator & safe handoff), **Pulse Biometrics** (5-page Recovery, Sleep, Strain, HRV, Journal, Morning Readiness briefing & Live Watch 4S BLE HR), and **XOSS G+ Gen2** direct BLE `.fit` HR merger + \$0 Strava web uploader.
+- **[VeloPulse Android App](https://github.com/toruu7/haylou-watch-studio/releases/latest)** (`xoss-fit-merger/`) — Liquid Glass OLED companion app with **PC-less Watch 4S Studio** (all 23 built-in Studio templates + on-phone 466×466 photo watchface compiler + `.bin` validator & safe handoff), **Pulse Biometrics** (5-page Recovery, Sleep, Strain, HRV, Journal, Morning Readiness briefing & Live Watch 4S BLE HR), and **XOSS G+ Gen2** direct BLE `.fit` HR merger + \$0 Strava web uploader.
 - **Desktop Watchface Studio in your browser** (`studio/`) — switch cleanly between **Haylou Watch 4S (`466×466` Round)** and **Haylou RS5 (`410×502` Square)** with device-accurate watch bezels, automatic live coordinate & dial scaling when toggling devices, drag-and-drop placement, **28 built-in templates** (4 native RS5 + all 24 Watch 4S templates auto-adapted for RS5: Jaeger-LeCoultre Master Ultra Thin Moon, Breguet Classique 7137, Longines Heritage Classic Sector, Tissot PRX Powermatic 80, Montrex Avanti, Seiko Presage/Prospex, Ben 10 Omnitrix, Alien Force Holograms, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler, Tactical HUD, Diver Chrono, etc.), custom fonts, analog hands, live weather/steps/HR/battery gauges, animated sprites, and direct `.bin` import/export.
 - **Haylou Fun v4.0.8 Companion Patcher** (`scripts/patch_and_build_apk.py`) — unlocks hidden Watch 4S health cards, bridges PC-less watchfaces from VeloPulse with automatic 3-dial full-storage cleanup, fixes cycling phantom steps & missing speed/HR charts, fixes Health Connect sleep sync crashes, adds night-only wrist-wake off, and rings your watch for WhatsApp/Messenger/Telegram/Discord/Instagram/Viber calls with working wrist reject.
 - **100% safe & reversible** — never flashes watch firmware or bootloaders. Every `.bin` passes a 6-point RLE & flash-ceiling validator (`<= 960 KB`), and switching faces on the watch restores stock dials instantly.
@@ -44,7 +44,7 @@ An all-in-one open-source suite for **Haylou Watch 4S** (`LS26` · `466×466` Ro
 
 ## VeloPulse Android App (PC-Less Dials, Pulse Biometrics & XOSS Sync)
 
-Download the latest signed **`VeloPulse`** Android APK directly from **[GitHub Releases](https://github.com/toruu7/haylou-watch4s-watchface-maker/releases/latest)** *(note: stock/patched Haylou Fun APKs are never distributed in releases for copyright reasons — build your patched Haylou Fun locally with Step 3 below)*.
+Download the latest signed **`VeloPulse`** Android APK directly from **[GitHub Releases](https://github.com/toruu7/haylou-watch-studio/releases/latest)** *(note: stock/patched Haylou Fun APKs are never distributed in releases for copyright reasons — build your patched Haylou Fun locally with Step 3 below)*.
 
 | Tab | Features |
 | :--- | :--- |
@@ -82,8 +82,8 @@ You do **not** need Java, Android Studio, or coding experience. Everything can b
 Download this repository (green **Code → Download ZIP** button on GitHub, then unzip it), **or** run:
 
 ```bash
-git clone https://github.com/toruu7/haylou-watch4s-watchface-maker.git
-cd haylou-watch4s-watchface-maker
+git clone https://github.com/toruu7/haylou-watch-studio.git
+cd haylou-watch-studio
 ```
 
 Open a terminal / Command Prompt inside the folder and install the two small Python packages (`Pillow` and `cryptography`):
@@ -252,7 +252,7 @@ On Windows, you can also drag & drop any image straight onto **`make_and_push_no
 ## Project Layout
 
 ```text
-haylou-watch4s-watchface-maker/
+haylou-watch-studio/
 ├── launch_studio.bat                  # Windows one-click launcher for Watch 4S Studio
 ├── launch_studio.sh                   # macOS / Linux launcher for Watch 4S Studio
 ├── make_and_push_noclock.bat          # Drag & drop image → pure-image .bin + USB push
