@@ -83,7 +83,7 @@ class WatchfaceCompilerTest {
         val assetsDials = File("src/main/assets/dials")
         assertTrue("Bundled dials directory must exist at ${assetsDials.absolutePath}", assetsDials.isDirectory)
         val bins = assetsDials.listFiles { f -> f.isFile && f.name.endsWith(".bin") }?.sortedBy { it.name }.orEmpty()
-        assertTrue("Expected at least 8 bundled dials, found ${bins.size}", bins.size >= 8)
+        assertTrue("Expected at least 23 bundled Studio templates, found ${bins.size}", bins.size >= 23)
         for (f in bins) {
             val res = WatchfaceValidator.validate(f.readBytes())
             assertTrue("Bundled dial ${f.name} MUST validate cleanly: ${res.reason}", res.valid)

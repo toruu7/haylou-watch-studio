@@ -1,82 +1,232 @@
 [
   {
-    "id": "jaeger-lecoultre_master_ultra_thin_moon",
-    "title": "JLC Ultra Thin Moon",
+    "id": "seiko_presage",
+    "title": "Seiko Presage \u00b7 Mockingbird",
     "category": "Luxury Dress",
-    "subtitle": "Moonphase & silver sunburst",
-    "binAsset": "dials/jaeger-lecoultre_master_ultra_thin_moon.bin",
-    "previewAsset": "dials/jaeger-lecoultre_master_ultra_thin_moon.webp",
-    "sizeBytes": 193260,
-    "sectors": 48
+    "subtitle": "96 KB \u00b7 25 sectors",
+    "binAsset": "dials/seiko_presage.bin",
+    "previewAsset": "dials/seiko_presage.webp",
+    "sizeBytes": 98952,
+    "sectors": 25
   },
   {
-    "id": "pip-boy_3000_multi-theme",
-    "title": "Pip-Boy 3000",
-    "category": "Retro Sci-Fi",
-    "subtitle": "Multi-theme CRT Fallout HUD",
-    "binAsset": "dials/pip-boy_3000_multi-theme.bin",
-    "previewAsset": "dials/pip-boy_3000_multi-theme.webp",
-    "sizeBytes": 282840,
-    "sectors": 70
+    "id": "seiko_prospex_padi",
+    "title": "Seiko Prospex \u00b7 PADI Diver",
+    "category": "Diver",
+    "subtitle": "53 KB \u00b7 14 sectors",
+    "binAsset": "dials/seiko_prospex_padi.bin",
+    "previewAsset": "dials/seiko_prospex_padi.webp",
+    "sizeBytes": 54464,
+    "sectors": 14
   },
   {
-    "id": "arcade_8bit_boss",
-    "title": "Arcade 8-Bit Boss",
+    "id": "montrex_avanti_fungus",
+    "title": "Montrex Avanti \u00b7 Fungus",
+    "category": "Luxury Dress",
+    "subtitle": "50 KB \u00b7 13 sectors",
+    "binAsset": "dials/montrex_avanti_fungus.bin",
+    "previewAsset": "dials/montrex_avanti_fungus.webp",
+    "sizeBytes": 51900,
+    "sectors": 13
+  },
+  {
+    "id": "montrex_avanti_clean",
+    "title": "Montrex Avanti \u00b7 Clean",
+    "category": "Luxury Dress",
+    "subtitle": "50 KB \u00b7 13 sectors",
+    "binAsset": "dials/montrex_avanti_clean.bin",
+    "previewAsset": "dials/montrex_avanti_clean.webp",
+    "sizeBytes": 51900,
+    "sectors": 13
+  },
+  {
+    "id": "jlc_master_moon",
+    "title": "JLC Master Ultra Thin Moon",
+    "category": "Luxury Dress",
+    "subtitle": "50 KB \u00b7 13 sectors",
+    "binAsset": "dials/jlc_master_moon.bin",
+    "previewAsset": "dials/jlc_master_moon.webp",
+    "sizeBytes": 51576,
+    "sectors": 13
+  },
+  {
+    "id": "breguet_classique",
+    "title": "Breguet Classique 7137",
+    "category": "Luxury Dress",
+    "subtitle": "76 KB \u00b7 20 sectors",
+    "binAsset": "dials/breguet_classique.bin",
+    "previewAsset": "dials/breguet_classique.webp",
+    "sizeBytes": 77892,
+    "sectors": 20
+  },
+  {
+    "id": "longines_sector",
+    "title": "Longines Heritage Sector",
+    "category": "Luxury Dress",
+    "subtitle": "62 KB \u00b7 16 sectors",
+    "binAsset": "dials/longines_sector.bin",
+    "previewAsset": "dials/longines_sector.webp",
+    "sizeBytes": 64420,
+    "sectors": 16
+  },
+  {
+    "id": "tissot_prx",
+    "title": "Tissot PRX Powermatic 80",
+    "category": "Luxury Sport",
+    "subtitle": "51 KB \u00b7 13 sectors",
+    "binAsset": "dials/tissot_prx.bin",
+    "previewAsset": "dials/tissot_prx.webp",
+    "sizeBytes": 52640,
+    "sectors": 13
+  },
+  {
+    "id": "rpg_boss_battle",
+    "title": "16-Bit RPG Boss Battle",
     "category": "Pixel Retro",
-    "subtitle": "Classic arcade boss health bar",
-    "binAsset": "dials/arcade_8bit_boss.bin",
-    "previewAsset": "dials/arcade_8bit_boss.webp",
-    "sizeBytes": 307920,
-    "sectors": 76
+    "subtitle": "136 KB \u00b7 35 sectors",
+    "binAsset": "dials/rpg_boss_battle.bin",
+    "previewAsset": "dials/rpg_boss_battle.webp",
+    "sizeBytes": 139512,
+    "sectors": 35
   },
   {
-    "id": "skeleton_tourbillon",
-    "title": "Skeleton Tourbillon",
+    "id": "xray_caseback",
+    "title": "X-Ray Caseback Peeler",
     "category": "Mechanical",
-    "subtitle": "Exposed golden gearwork",
-    "binAsset": "dials/skeleton_tourbillon.bin",
-    "previewAsset": "dials/skeleton_tourbillon.webp",
-    "sizeBytes": 323236,
-    "sectors": 79
+    "subtitle": "104 KB \u00b7 27 sectors",
+    "binAsset": "dials/xray_caseback.bin",
+    "previewAsset": "dials/xray_caseback.webp",
+    "sizeBytes": 107172,
+    "sectors": 27
   },
   {
-    "id": "cyberpunk_hud",
-    "title": "Cyberpunk HUD",
+    "id": "alien_force_holograms",
+    "title": "Alien Force \u00b7 5 Holograms",
+    "category": "Ben 10",
+    "subtitle": "720 KB \u00b7 181 sectors",
+    "binAsset": "dials/alien_force_holograms.bin",
+    "previewAsset": "dials/alien_force_holograms.webp",
+    "sizeBytes": 738080,
+    "sectors": 181
+  },
+  {
+    "id": "pipboy_3000",
+    "title": "Pip-Boy 3000 \u00b7 4 Themes",
+    "category": "Retro Sci-Fi",
+    "subtitle": "161 KB \u00b7 41 sectors",
+    "binAsset": "dials/pipboy_3000.bin",
+    "previewAsset": "dials/pipboy_3000.webp",
+    "sizeBytes": 164900,
+    "sectors": 41
+  },
+  {
+    "id": "pipboy_3000_static",
+    "title": "Pip-Boy 3000 \u00b7 Static Green",
+    "category": "Retro Sci-Fi",
+    "subtitle": "142 KB \u00b7 36 sectors",
+    "binAsset": "dials/pipboy_3000_static.bin",
+    "previewAsset": "dials/pipboy_3000_static.webp",
+    "sizeBytes": 145616,
+    "sectors": 36
+  },
+  {
+    "id": "tactical_hud",
+    "title": "Tactical Weather HUD",
+    "category": "Digital HUD",
+    "subtitle": "546 KB \u00b7 137 sectors",
+    "binAsset": "dials/tactical_hud.bin",
+    "previewAsset": "dials/tactical_hud.webp",
+    "sizeBytes": 559176,
+    "sectors": 137
+  },
+  {
+    "id": "omni_tap",
+    "title": "Omnitrix \u00b7 Tap-Switch",
+    "category": "Ben 10",
+    "subtitle": "871 KB \u00b7 218 sectors",
+    "binAsset": "dials/omni_tap.bin",
+    "previewAsset": "dials/omni_tap.webp",
+    "sizeBytes": 892780,
+    "sectors": 218
+  },
+  {
+    "id": "diver_chrono",
+    "title": "Diver Chronograph",
+    "category": "Diver",
+    "subtitle": "463 KB \u00b7 116 sectors",
+    "binAsset": "dials/diver_chrono.bin",
+    "previewAsset": "dials/diver_chrono.webp",
+    "sizeBytes": 474516,
+    "sectors": 116
+  },
+  {
+    "id": "fitness_hud",
+    "title": "Fitness HUD \u00b7 All Live",
+    "category": "Fitness",
+    "subtitle": "330 KB \u00b7 83 sectors",
+    "binAsset": "dials/fitness_hud.bin",
+    "previewAsset": "dials/fitness_hud.webp",
+    "sizeBytes": 338064,
+    "sectors": 83
+  },
+  {
+    "id": "stacked_neon",
+    "title": "Stacked Neon",
     "category": "Neon Digital",
-    "subtitle": "High-contrast telemetry HUD",
-    "binAsset": "dials/cyberpunk_hud.bin",
-    "previewAsset": "dials/cyberpunk_hud.webp",
-    "sizeBytes": 388464,
-    "sectors": 95
+    "subtitle": "482 KB \u00b7 121 sectors",
+    "binAsset": "dials/stacked_neon.bin",
+    "previewAsset": "dials/stacked_neon.webp",
+    "sizeBytes": 494364,
+    "sectors": 121
   },
   {
-    "id": "omnitrix_alien_force_green",
-    "title": "Omnitrix AF Green",
+    "id": "omni_af",
+    "title": "Omnitrix \u00b7 Alien Force",
     "category": "Ben 10",
-    "subtitle": "Alien Force glowing green core",
-    "binAsset": "dials/omnitrix_alien_force_green.bin",
-    "previewAsset": "dials/omnitrix_alien_force_green.webp",
-    "sizeBytes": 409164,
-    "sectors": 100
+    "subtitle": "341 KB \u00b7 86 sectors",
+    "binAsset": "dials/omni_af.bin",
+    "previewAsset": "dials/omni_af.webp",
+    "sizeBytes": 350044,
+    "sectors": 86
   },
   {
-    "id": "omnitrix_timeout_red",
-    "title": "Omnitrix Timeout Red",
+    "id": "omni_os",
+    "title": "Omnitrix \u00b7 Original",
     "category": "Ben 10",
-    "subtitle": "Recharge red alert core",
-    "binAsset": "dials/omnitrix_timeout_red.bin",
-    "previewAsset": "dials/omnitrix_timeout_red.webp",
-    "sizeBytes": 395860,
-    "sectors": 97
+    "subtitle": "375 KB \u00b7 94 sectors",
+    "binAsset": "dials/omni_os.bin",
+    "previewAsset": "dials/omni_os.webp",
+    "sizeBytes": 384180,
+    "sectors": 94
   },
   {
-    "id": "omnitrix_2way_dynamic",
-    "title": "Omnitrix 2-Way Dynamic",
+    "id": "omni_ov",
+    "title": "Omnitrix \u00b7 Omniverse",
     "category": "Ben 10",
-    "subtitle": "Interactive multi-state dial",
-    "binAsset": "dials/omnitrix_2way_dynamic.bin",
-    "previewAsset": "dials/omnitrix_2way_dynamic.webp",
-    "sizeBytes": 912764,
-    "sectors": 223
+    "subtitle": "402 KB \u00b7 101 sectors",
+    "binAsset": "dials/omni_ov.bin",
+    "previewAsset": "dials/omni_ov.webp",
+    "sizeBytes": 411804,
+    "sectors": 101
+  },
+  {
+    "id": "omni_5yl",
+    "title": "Omnitrix \u00b7 5YL",
+    "category": "Ben 10",
+    "subtitle": "327 KB \u00b7 82 sectors",
+    "binAsset": "dials/omni_5yl.bin",
+    "previewAsset": "dials/omni_5yl.webp",
+    "sizeBytes": 335424,
+    "sectors": 82
+  },
+  {
+    "id": "luxury",
+    "title": "Classic Analog",
+    "category": "Luxury Dress",
+    "subtitle": "222 KB \u00b7 56 sectors",
+    "binAsset": "dials/luxury.bin",
+    "previewAsset": "dials/luxury.webp",
+    "sizeBytes": 228220,
+    "sectors": 56
   }
 ]
