@@ -79,7 +79,7 @@ public final class XossHomeWidgetProvider extends AppWidgetProvider {
         String devName = XossSyncStore.isPaired(ctx) ? XossSyncStore.getPairedName(ctx) : "VeloPulse";
         String pulseSummary = "";
         try {
-            pulseSummary = new com.yingsheng.hayloufun.hr.pulse.PulseStore(ctx).getLatestWidgetSummary();
+            pulseSummary = com.yingsheng.hayloufun.hr.pulse.PulseStore.readLatestWidgetSummary(ctx);
         } catch (Throwable ignored) {}
         rv.setTextViewText(R.id.tv_widget_title,
                 (pulseSummary != null && !pulseSummary.isEmpty()) ? (devName + " · " + pulseSummary) : devName);

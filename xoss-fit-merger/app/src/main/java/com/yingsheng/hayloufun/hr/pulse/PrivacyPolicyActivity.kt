@@ -27,14 +27,14 @@ class PrivacyPolicyActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "XOSS + Pulse · Local Privacy"
+            text = "VeloPulse · Local Privacy"
             setTextColor(Color.WHITE)
             textSize = 22f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
         }
         val body = TextView(this).apply {
             text = "\n100% On-Device Biometrics\n\n" +
-                "XOSS FIT Merger reads your Heart Rate, Resting Heart Rate, HRV, Sleep, SpO2, " +
+                "VeloPulse reads your Heart Rate, Resting Heart Rate, HRV, Sleep, SpO2, " +
                 "Steps, and Exercise Sessions from Android Health Connect strictly to calculate " +
                 "your local Sleep, Recovery, Strain, Energy Bank, Health Monitor, and Journal " +
                 "correlations on your phone.\n\n" +

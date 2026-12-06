@@ -20,6 +20,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import socketserver
 import subprocess
 import sys
@@ -69,10 +70,32 @@ def _local_tz_offset() -> timezone:
     return datetime.now().astimezone().tzinfo or timezone.utc
 
 
+def _find_adb() -> str | None:
+    """Locate adb on PATH or standard Android SDK platform-tools directories."""
+    found = shutil.which("adb")
+    if found:
+        return found
+    exe = "adb.exe" if os.name == "nt" else "adb"
+    candidates = [
+        os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools", exe),
+        os.path.join(os.environ.get("ANDROID_SDK_ROOT", ""), "platform-tools", exe),
+        os.path.expandvars(rf"%LOCALAPPDATA%\Android\Sdk\platform-tools\{exe}"),
+        os.path.expanduser(f"~/Android/Sdk/platform-tools/{exe}"),
+        os.path.expanduser(f"~/Library/Android/sdk/platform-tools/{exe}"),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
 def _adb_cmd(args: list[str], timeout: int = 12) -> tuple[int, str, str]:
+    adb_bin = _find_adb()
+    if not adb_bin:
+        return -1, "", "adb not found on PATH or Android SDK platform-tools"
     try:
         r = subprocess.run(
-            ["adb"] + args,
+            [adb_bin] + args,
             capture_output=True,
             text=True,
             timeout=timeout,

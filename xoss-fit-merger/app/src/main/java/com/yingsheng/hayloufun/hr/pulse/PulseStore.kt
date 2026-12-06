@@ -29,6 +29,13 @@ class PulseStore(context: Context) : SQLiteOpenHelper(
         private const val KEY_LATEST_SUMMARY = "latest_widget_summary"
         private const val KEY_BRIEFING_ENABLED = "morning_briefing_enabled"
         private const val KEY_LAST_BRIEFING_DATE = "last_briefing_date_iso"
+
+        @JvmStatic
+        fun readLatestWidgetSummary(context: Context): String {
+            return context.applicationContext
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LATEST_SUMMARY, "") ?: ""
+        }
     }
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

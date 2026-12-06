@@ -72,6 +72,7 @@ object PulseNotificationHelper {
 
         val openIntent = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_TAB, 3)
         }
         val pi = PendingIntent.getActivity(
             ctx, NOTIF_ID, openIntent,

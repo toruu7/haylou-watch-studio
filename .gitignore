@@ -27,6 +27,7 @@ studio.log
 # Android companion app build outputs
 xoss-fit-merger/build/
 xoss-fit-merger/.gradle/
+xoss-fit-merger/.kotlin/
 xoss-fit-merger/app/build/
 xoss-fit-merger/local.properties
 openvitals/.cache_logs/

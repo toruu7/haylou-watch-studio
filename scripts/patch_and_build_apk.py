@@ -663,7 +663,13 @@ def _install_dial_bridge_helper(buf: bytearray, d6: DexFile) -> int:
 def patch_classes6_sideload(dex_bytes: bytes, mode: str = "sideload") -> bytes:
     data = bytearray(dex_bytes)
     d6 = DexFile(dex_bytes)
-    dial_bridge_mid = _install_dial_bridge_helper(data, d6) if mode == "sideload" else 0
+    if mode == "sideload":
+        dial_bridge_mid = _install_dial_bridge_helper(data, d6)
+    else:
+        dial_bridge_mid = d6.find_idx(
+            "method",
+            "Lcom/liesheng/maps/map/HaylouMapOptions;->getForegroundLoadColor$annotations()V",
+        )
     off = 0x26099C
     orig_expected = bytes([
         0x6E, 0x10, 0xB0, 0x01, 0x0D, 0x00,  # invoke-virtual {v13}, Context.getFilesDir()

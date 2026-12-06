@@ -1,6 +1,10 @@
-# XOSS FIT Merger (Android Companion App)
+# VeloPulse (Android Companion App — Watch 4S Studio, Pulse Biometrics & XOSS Sync)
 
-Zero-cost (**\$0**, no Strava subscription required), phone-only Android companion app for combining **XOSS G+ Gen2** cycling `.fit` files (GPS, barometric elevation, speed, distance) with **Haylou Watch 4S** workout heart rate exported by the patched **Haylou Fun v4.0.8** APK (`--xoss-companion`), producing **one Strava activity** with zero duplicate uploads while keeping **walks, runs, and watch-only Outdoor cycle rides** auto-syncing to Strava.
+Zero-cost (**\$0**, no Strava or Whoop subscription required), phone-only Android companion app (`com.yingsheng.hayloufun.hr`, **v4.0.0**) built with a 5-tab Apple Liquid Glass interface (**Sync · Ride · Cloud · Pulse · Dials**):
+
+- **PC-less Watch 4S Studio (`Dials` tab):** All **23 built-in Studio `.bin` templates** bundled offline with circular previews, an on-phone `466×466` ARGB565-RLE **Photo Studio** compiler, external `.bin` importer, 6-point RLE/flash-budget validator (`10 KB–960 KB`), and atomic read-only `ContentProvider` handoff (`content://com.yingsheng.hayloufun.hr.dial/ls25plate.bin`) into patched Haylou Fun (with automatic 3-dial full-storage cleanup).
+- **Pulse Biometrics Hub (`Pulse` tab):** 5-subpage Whoop-style dashboard (**Home · Sleep · Recovery · Strain · Journal**) backed by **Android Health Connect** + local SQLite (`PulseStore`), 9 interactive Canvas charts, 30-night personal baseline bands, Watch 4S HRV estimation, daily Journal habits/notes & next-day Recovery correlations, **Morning Readiness Notification**, and on-demand **Watch 4S Live BLE HR (`0x180D`)**.
+- **XOSS G+ Gen2 Direct BLE Sync & HR Merger (`Sync` · `Ride` · `Cloud` tabs):** Combines **XOSS G+ Gen2** cycling `.fit` files (GPS, barometric elevation, speed, distance) with **Haylou Watch 4S** workout heart rate exported by patched **Haylou Fun v4.0.8** (`--xoss-companion`), producing **one Strava activity** with zero duplicate uploads while keeping **walks, runs, and watch-only Outdoor cycle rides** auto-syncing to Strava.
 
 ## How It Works
 
@@ -9,7 +13,9 @@ Zero-cost (**\$0**, no Strava subscription required), phone-only Android compani
    - Leaves **watch-only Outdoor cycle (`type == 2`)**, **walks**, **runs**, and all other workouts with `isUpdate = false` so they keep auto-syncing to Strava untouched.
    - Broadcasts raw workout heart rate (`startTime`, `endTime`, `duration`, `type`, `hearrateInterval`, `heartrate[]`) for all cycling rides (`mainType == 2`) directly to `com.yingsheng.hayloufun.hr` on watch sync and Haylou Fun Home refresh (last 30 days) — avoiding stock `HealthConnectManager`'s integer-division timestamp drift bug.
 
-2. **XOSS FIT Merger v3.4.1 APK (`com.yingsheng.hayloufun.hr`, ~418 KB, zero external dependencies):**
+2. **VeloPulse v4.0.0 APK (`com.yingsheng.hayloufun.hr`, Kotlin + Java Gradle build):**
+   - **PC-less Watch 4S Studio (`dials/`):** Bundles all **23 Watch 4S Studio templates** (`app/src/main/assets/dials/`), on-phone `466×466` ARGB565-RLE photo compiler (`WatchfaceCompiler.kt`), 6-point RLE validator (`WatchfaceValidator.kt`), and read-only `DialBridgeProvider.kt` staged safely for patched Haylou Fun.
+   - **Pulse Biometrics & Health Connect (`pulse/`):** 5-subpage dashboard (`PulseTabController.kt`), bidirectional Health Connect bridge (`HealthConnectBridge.kt`), local SQLite store (`PulseStore.kt`), pure-JVM scoring engine (`PulseScoringEngine.kt`), 9 interactive Canvas charts (`PulseChartsView.kt`), Morning Readiness notifications (`PulseNotificationHelper.kt`), and on-demand BLE HR client (`WatchLiveHrBleClient.kt`).
    - **Direct XOSS Head-Unit BLE Control (`XossProtocol` + `XossBleClient` + `XossAgpsClient`):** Verified directly against live **XOSS G+ Gen2 (`N8`)** hardware & GATT services — reads standard `0x180A` DIS (**Model, Firmware, Hardware Rev, Serial**), flash **Storage Capacity** (`0x09` → `0x0A`, free/total MB + remaining recording hours), active bike profile (**`gear_profile.json`** wheel circumference & weight), rider zones (**`user_profile.json`** Max HR / LTHR / FTP), 1-tap **Clock Sync** (`0x54` 4-byte LE UTC on `N8`/Sprint; `0x56` dual UTC+local on Nav/X2), **AGPS `offline.gnss` YMODEM Upload** (`CMD_SEND_FILE 0x07`), optional `CHAR_FEATURES` (`6e400005`), and accurate in-place **`settings.json` / `gear_profile.json`** read & write (`Auto-Pause` `0=On/1=Off`, `Key Tone`, `Auto-Overwrite` `0=On/1=Off`, `Backlight`, `Units`, `Temperature °C/°F`, `Clock 24h/12h`, `Wheel Size`) showing only controls actually present on the connected unit.
    - **Free Strava-Pro Ride Analytics & Zero-Key Weather (`RideInsights` + `WeatherProtocol` + `WeatherClient`):** Automatic **Best Speed Splits** (`1 / 5 / 10 / 20 km`), **Peak HR** (`1m / 5m / 20m`), **Auto-Detected Climbs** (`>= 300m`, `>= 2%` grade, gain, max grade, VAM, avg HR, Cat 1–4), **Aerobic Decoupling** (`Speed:HR` 1st vs 2nd half drift `%` + rating), **Repeat-Route PR Matching** against archived rides, and **\$0 Open-Meteo Ride Weather + True Headwind/Tailwind/Crosswind Vectors** displayed on `Ride` and stamped onto exported PNG share cards.
    - **`.fit` Power Tools (`FitHrInjector` + `FitTrimSliderView` + `FitGpxExporter`):** Visual dual-handle **Trim Start & End** slider with automatic **`> 55 km/h` Car-Drive Tail** detection & 1-tap snap, chronological **Stitch Two Rides** (rebasing distance & merging `session` totals with valid FIT CRCs), and one-tap **`.gpx` 1.1 Export** (with `<ele>`, `<time>`, and `<gpxtpx:hr>`) to `Downloads/XOSS_Merged/` & Android Share Sheet.
@@ -72,15 +78,21 @@ Zero-cost (**\$0**, no Strava subscription required), phone-only Android compani
 - `src/com/yingsheng/hayloufun/hr/XossSyncTileService.java`, `RideArchiveStore.java` & `PrivacyCropStore.java` — Android Quick Settings Tile (`Sync XOSS`), local recent-rides archive & 7d/30d aggregator, and optional home-radius/time privacy crop store.
 - `src/com/yingsheng/hayloufun/hr/XossAgpsClient.java`, `RideInsights.java`, `WeatherProtocol.java` & `WeatherClient.java` — AGPS (`offline.gnss`) download/import cache, pure-Java best splits / peak HR / climb detection / aerobic decoupling / repeat-route PR engine, and cached zero-key Open-Meteo weather + wind-vector client.
 - `src/com/yingsheng/hayloufun/hr/FitTrimSliderView.java`, `FitGpxExporter.java`, `MaintenanceStore.java` & `XossHomeWidgetProvider.java` — Visual dual-handle FIT trim slider (highlighting `> 55 km/h` car tails), GPX 1.1 XML exporter, bike component odometer & service alerts, and event-driven 4×2 Liquid Glass home screen widget.
-- `src/com/yingsheng/hayloufun/hr/MainActivity.java` — Three-tab (`Sync`, `Ride`, `Cloud`) Liquid Glass interface tying together all BLE, head-unit control, telemetry, insights, FIT power tools, route map, share cards, archive, maintenance, training trends, privacy crop, and cloud workflows.
-- `test/FitHrInjectorTest.java` — Standalone 107-case JVM unit test suite covering binary FIT injection, CRC integrity, visual trim, chronological ride stitching, GPX 1.1 export, best splits, peak HR, climb detection, aerobic decoupling, repeat-route PR matching, Open-Meteo weather & wind vectors, direct XOSS G+ Gen2 (`N8`) BLE clock (`0x54`/`0x56`), storage (`0x09`/`0x0A`), AGPS/YMODEM upload, features, `settings.json`, `gear_profile.json`, `user_profile.json` patching, Intervals.icu, and `FluidPhysics` springs.
+- `src/com/yingsheng/hayloufun/hr/MainActivity.java` — Five-tab (`Sync`, `Ride`, `Cloud`, `Pulse`, `Dials`) Liquid Glass interface tying together all BLE, head-unit control, telemetry, insights, FIT power tools, route map, share cards, archive, maintenance, training trends, privacy crop, Pulse biometrics, Watch 4S Studio, and cloud workflows.
+- `app/src/main/java/com/yingsheng/hayloufun/hr/pulse/` — `PulseTabController.kt`, `PulseScoringEngine.kt`, `PulseChartsView.kt`, `HealthConnectBridge.kt`, `PulseStore.kt`, `PulseNotificationHelper.kt`, `WatchLiveHrBleClient.kt`, `PrivacyPolicyActivity.kt`.
+- `app/src/main/java/com/yingsheng/hayloufun/hr/dials/` — `DialsTabController.kt`, `WatchfaceCompiler.kt`, `WatchfaceValidator.kt`, `DialBridgeProvider.kt`.
+- `app/src/main/assets/dials/` — All 23 compiled Watch 4S Studio templates (`.bin` + circular `.webp` previews + `catalog.json`).
+- `test/FitHrInjectorTest.java` & `app/src/test/java/` — Pure-JVM JUnit test suite (`FitHrInjectorJUnitTest` 107 legacy FIT/XOSS/Physics tests, `PulseScoringEngineTest`, and `WatchfaceCompilerTest` validating synthetic builds and all 23 bundled `.bin` templates).
 
 ## Building & Testing Locally
 
-Requires JDK 11+ (`JAVA_HOME`) and Android SDK Build-Tools + Platform (`ANDROID_HOME`), with zero Gradle required:
+Requires JDK 17+ (`JAVA_HOME`) and Android SDK Platform 35 (`ANDROID_HOME`):
 
 ```bash
-# Runs all 107 JVM unit tests, compiles resources & Java, dexes with d8,
-# 4KB-aligns & signs with pure-Python v2/v3 signer, and runs SDK apksigner verify:
+# Direct Gradle wrapper (runs all JVM unit tests + builds signed debug APK):
+cd xoss-fit-merger
+./gradlew testDebugUnitTest assembleDebug   # Windows: .\gradlew.bat testDebugUnitTest assembleDebug
+
+# Or via Python convenience wrapper (runs Gradle tests + build, copies APK, verifies signature):
 python xoss-fit-merger/build_apk.py
 ```

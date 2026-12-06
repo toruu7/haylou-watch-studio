@@ -22,8 +22,8 @@ dependencies = ["Pillow>=10.2.0,<12"]
 dev = ["pytest>=8.0"]
 
 [project.urls]
-Homepage = "https://github.com/toruu7/haylou-watch4s-watchface-maker"
-Issues = "https://github.com/toruu7/haylou-watch4s-watchface-maker/issues"
+Homepage = "https://github.com/toruu7/haylou-watch-studio"
+Issues = "https://github.com/toruu7/haylou-watch-studio/issues"
 
 [tool.setuptools]
 py-modules = []

@@ -14,34 +14,43 @@ import android.view.View;
  * Hardware-accelerated atmospheric ambient mesh backdrop behind Liquid Glass surfaces.
  *
  * Uses native Android 12+ (API 31+) GPU RenderEffect blur over restrained radial color orbs
- * that glide smoothly in parallax as the user swipes between Sync, Ride, and Cloud tabs:
+ * that glide smoothly in parallax across all 5 VeloPulse tabs:
  *   - Tab 0 (Sync):  Deep Alpine Cobalt + Soft Cyan mist
  *   - Tab 1 (Ride):  Warm Sunset Coral + Telemetry Rose-Sky blend
  *   - Tab 2 (Cloud): Dusk Amber-Orange + Deep Emerald-Teal aura
+ *   - Tab 3 (Pulse): Vital Biometric Emerald + Sky-Cyan + Recovery Violet glow
+ *   - Tab 4 (Dials): Horology Sapphire + Watch Bezel Amethyst + Champagne Gold hint
  *
  * Zero animation timers: only redraws while scrollProgress changes (0% idle CPU/battery).
  */
 public final class AmbientBackdropView extends View {
 
     private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private float scrollProgress = 0f; // continuous 0.0 .. 2.0
+    private float scrollProgress = 0f; // continuous 0.0 .. MAX_TAB
 
     // Per-tab curated ambient palette (low-luminance atmospheric glow so OLED blacks stay rich & crisp)
     private static final int[] PRIMARY_ORB = {
             Color.parseColor("#3D1E5AA8"), // Sync: Alpine Cobalt
             Color.parseColor("#47A8341A"), // Ride: Sunset Coral
-            Color.parseColor("#429A4512")  // Cloud: Warm Strava Amber
+            Color.parseColor("#429A4512"), // Cloud: Warm Strava Amber
+            Color.parseColor("#3E15803D"), // Pulse: Vital Biometric Emerald
+            Color.parseColor("#42283A96")  // Dials: Horology Sapphire
     };
     private static final int[] SECONDARY_ORB = {
             Color.parseColor("#32126E82"), // Sync: Glacial Teal
             Color.parseColor("#3821508C"), // Ride: Dusk Telemetry Blue
-            Color.parseColor("#36126B56")  // Cloud: Intervals Emerald
+            Color.parseColor("#36126B56"), // Cloud: Intervals Emerald
+            Color.parseColor("#360E5E86"), // Pulse: Biometric Sky-Cyan
+            Color.parseColor("#365B2182")  // Dials: Bezel Amethyst
     };
     private static final int[] TERTIARY_ORB = {
             Color.parseColor("#243A2875"), // Sync: Deep Indigo hint
             Color.parseColor("#2C8A1F42"), // Ride: Heart Rate Rose hint
-            Color.parseColor("#2622487A")  // Cloud: Midnight Slate-Blue
+            Color.parseColor("#2622487A"), // Cloud: Midnight Slate-Blue
+            Color.parseColor("#283B1F6E"), // Pulse: Recovery Indigo hint
+            Color.parseColor("#2A8A5A1A")  // Dials: Champagne Gold hint
     };
+    private static final int MAX_TAB = PRIMARY_ORB.length - 1;
 
     public AmbientBackdropView(Context context) {
         super(context);
@@ -53,7 +62,7 @@ public final class AmbientBackdropView extends View {
     }
 
     public void setScrollProgress(float progress) {
-        float clamped = Math.max(-0.25f, Math.min(2.25f, progress));
+        float clamped = Math.max(-0.25f, Math.min(MAX_TAB + 0.25f, progress));
         if (Math.abs(clamped - scrollProgress) > 0.001f) {
             scrollProgress = clamped;
             invalidate();
@@ -69,18 +78,19 @@ public final class AmbientBackdropView extends View {
 
         canvas.drawColor(LiquidGlass.C_BG_OLED);
 
-        // Interpolate palette smoothly across tabs 0 -> 1 -> 2
-        float p = Math.max(0f, Math.min(2f, scrollProgress));
-        int idx0 = Math.min(1, (int) Math.floor(p));
-        int idx1 = Math.min(2, idx0 + 1);
+        // Interpolate palette smoothly across all 5 tabs (0 -> 1 -> 2 -> 3 -> 4)
+        float p = Math.max(0f, Math.min((float) MAX_TAB, scrollProgress));
+        int idx0 = Math.min(MAX_TAB - 1, (int) Math.floor(p));
+        int idx1 = Math.min(MAX_TAB, idx0 + 1);
         float frac = p - idx0;
 
         int c1 = blend(PRIMARY_ORB[idx0], PRIMARY_ORB[idx1], frac);
         int c2 = blend(SECONDARY_ORB[idx0], SECONDARY_ORB[idx1], frac);
         int c3 = blend(TERTIARY_ORB[idx0], TERTIARY_ORB[idx1], frac);
 
-        // Subtle parallax shift linked directly to horizontal swipe progress
-        float shiftNorm = (scrollProgress - 1.0f); // -1 .. +1
+        // Subtle parallax shift linked directly to horizontal swipe progress (-1 .. +1 across all tabs)
+        float halfSpan = MAX_TAB * 0.5f;
+        float shiftNorm = (scrollProgress - halfSpan) / halfSpan;
 
         // Top-right primary luminous orb (backlights header & top cards)
         float x1 = w * (0.82f - shiftNorm * 0.22f);

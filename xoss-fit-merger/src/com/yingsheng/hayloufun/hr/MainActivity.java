@@ -84,10 +84,13 @@ public final class MainActivity extends Activity {
     private static final String APP_PREFS = "xoss_merger_prefs";
     private static final String K_AUTO_UPLOAD = "auto_upload_on_share";
 
+    public static final String EXTRA_OPEN_TAB = "open_tab";
+
     private static final int TAB_SYNC = 0;
     private static final int TAB_RIDE = 1;
     private static final int TAB_CLOUD = 2;
     private static final int TAB_PULSE = 3;
+    private static final int TAB_DIALS = 4;
 
     private static boolean passiveScanArmedOnce = false;
 
@@ -2657,6 +2660,10 @@ public final class MainActivity extends Activity {
 
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
+        int openTab = intent.getIntExtra(EXTRA_OPEN_TAB, -1);
+        if (openTab >= TAB_SYNC && openTab <= TAB_DIALS && tabPager != null) {
+            tabPager.setCurrentPage(openTab, false);
+        }
         String action = intent.getAction();
         Uri data = intent.getData();
 
@@ -3308,15 +3315,20 @@ public final class MainActivity extends Activity {
 
         File latestReady = XossSyncStore.getLatestReadyFit(this);
         if (latestReady != null) {
-            // Auto-clear if this ride (by filename OR matching uploaded ride timestamp/date) is already on Strava
+            // Auto-clear if this exact ride (by filename, normalized stem, or FIT filename timestamp) is already on Strava
             String readyNm = latestReady.getName();
-            long readyMod = latestReady.lastModified();
+            String readyStem = normalizeFitStem(readyNm);
+            long readyTsMs = XossProtocol.parseWorkoutTimestampMs(readyNm);
             boolean alreadyOnStrava = false;
             for (RideArchiveStore.RideRecord rec : RideArchiveStore.loadAll(this)) {
                 if (rec == null || !rec.stravaUploaded) continue;
-                if (readyNm.equals(rec.fileName)
-                        || (rec.fileName != null && readyNm.contains(rec.fileName.replace("_with_hr.fit", "")))
-                        || (rec.rideStartMs > 0L && Math.abs(rec.rideStartMs - readyMod) < 18L * 3600_000L)) {
+                String recStem = normalizeFitStem(rec.fileName);
+                boolean nameMatch = readyNm.equals(rec.fileName)
+                        || (recStem.length() >= 8 && readyStem.length() >= 8
+                                && (readyStem.equals(recStem) || readyStem.startsWith(recStem) || recStem.startsWith(readyStem)));
+                boolean tsMatch = readyTsMs > 0L && rec.rideStartMs > 0L
+                        && Math.abs(rec.rideStartMs - readyTsMs) < 15L * 60_000L;
+                if (nameMatch || tsMatch) {
                     alreadyOnStrava = true;
                     break;
                 }
@@ -3341,6 +3353,14 @@ public final class MainActivity extends Activity {
             heroReadyBanner.setVisibility(View.GONE);
             if (floatingTabBar != null) floatingTabBar.setShowSyncBadge(false);
         }
+    }
+
+    private static String normalizeFitStem(String name) {
+        if (name == null) return "";
+        String s = name.trim().toLowerCase(Locale.US);
+        if (s.endsWith("_with_hr.fit")) s = s.substring(0, s.length() - "_with_hr.fit".length());
+        else if (s.endsWith(".fit")) s = s.substring(0, s.length() - 4);
+        return s;
     }
 
     private void refreshRecentRides() {

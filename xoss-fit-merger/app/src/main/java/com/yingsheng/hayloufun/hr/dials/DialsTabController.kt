@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 
 /**
  * PC-less Haylou Watch 4S Watchface Studio tab inside VeloPulse:
- *   - Library: 8 curated, hardware-verified Watch 4S .bin watchfaces with circular previews
+ *   - Library: All 23 bundled, hardware-verified Watch 4S .bin watchfaces with circular previews
  *   - Photo Studio: On-phone 466x466 ARGB565-RLE compiler (Top / Center / Bottom / No Clock)
  *   - Import .bin: Validate & stage any external Watch 4S .bin from phone storage
  *   - Safe Handoff: Every .bin passes WatchfaceValidator before atomic staging to

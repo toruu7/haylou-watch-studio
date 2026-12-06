@@ -11,14 +11,17 @@ android {
         applicationId = "com.yingsheng.hayloufun.hr"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
+        versionCode = 9
         versionName = "4.0.0"
     }
 
     signingConfigs {
         getByName("debug") {
-            val repoKeystore = file("../../keystore/debug.keystore")
-            if (repoKeystore.exists()) {
+            val repoKeystore = listOf(
+                file("../../keystore/debug.keystore"),
+                file("../../../keystore/debug.keystore")
+            ).firstOrNull { it.exists() }
+            if (repoKeystore != null) {
                 storeFile = repoKeystore
                 storePassword = "android"
                 keyAlias = "androiddebugkey"

@@ -21,13 +21,14 @@ import com.yingsheng.hayloufun.hr.XossHomeWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 /**
- * Full-featured Pulse Biometrics Hub inside XOSS FIT Merger.
+ * Full-featured Pulse Biometrics Hub inside VeloPulse.
  * Provides 5 dedicated sub-pages (Overview · Sleep · Recovery · Strain · Journal)
  * with date navigation (< >), interactive touch-scrub Canvas graphs, 30-night personal
  * baseline bands, HR zones, Energy Bank curve, Weekly Review, and Journal impact correlations.
@@ -39,6 +40,8 @@ class PulseTabController(
     private val dp = activity.resources.displayMetrics.density
     private val store = PulseStore(activity)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var isSyncing = false
+    private var lastAutoSyncMs = 0L
 
     private var activeSubPage = 0 // 0=Overview, 1=Sleep, 2=Recovery, 3=Strain, 4=Journal
     private var selectedDayIdx = -1
@@ -294,6 +297,11 @@ class PulseTabController(
 
     fun onDestroy() {
         liveBleClient?.disconnect("Closed")
+        scope.cancel()
+        try {
+            store.close()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun switchSubPage(idx: Int) {
@@ -709,9 +717,16 @@ class PulseTabController(
 
     // ── Sync & Store Binding ─────────────────────────────────────────────────
     fun onResumeSync() {
+        if (isSyncing) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoSyncMs < 30_000L && cachedScores.isNotEmpty()) {
+            refreshFromStore()
+            return
+        }
         scope.launch {
             val hasPerm = withContext(Dispatchers.IO) { HealthConnectBridge.hasCoreReadPermissions(activity) }
             if (hasPerm) {
+                lastAutoSyncMs = System.currentTimeMillis()
                 val days = if (store.isInitialBackfillDone()) 7 else 180
                 runSync(days)
             } else {
@@ -720,9 +735,13 @@ class PulseTabController(
         }
     }
 
-    fun onHealthConnectPermissionsResult() { runSync(180) }
+    fun onHealthConnectPermissionsResult() {
+        lastAutoSyncMs = System.currentTimeMillis()
+        runSync(180)
+    }
 
     private fun triggerSyncOrPermissions(manual: Boolean = false) {
+        if (isSyncing) return
         scope.launch {
             if (!HealthConnectBridge.isAvailable(activity)) {
                 tvSubtitle.text = "Install Google Health Connect from Play Store"
@@ -739,17 +758,23 @@ class PulseTabController(
     }
 
     private fun runSync(daysBack: Int) {
+        if (isSyncing) return
+        isSyncing = true
         tvSubtitle.text = if (daysBack >= 180) "Backfilling 180d Health Connect..." else "Syncing Health Connect (${daysBack}d)..."
         btnSyncHc.isEnabled = false
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                val r = HealthConnectBridge.syncFromHealthConnect(activity, store, daysBack = daysBack)
-                if (r.ok && daysBack >= 180) store.markInitialBackfillDone()
-                r
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    val r = HealthConnectBridge.syncFromHealthConnect(activity, store, daysBack = daysBack)
+                    if (r.ok && daysBack >= 180) store.markInitialBackfillDone()
+                    r
+                }
+                tvSubtitle.text = res.message
+                refreshFromStore()
+            } finally {
+                isSyncing = false
+                btnSyncHc.isEnabled = true
             }
-            btnSyncHc.isEnabled = true
-            tvSubtitle.text = res.message
-            refreshFromStore()
         }
     }
 
