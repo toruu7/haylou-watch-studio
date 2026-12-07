@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.1 (VeloPulse 4.0.1, `versionCode 10`)
+
+### Fixed
+- **Dials tab library showed hands-only watchfaces.** The 23 bundled dials were compiled without their `builtin://` images, so photo dials (Seiko, Montrex, JLC, Breguet, Longines, Tissot) and sprite dials (RPG Boss, Pip-Boy, X-Ray, Alien Force) lost their artwork and custom hands, both in previews and on the watch. All 23 are rebuilt from the Studio templates (each still ≤ 960 KB). Re-stage any dial you flashed from v2.5.0.
+- `watchface_compiler` now resolves `builtin://` images itself and errors on a missing asset instead of compiling a blank dial. `scripts/build_velopulse_dials.py` rebuilds the bundle reproducibly.
+
+### Added
+- Offline firmware research tools: `scripts/fw_string_table.py` (412-row × 26-language UI label map) and firmware teardown §7–§8 (safe-modification map, recovery evidence, string table).
+- `jieli_fw_repacker.py patch-string` now patches whole NUL-terminated strings only.
+
 ## Unreleased
 
 ### XOSS G+ Gen2 Companion App & Cycling Sync Fixes
