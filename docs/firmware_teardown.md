@@ -169,3 +169,82 @@ Selected verified BLE command IDs (from `com.crrepa.f.*` & `app.bin`):
 | RTOS Task Table (40 tasks) | `0x0D75F8` | — | `0x060D7718` |
 | External Flash Partition Table | `0x131064` | — | `0x06131184` |
 | Device Identity / Battery LUT / GoMore Defaults | `0x186245` | — | `0x00109251` (SRAM) |
+
+---
+
+## 7. Safe-Modification Map (What Can Be Changed Without Bricking)
+
+This section answers the practical question: *given the stock OTA, what can be edited and reflashed with low brick risk, and what must never be touched.* All findings are reproducible with [`scripts/jieli_fw_repacker.py`](../scripts/jieli_fw_repacker.py) on your own `.ufw`.
+
+> **Hard safety caveat:** These notes are from **static analysis only — nothing here has been validated on physical hardware.** Any reflash can brick the watch. Before flashing *any* modified image, confirm a working recovery path (§7.4). Treat "safe" as "low risk if repacked correctly," never "zero risk."
+
+### 7.1 Integrity Model — Why Modification Is Possible
+
+```
+$ python3 scripts/jieli_fw_repacker.py audit V24.28.001.1.1.1.1.38.ufw
+UFW Chip=JL701N ver=0x1f2e size=1,847,360 B parts=9
+Header CRC16 mode : hdr_2_64
+Security verdict  : CRC16_ONLY_LIKELY (signature_hits=0)
+```
+
+- The image is protected by **CRC16 + the SFC XOR scramble only — no cryptographic signature** was detected (`signature_hits=0`). The second-stage `LOADER.BIN` verifies data with a plain checksum (`---loader all data verify ok:%x %x`), consistent with CRC-only.
+- **Consequence:** a correctly repacked `app.bin` (CRC16 recomputed, scramble re-applied) is accepted by the loader. This is what makes string/tone/code edits feasible.
+
+### 7.2 Toolchain Fidelity — Byte-Identical Round-Trip
+
+The repacker reproduces the stock image exactly, which is the guarantee that a *targeted* edit changes **only** the intended bytes plus recomputed CRC16s — `uboot.boot` and `key_mac` stay bit-for-bit intact:
+
+```
+unpack app.bin  →  repack unchanged  →  diff against stock .ufw  →  0 bytes differ (1,847,360 B identical)
+```
+
+Always run this no-op round-trip once on your own dump before trusting any real edit.
+
+### 7.3 Modification Tiers
+
+| Tier | Target | Mechanism | Risk | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **A — Safest** | UI graphics & watchfaces (`storage/virfat_flash/C/ui/ui.res`), tone audio (`mnt/sdfile/res/tone/`) | Resource-volume write (**not** this `.ufw`) | Low | These live on separate flash volumes — see §7.5. No code reflash. |
+| **A — Safest** | Equal-length ASCII strings in `app.bin` (UI labels, localization) | `repacker patch-string --find … --replace …` | Low | Length-neutral, null-padded, CRC recomputed. |
+| **A — Safest** | Tone-event routing in `app.bin` | `repacker swap-tone` | Low | Pointer redirect only (§7.6); does not add audio. |
+| **B — Medium** | `app.bin` code patches (feature toggles, behavior) | Ghidra on `pi32v2` + `repacker repack --app` | Medium–High | Wrong patch = no boot. Confirm recovery (§7.4) first. Xref entry points in §6. |
+| **C — Never** | `uboot.boot`, `key_mac`, `EXT_RESERVED/*` (GoMore license, GNSS, SYS, DM), `isd_config.ini`, `blimit.bin`, partition layout, UFW/JLFS headers | — | Critical | Device-unique license/MAC/calibration; a bad write is an unrecoverable soft-brick even with a valid generic image. |
+
+### 7.4 Recovery / DFU Paths (Brick Insurance — confirmed in `app.bin`)
+
+The firmware references a full set of update transports, implying a recovery route exists off the BLE-OTA happy path:
+
+- **BLE DFU:** `AppDfuStart` / `AppDfuProcess` / `AppDfuReceiveData` / `AppDfuCheck` / `AppDfuStop` / `AppBleStopDfu` (the path the MoYoung/Haylou app uses).
+- **USB:** `Zusb_hid_ota.bin`, `Zusb_update2.bin` (USB HID OTA / USB mass-update).
+- **UART:** `Zuart_user.bin`, console on `PB02 @ 1 Mbps` (`DBG_UART0/1/2`).
+- **Second-stage loader:** `LOADER.BIN` with `>>>loader_len:… res_area_len:… total_len:…` and data verify.
+
+> **Still unconfirmed physically:** which pads expose USB D±/UART, and the entry combo. JieLi parts typically also carry a mask-ROM USB downloader. Verify before relying on recovery.
+
+### 7.5 Resource Storage Topology (Three Flash Volumes)
+
+None of these ship inside the code OTA (`app.bin`); they are separate partitions (see §3) written at factory or by resource-type updates:
+
+| Mount string in `app.bin` | Backend | Holds |
+| :--- | :--- | :--- |
+| `storage/virfat_flash/C/ui/ui.res` | virtual-FAT NOR | **UI resource pack — watchface/dial graphics, icons, images, GUI fonts** |
+| `storage/nor_ui/C/`, `storage/res_nor/C/` | NOR (`res_nor`, §3 @ `0x51B000`) | UI bitmaps, audio tones, cloud watchface slots |
+| `mnt/sdfile/` (`sdfile_fat` / `nor_sdfile`) | NOR pseudo-FAT | `res/tone/` audio, `res/*.bin` (EQ, `p11_code.bin`), `app/FONT`, `EXT_RESERVED/` |
+
+**`ui.res` is the highest-value, lowest-risk modding target** (watchfaces/icons) and is *not* present in the code `.ufw` — it must be dumped from the watch to decode its container.
+
+### 7.6 Tone Table Structure (`app.bin`)
+
+- **41 tone slots** (`alarm`, `ring`, `find`, `msg`, `power_on/off`, `bt_conn/dconn`, `tws_conn/dconn`, `low_power`, `Azan_Alarm`, `muslim1–3`, `wooden_fish`, `vol_max`, numerics `0–9`, …).
+- Two **parallel pointer arrays** (~42 entries, terminated by `0xC0000000`, near `app.bin` file offset `0x10B748` / `0x10B7F0`) map each event → a path string `mnt/sdfile/res/tone/<name>.*` (the `.*` lets the loader glob the extension).
+- **`swap-tone` rewrites one slot's pointer** to another tone's path string — length-neutral, CRC-safe. The audio files themselves live on the resource volume (§7.5), not in this image.
+
+### 7.7 Repacker Command Reference
+
+```
+jieli_fw_repacker.py audit        <ufw>                      # integrity + signature check
+jieli_fw_repacker.py repack       <ufw> --app app.bin -o out # reinsert modified app.bin
+jieli_fw_repacker.py patch-string <ufw> --find … --replace … -o out
+jieli_fw_repacker.py list-tones   <ufw>                      # enumerate 41 tone slots + pointer slots
+jieli_fw_repacker.py swap-tone    <ufw> …                    # reroute a tone event
+```
