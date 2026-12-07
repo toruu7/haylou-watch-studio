@@ -1644,5 +1644,36 @@ class TestWatchBatteryStats(unittest.TestCase):
         self.assertFalse(rep["settings"]["sleep_rem_supported"])
 
 
+class BuiltinAssetResolutionTests(unittest.TestCase):
+    """Direct compiler use must resolve builtin:// art; the VeloPulse bundle once shipped hands-only dials."""
+
+    def test_builtin_image_paths_resolve_to_studio_assets(self):
+        import watchface_compiler as wc
+
+        cfg = {"background": {"mode": "image", "image_path": "builtin://jlc_master_moon/dial.png"},
+               "analog_hands": {"hour_image_path": "builtin://jlc_master_moon/hand_hour.png"}}
+        out = wc.resolve_builtin_paths(cfg)
+        self.assertTrue(os.path.isfile(out["background"]["image_path"]))
+        self.assertTrue(os.path.isfile(out["analog_hands"]["hour_image_path"]))
+        self.assertEqual(cfg["background"]["image_path"], "builtin://jlc_master_moon/dial.png")  # input untouched
+
+    def test_missing_or_escaping_builtin_asset_raises(self):
+        import watchface_compiler as wc
+
+        for bad in ("builtin://jlc_master_moon/no_such_dial.png", "builtin://../../README.md"):
+            with self.assertRaises(FileNotFoundError):
+                wc.resolve_builtin_paths({"background": {"mode": "image", "image_path": bad}})
+
+    def test_compiled_photo_dial_keeps_its_artwork(self):
+        import watchface_compiler as wc
+
+        cfg = {"device": "watch4s", "background": {"mode": "image", "image_path": "builtin://jlc_master_moon/dial.png",
+                                                   "brightness": 100}}
+        preview = wc.render_config_preview(cfg).convert("RGB")
+        # The JLC dial is navy blue; a dropped background renders near-black.
+        r, g, b = preview.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+        self.assertGreater(b, 25)
+
+
 if __name__ == "__main__":
     unittest.main()

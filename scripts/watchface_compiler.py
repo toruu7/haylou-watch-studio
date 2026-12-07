@@ -131,6 +131,44 @@ def _resolve_builtin_font_path(font_path):
     return None
 
 
+_BUILTIN_ASSET_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ttf", ".otf", ".ttc")
+
+
+def _resolve_builtin_asset_path(path):
+    """Resolve a 'builtin://<relpath>' image or font path inside studio/assets/, or None if invalid."""
+    rel = path[len("builtin://"):].replace("\\", "/").lstrip("/")
+    if not rel or ".." in rel.split("/") or os.path.splitext(rel)[1].lower() not in _BUILTIN_ASSET_EXTS:
+        return None
+    assets_root = os.path.realpath(os.path.join(SCRIPT_DIR, "..", "studio", "assets"))
+    cand = os.path.realpath(os.path.join(assets_root, *rel.split("/")))
+    if os.path.isfile(cand) and os.path.commonpath([cand, assets_root]) == assets_root:
+        return cand
+    return None
+
+
+def resolve_builtin_paths(config):
+    """
+    Return a copy of `config` with every `builtin://` string (dial art, hands, sprites, fonts)
+    replaced by its absolute path under studio/assets/.
+
+    Layer builders skip image paths that don't exist on disk, so an unresolved `builtin://`
+    would silently compile a dial without its artwork. Raise instead.
+    """
+    def walk(node):
+        if isinstance(node, dict):
+            return {k: walk(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        if isinstance(node, str) and node.startswith("builtin://"):
+            resolved = _resolve_builtin_asset_path(node)
+            if not resolved:
+                raise FileNotFoundError(f"Built-in asset not found: {node}")
+            return resolved
+        return node
+
+    return walk(config) if isinstance(config, dict) else config
+
+
 def load_font(font_path, size):
     resolved = _resolve_builtin_font_path(font_path)
     if resolved and os.path.exists(resolved):
@@ -2440,6 +2478,7 @@ def is_rs5_config(config):
 
 def render_config_preview(config):
     """Render an exact RGBA static preview of any Watch 4S (466x466) or RS5 (410x502) watchface config."""
+    config = resolve_builtin_paths(config)
     if is_rs5_config(config):
         from rs5_compiler import render_rs5_preview
         return render_rs5_preview(config)
@@ -2451,6 +2490,7 @@ def render_config_animated_preview(config):
     If config uses any multi-frame animated GIF/WebP sprite (`01 2e` on Watch 4S, `0x18` on RS5),
     return (list_of_RGBA_frames, duration_ms). Otherwise return (None, 0).
     """
+    config = resolve_builtin_paths(config)
     if is_rs5_config(config):
         from rs5_compiler import render_rs5_animated_preview
         return render_rs5_animated_preview(config)
@@ -2739,6 +2779,7 @@ def _pack_watchface_binary(*, has_anim_header, digit_tables, layout_items, prev_
 
 def compile_config_to_bin(config, out_bin_path, save_preview_path=None):
     """Compile a multi-layer Z-ordered watchface config into a verified Watch 4S or Haylou RS5 `.bin` file."""
+    config = resolve_builtin_paths(config)
     if is_rs5_config(config):
         from rs5_compiler import compile_rs5_config_to_bin
         return compile_rs5_config_to_bin(config, out_bin_path, save_preview_path=save_preview_path)

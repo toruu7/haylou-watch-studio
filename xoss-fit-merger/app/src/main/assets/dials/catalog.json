@@ -3,131 +3,131 @@
     "id": "seiko_presage",
     "title": "Seiko Presage \u00b7 Mockingbird",
     "category": "Luxury Dress",
-    "subtitle": "96 KB \u00b7 25 sectors",
+    "subtitle": "253 KB \u00b7 64 sectors",
     "binAsset": "dials/seiko_presage.bin",
     "previewAsset": "dials/seiko_presage.webp",
-    "sizeBytes": 98952,
-    "sectors": 25
+    "sizeBytes": 259900,
+    "sectors": 64
   },
   {
     "id": "seiko_prospex_padi",
     "title": "Seiko Prospex \u00b7 PADI Diver",
     "category": "Diver",
-    "subtitle": "53 KB \u00b7 14 sectors",
+    "subtitle": "403 KB \u00b7 101 sectors",
     "binAsset": "dials/seiko_prospex_padi.bin",
     "previewAsset": "dials/seiko_prospex_padi.webp",
-    "sizeBytes": 54464,
-    "sectors": 14
+    "sizeBytes": 413512,
+    "sectors": 101
   },
   {
     "id": "montrex_avanti_fungus",
     "title": "Montrex Avanti \u00b7 Fungus",
     "category": "Luxury Dress",
-    "subtitle": "50 KB \u00b7 13 sectors",
+    "subtitle": "178 KB \u00b7 45 sectors",
     "binAsset": "dials/montrex_avanti_fungus.bin",
     "previewAsset": "dials/montrex_avanti_fungus.webp",
-    "sizeBytes": 51900,
-    "sectors": 13
+    "sizeBytes": 182748,
+    "sectors": 45
   },
   {
     "id": "montrex_avanti_clean",
     "title": "Montrex Avanti \u00b7 Clean",
     "category": "Luxury Dress",
-    "subtitle": "50 KB \u00b7 13 sectors",
+    "subtitle": "176 KB \u00b7 45 sectors",
     "binAsset": "dials/montrex_avanti_clean.bin",
     "previewAsset": "dials/montrex_avanti_clean.webp",
-    "sizeBytes": 51900,
-    "sectors": 13
+    "sizeBytes": 181220,
+    "sectors": 45
   },
   {
     "id": "jlc_master_moon",
     "title": "JLC Master Ultra Thin Moon",
     "category": "Luxury Dress",
-    "subtitle": "50 KB \u00b7 13 sectors",
+    "subtitle": "188 KB \u00b7 48 sectors",
     "binAsset": "dials/jlc_master_moon.bin",
     "previewAsset": "dials/jlc_master_moon.webp",
-    "sizeBytes": 51576,
-    "sectors": 13
+    "sizeBytes": 193212,
+    "sectors": 48
   },
   {
     "id": "breguet_classique",
     "title": "Breguet Classique 7137",
     "category": "Luxury Dress",
-    "subtitle": "76 KB \u00b7 20 sectors",
+    "subtitle": "351 KB \u00b7 88 sectors",
     "binAsset": "dials/breguet_classique.bin",
     "previewAsset": "dials/breguet_classique.webp",
-    "sizeBytes": 77892,
-    "sectors": 20
+    "sizeBytes": 360092,
+    "sectors": 88
   },
   {
     "id": "longines_sector",
     "title": "Longines Heritage Sector",
     "category": "Luxury Dress",
-    "subtitle": "62 KB \u00b7 16 sectors",
+    "subtitle": "257 KB \u00b7 65 sectors",
     "binAsset": "dials/longines_sector.bin",
     "previewAsset": "dials/longines_sector.webp",
-    "sizeBytes": 64420,
-    "sectors": 16
+    "sizeBytes": 263440,
+    "sectors": 65
   },
   {
     "id": "tissot_prx",
     "title": "Tissot PRX Powermatic 80",
     "category": "Luxury Sport",
-    "subtitle": "51 KB \u00b7 13 sectors",
+    "subtitle": "256 KB \u00b7 65 sectors",
     "binAsset": "dials/tissot_prx.bin",
     "previewAsset": "dials/tissot_prx.webp",
-    "sizeBytes": 52640,
-    "sectors": 13
+    "sizeBytes": 263056,
+    "sectors": 65
   },
   {
     "id": "rpg_boss_battle",
     "title": "16-Bit RPG Boss Battle",
     "category": "Pixel Retro",
-    "subtitle": "136 KB \u00b7 35 sectors",
+    "subtitle": "329 KB \u00b7 83 sectors",
     "binAsset": "dials/rpg_boss_battle.bin",
     "previewAsset": "dials/rpg_boss_battle.webp",
-    "sizeBytes": 139512,
-    "sectors": 35
+    "sizeBytes": 337460,
+    "sectors": 83
   },
   {
     "id": "xray_caseback",
     "title": "X-Ray Caseback Peeler",
     "category": "Mechanical",
-    "subtitle": "104 KB \u00b7 27 sectors",
+    "subtitle": "783 KB \u00b7 196 sectors",
     "binAsset": "dials/xray_caseback.bin",
     "previewAsset": "dials/xray_caseback.webp",
-    "sizeBytes": 107172,
-    "sectors": 27
+    "sizeBytes": 801804,
+    "sectors": 196
   },
   {
     "id": "alien_force_holograms",
     "title": "Alien Force \u00b7 5 Holograms",
     "category": "Ben 10",
-    "subtitle": "720 KB \u00b7 181 sectors",
+    "subtitle": "771 KB \u00b7 193 sectors",
     "binAsset": "dials/alien_force_holograms.bin",
     "previewAsset": "dials/alien_force_holograms.webp",
-    "sizeBytes": 738080,
-    "sectors": 181
+    "sizeBytes": 789824,
+    "sectors": 193
   },
   {
     "id": "pipboy_3000",
     "title": "Pip-Boy 3000 \u00b7 4 Themes",
     "category": "Retro Sci-Fi",
-    "subtitle": "161 KB \u00b7 41 sectors",
+    "subtitle": "524 KB \u00b7 132 sectors",
     "binAsset": "dials/pipboy_3000.bin",
     "previewAsset": "dials/pipboy_3000.webp",
-    "sizeBytes": 164900,
-    "sectors": 41
+    "sizeBytes": 536932,
+    "sectors": 132
   },
   {
     "id": "pipboy_3000_static",
     "title": "Pip-Boy 3000 \u00b7 Static Green",
     "category": "Retro Sci-Fi",
-    "subtitle": "142 KB \u00b7 36 sectors",
+    "subtitle": "205 KB \u00b7 52 sectors",
     "binAsset": "dials/pipboy_3000_static.bin",
     "previewAsset": "dials/pipboy_3000_static.webp",
-    "sizeBytes": 145616,
-    "sectors": 36
+    "sizeBytes": 210072,
+    "sectors": 52
   },
   {
     "id": "tactical_hud",
@@ -136,7 +136,7 @@
     "subtitle": "546 KB \u00b7 137 sectors",
     "binAsset": "dials/tactical_hud.bin",
     "previewAsset": "dials/tactical_hud.webp",
-    "sizeBytes": 559176,
+    "sizeBytes": 559464,
     "sectors": 137
   },
   {
@@ -166,17 +166,17 @@
     "subtitle": "330 KB \u00b7 83 sectors",
     "binAsset": "dials/fitness_hud.bin",
     "previewAsset": "dials/fitness_hud.webp",
-    "sizeBytes": 338064,
+    "sizeBytes": 338004,
     "sectors": 83
   },
   {
     "id": "stacked_neon",
     "title": "Stacked Neon",
     "category": "Neon Digital",
-    "subtitle": "482 KB \u00b7 121 sectors",
+    "subtitle": "483 KB \u00b7 121 sectors",
     "binAsset": "dials/stacked_neon.bin",
     "previewAsset": "dials/stacked_neon.webp",
-    "sizeBytes": 494364,
+    "sizeBytes": 494764,
     "sectors": 121
   },
   {
@@ -226,7 +226,7 @@
     "subtitle": "222 KB \u00b7 56 sectors",
     "binAsset": "dials/luxury.bin",
     "previewAsset": "dials/luxury.webp",
-    "sizeBytes": 228220,
+    "sizeBytes": 228224,
     "sectors": 56
   }
 ]
