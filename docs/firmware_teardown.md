@@ -235,6 +235,15 @@ The firmware references a full set of update transports, implying a recovery rou
 
 Build stamps: `uboot.version` = `UBOOT-$-@20221031-$293fb59`; `v_ota.bin` = `OTA_LOADER-$-@20240227-$687ab13`. Other update triggers in `app.bin`: `uart_update`, `testbox connect` / `[TEST-UPDATE]testbox msg handle` (the factory test-box update channel), and `Zsd_update2.bin`. `blimit.bin` (144 B) stays high-entropy after SFC decryption. It is likely an encrypted or signed limit/auth blob: treat it as opaque (Tier C).
 
+**Can `ui.res` be read back over BLE? Probably not.** A string-level survey of `app.bin` (20,945 strings) found no generic file-read or flash-read command:
+
+- The `App*` command handlers that read only return specific records: `AppReadSportHrData`, `AppReadSportCadenceData`, `AppReadSportDistanceeData`, `AppReadGnssLastData`, `AppReadBlePairingInfo`, `AppReadSystemDownloadFlag`. None takes an address or a path.
+- `norflash_sfc_fs_dev_read` is the internal filesystem driver. No string ties it to a BLE command.
+- `data_export` is a JieLi SDK RTOS task name (audio/debug data streaming), not a file-export command.
+- `AppFactoryTestHandler` / `AppSetFactoryTestState` is a factory-test channel. **Do not probe it.** It can change factory state, and its commands are undocumented.
+
+This is not proof of absence: handler code was not disassembled, and a read could exist without a log string. Short of that disassembly, dumping `ui.res` means opening the watch (reading the SPI NOR directly, or UART/USB per the table above).
+
 ### 7.5 Resource Storage Topology (Three Flash Volumes)
 
 None of these ship inside the code OTA (`app.bin`); they are separate partitions (see §3) written at factory or by resource-type updates:
