@@ -221,6 +221,20 @@ The firmware references a full set of update transports, implying a recovery rou
 
 > **Still unconfirmed physically:** which pads expose USB D±/UART, and the entry combo. JieLi parts typically also carry a mask-ROM USB downloader. Verify before relying on recovery.
 
+**Evidence from the decrypted `isd_config.ini`** (UFW part 3, SFC key `0x1607` seeded with its UFW offset `0x1BF420`):
+
+| Key | Value | Meaning for recovery |
+| :--- | :--- | :--- |
+| `DOWNLOAD_MODEL` | `USB` | Factory burner path is USB, so a USB downloader route exists on this board. |
+| `SERIAL_DEVICE_NAME` / `SERIAL_BARD_RATE` | `JlVirtualJtagSerial` / `1000000` | The USB downloader enumerates as JieLi's virtual-JTAG serial device. |
+| `LOADER_BAUD_RATE`, `BEFORE_LOADER_WAIT_TIME` | `1000000`, `150` ms | The second-stage loader handshake window after reset. |
+| `UTTX` / `UTBD` | `PB02` / `1000000` | Debug UART TX pin; matches the `PB02 @ 1 Mbps` console above. |
+| `AUTH_CODE` | `1` | The burner may require a chip auth handshake. Expect the stock JieLi download tool to need the matching key; **unverified**. |
+| `FLASH_WRITE_PROTECT` | `NO` | The flash has no write protection, so a bad image can overwrite anything. This is why Tier C matters. |
+| `SDK_VERSION` / `CHIP_VERSION.SUPPORTED_LIST` | `JL701N_V2.2.1` / `A,B,D,M,N,O,P` | SDK and chip revisions for matching JieLi tooling. |
+
+Build stamps: `uboot.version` = `UBOOT-$-@20221031-$293fb59`; `v_ota.bin` = `OTA_LOADER-$-@20240227-$687ab13`. Other update triggers in `app.bin`: `uart_update`, `testbox connect` / `[TEST-UPDATE]testbox msg handle` (the factory test-box update channel), and `Zsd_update2.bin`. `blimit.bin` (144 B) stays high-entropy after SFC decryption. It is likely an encrypted or signed limit/auth blob: treat it as opaque (Tier C).
+
 ### 7.5 Resource Storage Topology (Three Flash Volumes)
 
 None of these ship inside the code OTA (`app.bin`); they are separate partitions (see §3) written at factory or by resource-type updates:
