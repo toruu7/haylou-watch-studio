@@ -11,7 +11,8 @@ An all-in-one open-source suite for **Haylou Watch 4S** (`LS26` · `466×466` Ro
 - **[VeloPulse Android App](https://github.com/toruu7/haylou-watch-studio/releases/latest)** (`xoss-fit-merger/`) — Liquid Glass OLED companion app with **PC-less Watch 4S Studio** (all 23 built-in Studio templates + on-phone 466×466 photo watchface compiler + `.bin` validator & safe handoff), **Pulse Biometrics** (5-page Recovery, Sleep, Strain, HRV, Journal, Morning Readiness briefing & Live Watch 4S BLE HR), and **XOSS G+ Gen2** direct BLE `.fit` HR merger + \$0 Strava web uploader.
 - **Desktop Watchface Studio in your browser** (`studio/`) — switch cleanly between **Haylou Watch 4S (`466×466` Round)** and **Haylou RS5 (`410×502` Square)** with device-accurate watch bezels, automatic live coordinate & dial scaling when toggling devices, drag-and-drop placement, **28 built-in templates** (4 native RS5 + all 24 Watch 4S templates auto-adapted for RS5: Jaeger-LeCoultre Master Ultra Thin Moon, Breguet Classique 7137, Longines Heritage Classic Sector, Tissot PRX Powermatic 80, Montrex Avanti, Seiko Presage/Prospex, Ben 10 Omnitrix, Alien Force Holograms, Fallout Pip-Boy 3000, 16-Bit RPG Boss Battle, X-Ray Caseback Peeler, Tactical HUD, Diver Chrono, etc.), custom fonts, analog hands, live weather/steps/HR/battery gauges, animated sprites, and direct `.bin` import/export.
 - **Haylou Fun v4.0.8 Companion Patcher** (`scripts/patch_and_build_apk.py`) — unlocks hidden Watch 4S health cards, bridges PC-less watchfaces from VeloPulse with automatic 3-dial full-storage cleanup, fixes cycling phantom steps & missing speed/HR charts, fixes Health Connect sleep sync crashes, adds night-only wrist-wake off, and rings your watch for WhatsApp/Messenger/Telegram/Discord/Instagram/Viber calls with working wrist reject.
-- **100% safe & reversible** — never flashes watch firmware or bootloaders. Every `.bin` passes a 6-point RLE & flash-ceiling validator (`<= 960 KB`), and switching faces on the watch restores stock dials instantly.
+- **Offline firmware research tools** (`scripts/jieli_fw_*.py`, `scripts/fw_string_table.py`) — decrypt and inspect your own Watch 4S `.ufw` OTA, audit its integrity, map the 412-row × 26-language UI text table, and repack byte-identical images. These tools are read-only by default and never talk to the watch.
+- **100% safe & reversible** — the Studio, app and patcher never flash watch firmware or bootloaders. Every `.bin` passes a 6-point RLE & flash-ceiling validator (`<= 960 KB`), and switching faces on the watch restores stock dials instantly.
 
 > **Important note for Haylou RS5 (`LS19`) users:** While the generated `.bin` structure, CRC32, big-endian RGB565 RLE, glyph order (`"-./0123456789:"`), and analog hand headers match official `LS19001` binaries byte-for-byte (verified against **151** official cloud headers and **32** full binary decodes), RS5 sideloading has **not been tested on physical Haylou RS5 hardware**. Haylou RS5 (`LS19`, `Watch152`) uses **`UteWatchControlHelper`** (YouCy / UTE protocol, `classes7.dex`) and the `cache/dial/rect_410x502/` directory — not Watch 4S's `CrpWatchControlHelper` (`cache/ls25plate.bin`). Both Studio's **Save & Push** / **Push to Watch** and the `--noclock` APK patch now target `/sdcard/Android/data/com.yingsheng.hayloufun/cache/dial/rect_410x502/ls19plate.bin` for RS5 (while Watch 4S continues using `cache/ls25plate.bin`), and **Download `.bin`** remains available anytime.
 
@@ -35,6 +36,7 @@ An all-in-one open-source suite for **Haylou Watch 4S** (`LS26` · `466×466` Ro
 - [What Watchface Studio Can Build](#what-watchface-studio-can-build)
 - [What the Haylou Fun App Patcher Unlocks & Fixes](#what-the-haylou-fun-app-patcher-unlocks--fixes)
 - [Command-Line Tools (Optional / Advanced)](#command-line-tools-optional--advanced)
+- [Firmware Research Tools (Offline, Advanced)](#firmware-research-tools-offline-advanced)
 - [Troubleshooting & FAQ](#troubleshooting--faq)
 - [Documentation & Specs](#documentation--specs)
 - [Project Layout](#project-layout)
@@ -51,6 +53,8 @@ Download the latest signed **`VeloPulse`** Android APK directly from **[GitHub R
 | **Dials (PC-Less Watch 4S Studio)** | Flash custom watchfaces from your phone without a PC: **all 23 built-in Watch 4S Studio templates** (Seiko Presage/Prospex, Montrex Avanti, JLC Master Moon, Breguet Classique, Longines Sector, Tissot PRX, 16-Bit RPG Boss, X-Ray Caseback, Alien Force 5 Holograms, Pip-Boy 3000 4-Theme/Static, Tactical Weather HUD, Diver Chrono, Fitness HUD, Stacked Neon, Classic Analog & all 5 Omnitrix dials), **Photo Studio** (pick any gallery photo, configure Top/Center/Bottom/No Clock, accent color & AMOLED brightness, compile `466×466` ARGB565-RLE on-phone), and **Import `.bin`**. Every binary passes a 6-point RLE validator (`10 KB–960 KB`) before staging via read-only `ContentProvider` (`com.yingsheng.hayloufun.hr.dial`) into patched Haylou Fun — with automatic oldest-dial cleanup when all 3 watch slots are full. |
 | **Pulse (Biometrics & Recovery)** | 5-subpage Whoop-style dashboard (**Home · Sleep · Recovery · Strain · Journal**) backed by Android Health Connect + local SQLite store, 9 interactive Canvas charts, Watch 4S HRV estimation, custom Journal habits/notes, **Morning Readiness Notification**, and on-demand **Watch 4S Live BLE HR (`0x180D`)**. |
 | **Sync / Ride / Cloud (XOSS G+ Gen2)** | Pull `.fit` rides directly from **XOSS G+ Gen2** over BLE (no XOSS app needed), inject lossless Watch 4S heart rate, inspect ride splits/elevation/HR zones, stitch rides, and upload via the built-in **\$0 Free Strava Web Uploader**. |
+
+<p align="center"><img src="docs/screenshots/velopulse_dials.png" width="300" alt="VeloPulse Dials tab: PC-less Watch 4S Studio with dial library, Photo Studio and flash guard"></p>
 
 ### Flashing Watchfaces Without a PC (3 Taps)
 1. Open **VeloPulse → Dials**.
@@ -217,10 +221,35 @@ On Windows, you can also drag & drop any image straight onto **`make_and_push_no
 
 ---
 
+## Firmware Research Tools (Offline, Advanced)
+
+Pure-Python tools for studying **your own** Watch 4S OTA file (for example `V24.28.001.1.1.1.1.38.ufw`). No firmware is included in this repo. Keep your dumps in `firmware_work/`, which is git-ignored.
+
+```bash
+# Decrypt the .ufw (JieLi SFC XOR, CRC16-verified) and dump app.bin, cfg_tool.bin, isd_config.ini, GATT DB:
+python scripts/jieli_fw_unpacker.py firmware.ufw --out firmware_work/unpacked --inspect
+
+# Integrity audit: CRC16-only vs signed, per-part CRC status:
+python scripts/jieli_fw_repacker.py audit firmware.ufw
+
+# Prove the toolchain is lossless: repack unchanged app.bin -> byte-identical .ufw:
+python scripts/jieli_fw_repacker.py repack firmware.ufw --app firmware_work/unpacked/app.bin -o roundtrip.ufw
+
+# Map every localized UI label (412 rows x 26 languages) with edit capacity & sharing info:
+python scripts/fw_string_table.py firmware_work/unpacked/app.bin --csv firmware_work/ui_strings.csv
+
+# List the 41 tone events and their pointer slots:
+python scripts/jieli_fw_repacker.py list-tones firmware.ufw
+```
+
+> **Brick warning:** analysis is safe, flashing is not. The repacker can also build modified images (`patch-string` for whole-string, same-or-shorter label edits; `swap-tone` for tone routing). **None of these edits has been tested on a physical watch, and no recovery path is confirmed yet.** The charging cable exposes no USB data, and the UART/USB pads are unverified. A bad flash may be unrecoverable. Read [`docs/firmware_teardown.md`](docs/firmware_teardown.md) §7–§8 (safe-modification tiers, recovery evidence, string-table constraints) before building anything you intend to flash.
+
+---
+
 ## Troubleshooting & FAQ
 
 - **Can this brick or damage my Watch 4S?**
-  **No.** Custom dials only go into the watch's normal cloud watchface slot. Watch firmware and bootloaders are never touched. If you ever want to go back, just switch to any built-in watchface on the watch itself.
+  **No.** Custom dials only go into the watch's normal cloud watchface slot. Watch firmware and bootloaders are never touched. *(The only exception is if you build and flash your own modified firmware with the research tools above. That is a separate, unsupported, at-your-own-risk path.)* If you ever want to go back, just switch to any built-in watchface on the watch itself.
 - **Phone says *"App not installed as package conflicts with an existing package"*?**
   That happens the first time you replace the Google Play Store version with your self-signed patched APK. Uninstall Play Store Haylou Fun first, install the patched APK, and sign back into your Haylou account. *(Keep the generated `keystore/debug.keystore` file safe so future rebuilds upgrade in-place without uninstalling!)*
 - **Watchface sync fails at 0% with "Error Code 3"?**
@@ -243,7 +272,7 @@ On Windows, you can also drag & drop any image straight onto **`make_and_push_no
 | [`xoss-fit-merger/README.md`](xoss-fit-merger/README.md) | XOSS G+ Gen2 + Watch 4S phone-only `.fit` HR merger companion app, 1-tap Strava upload, and HR backup/restore guide |
 | [`docs/protocol_specs.md`](docs/protocol_specs.md) | Complete LS26 `.bin` container spec (verified across 210+ official dials), opcodes (`01 00`–`01 2e`), and ARGB565-RLE codec |
 | [`docs/hardware_architecture.md`](docs/hardware_architecture.md) | Haylou Watch 4S (`JL7012A7`) hardware teardown and comparison against Realtek-based models |
-| [`docs/firmware_teardown.md`](docs/firmware_teardown.md) | Full `JL7012A7` OTA firmware reverse engineering: cracked SFC flash crypto, silicon BOM, 16 MB NOR partitions, 40-thread RTOS table, BLE GATT ATT DB, `FE EA` framing & hidden capabilities |
+| [`docs/firmware_teardown.md`](docs/firmware_teardown.md) | Full `JL7012A7` OTA firmware reverse engineering: cracked SFC flash crypto, silicon BOM, 16 MB NOR partitions, 40-thread RTOS table, BLE GATT ATT DB, `FE EA` framing, safe-modification map & recovery evidence (§7), and the localized UI string table (§8) |
 | [`docs/haylou_watch4s_customizer_guide.md`](docs/haylou_watch4s_customizer_guide.md) | End-to-end watchface customization workflow and zero-brick safety analysis |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release history |
 
@@ -277,6 +306,8 @@ haylou-watch-studio/
 │   ├── dex_patcher_lib.py             # Pure-Python DEX parser & Dalvik bytecode assembler
 │   ├── apk_signer.py                  # Pure-Python 4-byte/4KB zipalign + v2/v3 APK signer
 │   ├── jieli_fw_unpacker.py           # Pure-Python JL701N .ufw/SFC firmware decrypter & GATT inspector
+│   ├── jieli_fw_repacker.py           # .ufw integrity audit, lossless repack, whole-string patch & tone routing
+│   ├── fw_string_table.py             # Read-only map of the 26-language UI label table in app.bin
 │   └── install_to_phone.bat           # One-click ADB APK installer
 ├── tests/
 │   └── test_watch4s.py                # Automated compiler, DEX/APK signer & security tests
