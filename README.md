@@ -235,8 +235,14 @@ python scripts/jieli_fw_repacker.py audit firmware.ufw
 # Prove the toolchain is lossless: repack unchanged app.bin -> byte-identical .ufw:
 python scripts/jieli_fw_repacker.py repack firmware.ufw --app firmware_work/unpacked/app.bin -o roundtrip.ufw
 
-# Map every localized UI label (412 rows x 26 languages) with edit capacity & sharing info:
-python scripts/fw_string_table.py firmware_work/unpacked/app.bin --csv firmware_work/ui_strings.csv
+# Map & audit every localized UI label (412 rows x 26 languages) with edit safety & anomaly checks:
+python scripts/fw_string_table.py firmware_work/unpacked/app.bin --audit --csv firmware_work/ui_strings.csv
+
+# Validate a localization edit plan offline (dry-run only; blocks suffix aliases & overflows):
+python scripts/fw_string_table.py firmware_work/unpacked/app.bin --plan edits.json
+
+# Cross-reference Watch 4S App* handlers against Haylou Fun's FE EA BLE opcodes (read-only):
+python scripts/fw_ble_catalog.py firmware_work/unpacked/app.bin --apk haylou-fun-v4-0-8.apk --json firmware_work/ble_catalog.json
 
 # List the 41 tone events and their pointer slots:
 python scripts/jieli_fw_repacker.py list-tones firmware.ufw
@@ -307,7 +313,8 @@ haylou-watch-studio/
 │   ├── apk_signer.py                  # Pure-Python 4-byte/4KB zipalign + v2/v3 APK signer
 │   ├── jieli_fw_unpacker.py           # Pure-Python JL701N .ufw/SFC firmware decrypter & GATT inspector
 │   ├── jieli_fw_repacker.py           # .ufw integrity audit, lossless repack, whole-string patch & tone routing
-│   ├── fw_string_table.py             # Read-only map of the 26-language UI label table in app.bin
+│   ├── fw_string_table.py             # Read-only 26-language UI string table mapper, safety auditor & dry-run planner
+│   ├── fw_ble_catalog.py              # Offline Watch 4S App* handler & CRREPA FE EA BLE opcode cross-referencer
 │   └── install_to_phone.bat           # One-click ADB APK installer
 ├── tests/
 │   └── test_watch4s.py                # Automated compiler, DEX/APK signer & security tests

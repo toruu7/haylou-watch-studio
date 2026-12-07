@@ -1675,5 +1675,137 @@ class BuiltinAssetResolutionTests(unittest.TestCase):
         self.assertGreater(b, 25)
 
 
+class FirmwareResearchToolsTests(unittest.TestCase):
+    """Offline tests for fw_string_table (--audit / --plan) and fw_ble_catalog (FE EA codec & probes)."""
+
+    @staticmethod
+    def _build_synthetic_localized_app() -> bytes:
+        import fw_string_table as fst
+
+        # Build a tiny synthetic app.bin with 3 localized 26-language rows:
+        #   row 0: "HIIP" (unique, standalone -> SAFE_UNIQUE)
+        #   row 1: "Start" (tail-merged suffix of "AppBandStart" -> BLOCKED_SUFFIX)
+        #   row 2: "Golf" (referenced twice -> SHARED_WARN)
+        buf = bytearray(b"\x00" * 0x1200)
+        cursor = 0x200
+
+        def put_str(s: str) -> int:
+            nonlocal cursor
+            off = cursor
+            raw = s.encode("utf-8") + b"\x00"
+            buf[off : off + len(raw)] = raw
+            cursor += len(raw)
+            return fst.APP_BASE_VA + off
+
+        # Shared non-Latin fillers that satisfy MIN_SCRIPT_HITS >= 4
+        sample_langs = {
+            "zh_Hans": "测试",
+            "ja": "テスト",
+            "ko": "테스트",
+            "de": "Test",
+            "fr": "Test",
+            "es": "Test",
+            "ar": "اختبار",
+            "ru": "Тест",
+            "zh_Hant": "測試",
+            "uk": "Тест",
+            "it": "Test",
+            "pt": "Test",
+            "nl": "Test",
+            "pl": "Test",
+            "hu": "Test",
+            "cs": "Test",
+            "sk": "Test",
+            "ms": "Test",
+            "th": "ทดสอบ",
+            "tr": "Test",
+            "vi": "Test",
+            "he": "בדיקה",
+            "id": "Test",
+            "fa": "آزمایش",
+            "bn": "পরীক্ষা",
+        }
+        lang_vas = {k: put_str(v) for k, v in sample_langs.items()}
+
+        va_hiip = put_str("HIIP")
+        va_band_start = put_str("AppBandStart")
+        va_start_suffix = va_band_start + len("AppBand")  # points directly into "Start" suffix!
+        va_golf = put_str("Golf")
+        # Extra reference to va_golf so refcount == 2
+        struct.pack_into("<I", buf, 0x100, va_golf)
+
+        # Write 3 contiguous 26-u32 rows starting at offset 0x800
+        table_off = 0x800
+        for row_idx, en_va in enumerate((va_hiip, va_start_suffix, va_golf)):
+            base = table_off + row_idx * fst.ROW_LEN * 4
+            struct.pack_into("<I", buf, base, en_va)
+            for k in range(1, fst.ROW_LEN):
+                struct.pack_into("<I", buf, base + k * 4, lang_vas[fst.LANGS[k]])
+        return bytes(buf)
+
+    def test_string_table_audit_and_safe_plan_guards(self):
+        import fw_string_table as fst
+
+        app = self._build_synthetic_localized_app()
+        rows = fst.find_rows(app)
+        self.assertEqual(len(rows), 3)
+
+        audit = fst.audit_rows(app, rows)
+        self.assertEqual(audit["safety_tiers"], {"SAFE_UNIQUE": 1, "SHARED_WARN": 1, "BLOCKED_SUFFIX": 1})
+        self.assertEqual(audit["suffix_aliases"][0]["en"], "Start")
+        self.assertEqual(audit["suffix_aliases"][0]["parent_string"], "AppBandStart")
+
+        # Valid safe unique edit (HIIP -> HIIT)
+        ok_plan = fst.plan_localization_edits(app, rows, [{"en": "HIIP", "lang": "en", "replace": "HIIT"}])
+        self.assertEqual(ok_plan[0]["status"], "OK")
+        patched = fst.apply_localization_plan(app, ok_plan)
+        self.assertEqual(len(patched), len(app))
+        self.assertEqual(fst.find_rows(patched)[0]["en"], "HIIT")
+
+        # Must reject BLOCKED_SUFFIX, unacknowledged SHARED_WARN, and UTF-8 overflow
+        bad_plan = fst.plan_localization_edits(app, rows, [
+            {"row": 1, "lang": "en", "replace": "Go"},
+            {"row": 2, "lang": "en", "replace": "Tour"},
+            {"row": 0, "lang": "en", "replace": "WAY_TOO_LONG"},
+        ])
+        self.assertEqual([p["status"] for p in bad_plan], ["REJECTED", "REJECTED", "REJECTED"])
+        self.assertIn("BLOCKED_SUFFIX", bad_plan[0]["reason"])
+        self.assertIn("SHARED_WARN", bad_plan[1]["reason"])
+        self.assertIn("exceeds", bad_plan[2]["reason"])
+        with self.assertRaises(ValueError):
+            fst.apply_localization_plan(app, bad_plan)
+
+        # Shared edit succeeds ONLY when explicitly acknowledged
+        ack_plan = fst.plan_localization_edits(app, rows, [{"row": 2, "lang": "en", "replace": "Club", "allow_shared": True}])
+        self.assertEqual(ack_plan[0]["status"], "OK")
+        self.assertEqual(fst.find_rows(fst.apply_localization_plan(app, ack_plan))[2]["en"], "Club")
+
+    def test_feea_packet_codec_and_handler_scanner(self):
+        import fw_ble_catalog as fbc
+
+        # Standard MTU=247 packet
+        pkt = fbc.build_feea_packet(0xB8, b"\x00\x02")
+        self.assertEqual(pkt, bytes([0xFE, 0xEA, 0x20, 0x07, 0xB8, 0x00, 0x02]))
+        cmd, payload = fbc.parse_feea_packet(pkt)
+        self.assertEqual((cmd, payload), (0xB8, b"\x00\x02"))
+
+        # Legacy MTU=20 packet header byte 0x10
+        pkt20 = fbc.build_feea_packet(0x52, b"", mtu=20)
+        self.assertEqual(pkt20, bytes([0xFE, 0xEA, 0x10, 0x05, 0x52]))
+        self.assertEqual(fbc.parse_feea_packet(pkt20), (0x52, b""))
+
+        # Synthetic app.bin scan detects App* handler and capability probe
+        synth = bytearray(b"\x00" * 0xA4000)
+        s_off = 0xA3500
+        synth[s_off : s_off + 29] = b"AppStartHealthMeasure %d %d\x00\x00"
+        struct.pack_into("<I", synth, 0x1000, fbc.APP_BASE_VA + s_off)
+        rep = fbc.scan_app_bin_handlers(bytes(synth))
+        self.assertEqual(rep["app_handler_count"], 1)
+        self.assertEqual(rep["app_handlers"][0]["symbol"], "AppStartHealthMeasure")
+        self.assertIn("0x1000", rep["app_handlers"][0]["code_xrefs"])
+        self.assertTrue(rep["capabilities"]["health_measure (0x68/6B/6D)"]["present"])
+        self.assertFalse(rep["capabilities"]["tap_to_wake (0x9C)"]["present"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -288,4 +288,47 @@ Mapped with [`scripts/fw_string_table.py`](../scripts/fw_string_table.py). This 
   - **Shared strings:** 143 English entries are referenced by more than one pointer, and an in-place edit changes every screen that uses them (`en_shared_refs` in the CSV).
   - **Suffix storage:** 31 are stored as the tail of a longer string (`suffix_of_other_string`). `patch-string` refuses those, because editing one would also change the longer string.
   - **Longer text:** needs a pointer redirect to new bytes. `app.bin` has no known free space for that, so it is out of scope.
-- **Stock translation bugs:** some stock translations are wrong in the vendor firmware itself. For example, the German column for "Meditation" reads "Wasserski fahren" (water skiing), while ru/ko/ar match.
+- **Safety distribution across the 412 English rows (`fw_string_table.py --audit`):**
+  - **`259` `SAFE_UNIQUE`** (standalone NUL-terminated strings referenced once).
+  - **`122` `SHARED_WARN`** (standalone strings reused by `>1` pointer slot; editing changes every screen referencing them).
+  - **`31` `BLOCKED_SUFFIX`** (linker tail-merged onto a longer string; **must never be edited in place**). Notably, the linker tail-merged several UI labels directly onto RTOS/code strings — e.g. row `66` `"Start"` is the suffix of `"AppBandStart"`, row `73` `"Sleep"` is the suffix of `"xMotorSleep"`, and row `35` `"Vibrate"` is the suffix of Hungarian `"Gomb Vibrate"`.
+- **Dry-run edit planning:** Use `python scripts/fw_string_table.py app.bin --plan edits.json` to validate any JSON list of `{row|en, lang, replace, allow_shared?}` edits offline — it rejects `BLOCKED_SUFFIX`, byte-length overflows, duplicate offsets, and unacknowledged `SHARED_WARN` pointers before any bytes are touched.
+- **Stock translation & spelling bugs:**
+  - Row `359`: English spells `"HIIT"` as **`"HIIP"`** (while German and Bengali both have `"HIIT"`).
+  - Row `320` (`"Meditation"`): German reads `"Wasserski fahren"` (water skiing), while `ru`/`ko`/`ar`/`bn` match.
+  - Row `395` (`"Indoor Ice Skating"`): German reads `"Eishockey"` (ice hockey).
+  - Row `284` (`"Skip"`, jump rope): German reads `"Seilhüpfen"`, while Bengali reads `"এড়িয়ে যাওয়া"` ("skip/ignore").
+  - `11` English labels contain hardcoded multi-space padding used for manual line wrapping on the round display.
+
+---
+
+## 9. Offline `FE EA` BLE Command & Capability Cross-Reference
+
+Reproducible with [`scripts/fw_ble_catalog.py`](../scripts/fw_ble_catalog.py) (100% read-only on your own decrypted `app.bin` and optional local Haylou Fun `v4.0.8` APK).
+
+### 9.1 `app.bin` BLE Dispatcher Anchors & `App*` Handlers
+- **83 unique `App*` handler/log symbols** identified in non-UI sections of `app.bin`, clustered around the MoYoung BLE command module (`0x043000..0x04C000`):
+  - `AppDataProc usLen = %d` (`0x0f4811`), `usCmd = %d` (`0x0f0c07`), `moy_vendor_ble_cmd_parser===cmd===============0x%x` (`0x101501`), `prvAttReadHandler` (`0x0a3ef2`, xref `0x009DBE`).
+  - Watchface slot manager: `before AppDeleteUdtMultityFlag t->faceList[%d].udtId` (`0x103951`, xref `0x048342`), `AppCoverFirstUdtMultity udtId = %d` (`0x0f8577`), `AppGetDiyLogoInfo` (`0x0a4393`, xref `0x00F968`).
+  - Runtime hardware triggers already built into stock firmware: `AppStartHealthMeasure %d %d %d` (`0x0a47c0`, xref `0x017E18`), `AppGoToView ulViewID = %d` (`0x0a4735`, xref `0x017B72`), `AppSetMusicPlaying data[0] = %d` (`0x0f7db0`, xref `0x049C74`), `AppMotorBeginRock` / `usRockTime` (`0x0f21f9` / xref `0x04BF0E`), `AppAddPostcard` (`0x0f3106`), `AppBtBleGetBtName` (`0x0f4dfe`, xref `0x049192`), `prvContactBleCmd` (`0x0f531a`), `AppCmdDelAlarm` (`0x0f6ed0`).
+
+### 9.2 CRREPA SDK (`113` Opcodes) vs. Watch 4S Firmware Support
+Cross-referencing `Lcom/crrepa/f/c2;->a(I[B)[B` in Haylou Fun (`113` raw `FE EA` opcodes, `114` `CRPBleConnection` methods invoked by `CrpWatchControl`) against `app.bin` identifies which runtime BLE features can be called safely from a companion app (like **VeloPulse**) **without ever modifying watch firmware**:
+
+| `FE EA` Opcode (`pData[4]`) | Sub (`pData[5]`) | CRREPA SDK Method(s) | Watch 4S `app.bin` Status |
+| :--- | :--- | :--- | :--- |
+| `0x44` / `0x7B` / `0x67` | `—` / `0x0C–0x0D` | `sendSongTitle`, `sendLyrics`, `setMusicPlayerState`, `sendCurrentVolume` | **Present** (`AppSetMusicPlaying`, `bt_set_music_device_volume`) |
+| `0x47` / `0x52` / `0x62` | `—` / `0xFF` | `sendCustomMessage`, `findDevice`, `startFindPhone` | **Present** (`AppNotifyMsg`, `tone/find.*`) |
+| `0x59` / `0x5C` / `0x5D` | `0x02` | `queryStepsCategory`, `queryCaloriesCategory`, `queryDistanceCategory` | **Present** (verified live on Watch 4S) |
+| `0x68` / `0x6B` / `0x6D` | `0xFF` | `startMeasureDynamicRate`, `startMeasureBloodOxygen`, `startMeasureOnceHeartRate` | **Present** (`AppStartHealthMeasure`, `vc30fx_sc`) |
+| `0x71` / `0x72` / `0x73` | `—` | `sendDoNotDistrubTime`, `sendQuickViewTime`, `sendSedentaryReminderPeriod` | **Present** (verified live on Watch 4S) |
+| `0x94` | `—` | `sendBatterySaving` (Low Power Mode) | **Present** (`Low Power Mode` UI + `tone/low_power.*`) |
+| `0xB0` | `0x01`, `0x04`, `0x11` | `sendSOSContacts`, `enableSOS`, `sendWatchFaceLayout` | **Present** (`SosFunctionSwitchState`, `pSosContact`) |
+| `0xB2` / `0xB3` | `0x02`/`0x0D`, `0x01`/`0x04` | `queryTraining`, `sendPhoneTrainingInfo`, `queryGpsDetail`, `sendLocalLocation` | **Present** (`AppStartSports`, `gnssBleRequestRefLocation`) |
+| `0xB4` | `0x04`, `0x11`, `0x13`, `0x1E–0x26` | `deleteWatchFace`, `sendJieliWatchFaceId`, `deleteJieliWatchFace`, `queryWatchFaceLayout` | **Present** (`AppDeleteUdtMultityFlag`, `AppCoverFirstUdtMultity`) |
+| `0xB8` | `0x00` | `sendVibrationStrength` | **Present** (`AppMotorBeginRock`, `usRockTime`, `xMotor`) |
+| `0xB9` | `0x00`–`0xFF` | Alarms, E-Cards (`AppAddPostcard`), Calendar (`g_curCalendarCount`), Stress (`xRelaxStressTimeList`), Daily Goals | **Present** (55 SDK sub-commands; Stock/HRV sub-commands absent) |
+| `0xBA` | `0x03` | `querySupportDeviceRename`, `sendNewDeviceName` | **Present** (`AppBtBleGetBtName`) |
+| `0xBC` | `0x00`, `0x01` | `querySupportGomore`, `sendGomoreKey`, `queryHistoryNapSleep` | **Present** (`[GOMORE LOG]`, `AppGetCurSleepType`) |
+| `0xF2` | `0x02` | `sendContact` | **Present** (`prvContactBleCmd`, `AppContactDelete`) |
+| `0x9C` / `0x78` / `0x95` / `0xB7` | `—` | `sendTapToWakeState`, `sendBreathingLight`, `queryHrv`, `queryLocalVideoInfo`/`deleteMusic` | **Absent** (`0` firmware strings; SDK-only for other models) |
