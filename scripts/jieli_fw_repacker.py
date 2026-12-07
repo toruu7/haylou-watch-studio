@@ -526,10 +526,23 @@ def main() -> int:
             ap.error(f"Replacement ({len(rep_b)} B) cannot be longer than target ({len(find_b)} B)")
         rep_padded = rep_b + b"\x00" * (len(find_b) - len(rep_b))
         app_bytes = _extract_app_from_ufw(raw, sfc_key=args.sfc_key)
-        count = app_bytes.count(find_b)
+        # Match whole NUL-terminated strings only. A raw substring replace would also rewrite
+        # longer labels containing the text and any matching bytes inside code or tables.
+        hits = []
+        pos = app_bytes.find(b"\x00" + find_b + b"\x00")
+        while pos >= 0:
+            hits.append(pos + 1)
+            pos = app_bytes.find(b"\x00" + find_b + b"\x00", pos + 1)
+        count = len(hits)
         if count == 0:
-            raise RuntimeError(f"String {args.find!r} not found in decrypted app.bin")
-        patched_app = app_bytes.replace(find_b, rep_padded)
+            raise RuntimeError(
+                f"No whole string {args.find!r} in decrypted app.bin (it may only exist inside a longer "
+                "string; check with scripts/fw_string_table.py --find)"
+            )
+        patched_app = bytearray(app_bytes)
+        for start in hits:
+            patched_app[start : start + len(find_b)] = rep_padded
+        patched_app = bytes(patched_app)
         repacked, info = repack_ufw_container(raw, app_replacements={"app.bin": patched_app}, sfc_key=args.sfc_key)
         with open(args.out, "wb") as f:
             f.write(repacked)

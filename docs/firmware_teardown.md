@@ -267,7 +267,25 @@ None of these ship inside the code OTA (`app.bin`); they are separate partitions
 ```
 jieli_fw_repacker.py audit        <ufw>                      # integrity + signature check
 jieli_fw_repacker.py repack       <ufw> --app app.bin -o out # reinsert modified app.bin
-jieli_fw_repacker.py patch-string <ufw> --find … --replace … -o out
+jieli_fw_repacker.py patch-string <ufw> --find … --replace … -o out  # whole strings only, ≤ original length
 jieli_fw_repacker.py list-tones   <ufw>                      # enumerate 41 tone slots + pointer slots
 jieli_fw_repacker.py swap-tone    <ufw> …                    # reroute a tone event
+fw_string_table.py                app.bin --csv out.csv      # map localized UI rows (read-only)
 ```
+
+`patch-string` matches whole NUL-terminated strings only. Earlier versions did a raw substring replace across all of `app.bin`, so `--find "Steps"` would also have rewritten "Total Steps", "Steps/min" and any matching bytes in code. Verified after the fix: patching `Total Steps` → `All Steps` changes exactly the 11 bytes of that string, and the result re-unpacks with a valid CRC16.
+
+---
+
+## 8. Offline Exploration: Localized UI String Table
+
+Mapped with [`scripts/fw_string_table.py`](../scripts/fw_string_table.py). This is read-only: it never writes `app.bin`.
+
+- **Layout:** each on-screen label is a **row of 26 `u32` pointers**, one per language, English first. The column order is `en, zh_Hans, ja, ko, de, fr, es, ar, ru, zh_Hant, uk, it, pt, nl, pl, hu, cs, sk, ms, th, tr, vi, he, id, fa, bn`. Rows are 104 bytes apart and spread across `app.bin+0x0D8xxx`–`0x116xxx`, grouped per screen.
+- **Count:** **412 localized rows** detected. A row is accepted only when English is ASCII and at least 4 of the zh/ko/ar/ru/th/he/bn columns are in their expected script.
+- **Edit constraints for an English label:**
+  - **Length:** the new text must fit in the original byte length. Strings are packed with a single NUL, so there is no slack.
+  - **Shared strings:** 143 English entries are referenced by more than one pointer, and an in-place edit changes every screen that uses them (`en_shared_refs` in the CSV).
+  - **Suffix storage:** 31 are stored as the tail of a longer string (`suffix_of_other_string`). `patch-string` refuses those, because editing one would also change the longer string.
+  - **Longer text:** needs a pointer redirect to new bytes. `app.bin` has no known free space for that, so it is out of scope.
+- **Stock translation bugs:** some stock translations are wrong in the vendor firmware itself. For example, the German column for "Meditation" reads "Wasserski fahren" (water skiing), while ru/ko/ar match.
