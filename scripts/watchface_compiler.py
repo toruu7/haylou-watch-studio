@@ -23,6 +23,7 @@ into a native Watch 4S ARGB565-RLE `.bin` file with multiple independent digit f
 
 from __future__ import annotations
 
+import functools
 import math
 import os
 import struct
@@ -1014,6 +1015,268 @@ def build_bluetooth_assets(bt_cfg):
         "disconnected": sp_disc,
         "connected": sp_conn,
         "preview_connected": bool(bt_cfg.get("preview_connected", True)),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Galaxy Watch 6 "Fluid Number" Circular 4-Quadrant Engine (Multi-DT `01 02`)
+# --------------------------------------------------------------------------- #
+
+FLUID_COLORWAY_PRESETS = {
+    "acid_lime": {
+        "title": "Fluid Number · Acid Lime",
+        "bg": "#000000", "bg2": "#000000",
+        "color": "#C8F032", "color2": "#C8F032",
+    },
+    "ice_cyan": {
+        "title": "Fluid Number · Ice Cyan",
+        "bg": "#000000", "bg2": "#000000",
+        "color": "#74ECFF", "color2": "#74ECFF",
+    },
+    "warm_cream": {
+        "title": "Fluid Number · Warm Cream",
+        "bg": "#000000", "bg2": "#000000",
+        "color": "#F6EFE0", "color2": "#F6EFE0",
+    },
+    "sunset_coral": {
+        "title": "Fluid Number · Sunset Coral",
+        "bg": "#0A0810", "bg2": "#0A0810",
+        "color": "#FF5E3A", "color2": "#FFD166",
+    },
+    "cyber_violet": {
+        "title": "Fluid Number · Cyber Violet",
+        "bg": "#060A14", "bg2": "#060A14",
+        "color": "#A78BFA", "color2": "#38BDF8",
+    },
+    "inverted_lime": {
+        "title": "Fluid Number · Inverted Lime",
+        "bg": "#C8F032", "bg2": "#C8F032",
+        "color": "#0B0D12", "color2": "#0B0D12",
+    },
+}
+
+
+def _resolve_fluid_font_path(font_path=None):
+    """Resolve user-chosen font or best bold high-contrast display serif for Fluid Number."""
+    if font_path:
+        resolved = _resolve_builtin_font_path(font_path) or font_path
+        if isinstance(resolved, str) and os.path.isfile(resolved):
+            return resolved
+    win_candidates = (
+        r"C:\Windows\Fonts\BERNHC.TTF",
+        r"C:\Windows\Fonts\BOD_BLAR.TTF",
+        r"C:\Windows\Fonts\ELEPHNT.TTF",
+        r"C:\Windows\Fonts\COOPBL.TTF",
+        r"C:\Windows\Fonts\georgiab.ttf",
+        r"C:\Windows\Fonts\timesbd.ttf",
+        r"C:\Windows\Fonts\impact.ttf",
+    )
+    nix_candidates = (
+        "/System/Library/Fonts/Supplemental/Bodoni 72.ttc",
+        "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+    )
+    for cand in win_candidates + nix_candidates:
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def _asymmetric_elliptical_inverse(X, Y, a=0.28):
+    """
+    Exact closed-form inverse of generalized elliptical square-to-disk mapping:
+      X = u * sqrt(1 - a * v^2),   Y = v * sqrt(1 - (1 - a) * u^2)
+    Maps every outer edge of the 4 quadrants onto the exact round bezel while keeping
+    the center cross straight and vertical stems upright & bold.
+    """
+    b = max(0.05, 1.0 - a)
+    rm = math.hypot(X, Y)
+    if rm > 1.0:
+        Xc, Yc = X / rm, Y / rm
+        extra = rm - 1.0
+    else:
+        Xc, Yc = X, Y
+        extra = 0.0
+    X2, Y2 = Xc * Xc, Yc * Yc
+    B = 1.0 + b * X2 - a * Y2
+    disc = max(0.0, B * B - 4.0 * b * X2)
+    p = max(0.0, min(1.0, (B - math.sqrt(disc)) / (2.0 * b)))
+    q = max(0.0, min(1.0, Y2 / max(1e-7, 1.0 - b * p)))
+    u = math.copysign(math.sqrt(p), Xc) if Xc != 0.0 else 0.0
+    v = math.copysign(math.sqrt(q), Yc) if Yc != 0.0 else 0.0
+    if extra > 0.0:
+        u *= (1.0 + extra * 1.35)
+        v *= (1.0 + extra * 1.35)
+    return u, v
+
+
+@functools.lru_cache(maxsize=64)
+def _build_fluid_quadrant_mesh_cached(quad, radius_q, gap_x_q, gap_y_q, a_q, bulge_q, sw_s, sh_s, moat=48, grid_n=24):
+    """Precompute C-speed Pillow MESH geometry + circular bezel clip mask for a quadrant."""
+    qw, qh = CX, CY  # 233 x 233
+    ox = 0 if quad in (0, 2) else CX
+    oy = 0 if quad in (0, 1) else CY
+    radius = radius_q / 2.0
+    gap_x = gap_x_q / 2.0
+    gap_y = gap_y_q / 2.0
+    a = a_q / 100.0
+    bulge = bulge_q / 100.0
+
+    S = 2
+    ow, oh = qw * S, qh * S
+    xs = [int(round(i * ow / grid_n)) for i in range(grid_n + 1)]
+    ys = [int(round(j * oh / grid_n)) for j in range(grid_n + 1)]
+    gx_n = gap_x / radius
+    gy_n = gap_y / radius
+
+    def src_pt(ix, iy):
+        px = ox + ix / S
+        py = oy + iy / S
+        dx = (px - CX) / radius
+        dy = (py - CY) / radius
+        if bulge != 0.0:
+            r = math.hypot(dx, dy)
+            if r > 1e-6:
+                rc = min(r, 1.35)
+                sc = (rc * (1.0 - bulge * (1.0 - min(rc * rc, 1.0)))) / r
+                dx, dy = dx * sc, dy * sc
+        u, v = _asymmetric_elliptical_inverse(dx, dy, a=a)
+        lu = (u + 1.0) / max(1e-5, 1.0 - gx_n) if quad in (0, 2) else (u - gx_n) / max(1e-5, 1.0 - gx_n)
+        lv = (v + 1.0) / max(1e-5, 1.0 - gy_n) if quad in (0, 1) else (v - gy_n) / max(1e-5, 1.0 - gy_n)
+        return (moat + lu * (sw_s - 1), moat + lv * (sh_s - 1))
+
+    pts = [[src_pt(xs[i], ys[j]) for i in range(grid_n + 1)] for j in range(grid_n + 1)]
+    mesh = []
+    for j in range(grid_n):
+        for i in range(grid_n):
+            box = (xs[i], ys[j], xs[i + 1], ys[j + 1])
+            nw, sw_p, se, ne = pts[j][i], pts[j + 1][i], pts[j + 1][i + 1], pts[j][i + 1]
+            mesh.append((box, (nw[0], nw[1], sw_p[0], sw_p[1], se[0], se[1], ne[0], ne[1])))
+
+    circ = Image.new("L", (ow, oh), 0)
+    cd = ImageDraw.Draw(circ)
+    cx_l, cy_l, r_s = (CX - ox) * S, (CY - oy) * S, radius * S
+    cd.ellipse((cx_l - r_s, cy_l - r_s, cx_l + r_s, cy_l + r_s), fill=255)
+    gx_s, gy_s = int(round(gap_x * S)), int(round(gap_y * S))
+    if quad in (0, 2):
+        cd.rectangle((ow - gx_s, 0, ow, oh), fill=0)
+    else:
+        cd.rectangle((0, 0, gx_s, oh), fill=0)
+    if quad in (0, 1):
+        cd.rectangle((0, oh - gy_s, ow, oh), fill=0)
+    else:
+        cd.rectangle((0, 0, ow, gy_s), fill=0)
+
+    return tuple(mesh), circ
+
+
+@functools.lru_cache(maxsize=256)
+def _render_fluid_flat_digit_cached(digit, font_key, fill_w=280, fill_h=300):
+    font = load_font(font_key or None, 380)
+    tmp = Image.new("L", (760, 760), 0)
+    ImageDraw.Draw(tmp).text((190, 95), str(digit), font=font, fill=255)
+    bb = tmp.getbbox()
+    if not bb:
+        return Image.new("L", (fill_w, fill_h), 0)
+    inner = tmp.crop(bb).resize((fill_w - 4, fill_h - 4), Image.Resampling.LANCZOS)
+    out = Image.new("L", (fill_w, fill_h), 0)
+    out.paste(inner, (2, 2))
+    return out
+
+
+@functools.lru_cache(maxsize=256)
+def _render_fluid_quadrant_mask_cached(digit, quad, font_key, radius_q, gap_x_q, gap_y_q, a_q, bulge_q):
+    moat = 48
+    flat = _render_fluid_flat_digit_cached(digit, font_key, 280, 300)
+    padded = Image.new("L", (280 + moat * 2, 300 + moat * 2), 0)
+    padded.paste(flat, (moat, moat))
+    mesh, circ = _build_fluid_quadrant_mesh_cached(quad, radius_q, gap_x_q, gap_y_q, a_q, bulge_q, 280, 300, moat, 24)
+    ow, oh = CX * 2, CY * 2
+    warped_hi = padded.transform((ow, oh), Image.Transform.MESH, mesh, resample=Image.Resampling.BICUBIC)
+    out_hi = Image.composite(warped_hi, Image.new("L", (ow, oh), 0), circ)
+    return out_hi.resize((CX, CY), Image.Resampling.LANCZOS)
+
+
+def _colorize_fluid_mask(mask_l, col_rgb, rle_clean=False):
+    if rle_clean:
+        # Crisp anti-aliased edge while eliminating invisible alpha noise for compact Watch 4S RLE
+        mask_l = mask_l.point([0 if v < 14 else (255 if v > 242 else v) for v in range(256)])
+    im = Image.new("RGBA", mask_l.size, (*col_rgb, 255))
+    im.putalpha(mask_l)
+    return im
+
+
+def build_fluid_number_assets(clk_cfg, preview_only=False):
+    """
+    Build 4 quadrant-warped digit tables (`dtH1`, `dtH0`, `dtM1`, `dtM0`) for Watch 4S `01 02`.
+    Every quadrant conforms smoothly to the round AMOLED bezel and supports completely custom
+    colors (unified, per-row Hours/Minutes, or independent 4-corner custom colors!).
+    """
+    font_key = _resolve_fluid_font_path(clk_cfg.get("font_path")) or ""
+    radius = max(170.0, min(230.0, float(clk_cfg.get("fluid_radius", 221.0))))
+    gap = max(2.0, min(20.0, float(clk_cfg.get("spacing", 7.0))))
+    gap_x = max(2.0, min(20.0, float(clk_cfg.get("fluid_gap_x", gap))))
+    gap_y = max(2.0, min(20.0, float(clk_cfg.get("fluid_gap_y", gap))))
+    a_val = max(0.15, min(0.50, float(clk_cfg.get("fluid_warp", 28)) / 100.0))
+    bulge = max(-0.10, min(0.25, float(clk_cfg.get("fluid_bulge", 6)) / 100.0))
+
+    radius_q = int(round(radius * 2))
+    gap_x_q = int(round(gap_x * 2))
+    gap_y_q = int(round(gap_y * 2))
+    a_q = int(round(a_val * 100))
+    bulge_q = int(round(bulge * 100))
+
+    c_top = _safe_hex_rgb(clk_cfg.get("color", "#C8F032"), (200, 240, 50))
+    c_bot = _safe_hex_rgb(clk_cfg.get("color2") or clk_cfg.get("color", "#C8F032"), c_top)
+    if clk_cfg.get("fluid_quad_colors"):
+        q_cols = [
+            _safe_hex_rgb(clk_cfg.get("fluid_h1_color") or clk_cfg.get("color", "#C8F032"), c_top),
+            _safe_hex_rgb(clk_cfg.get("fluid_h0_color") or clk_cfg.get("color", "#C8F032"), c_top),
+            _safe_hex_rgb(clk_cfg.get("fluid_m1_color") or clk_cfg.get("color2") or clk_cfg.get("color", "#C8F032"), c_bot),
+            _safe_hex_rgb(clk_cfg.get("fluid_m0_color") or clk_cfg.get("color2") or clk_cfg.get("color", "#C8F032"), c_bot),
+        ]
+    else:
+        q_cols = [c_top, c_top, c_bot, c_bot]
+
+    coords = [(0, 0), (CX, 0), (0, CY), (CX, CY)]
+
+    raw_pt = str(clk_cfg.get("fluid_preview_time", "10:08")).strip()
+    try:
+        ph_s, pm_s = raw_pt.split(":")
+        prev_digits = [int(ph_s) // 10 % 10, int(ph_s) % 10, int(pm_s) // 10 % 10, int(pm_s) % 10]
+    except Exception:
+        prev_digits = [1, 0, 0, 8]
+
+    if preview_only:
+        preview_sprites = []
+        for q, dv in enumerate(prev_digits):
+            m = _render_fluid_quadrant_mask_cached(dv, q, font_key, radius_q, gap_x_q, gap_y_q, a_q, bulge_q)
+            preview_sprites.append(_colorize_fluid_mask(m, q_cols[q], rle_clean=False))
+        return {"preview_sprites": preview_sprites, "coords": coords}
+
+    empty_q = Image.new("RGBA", (CX, CY), (0, 0, 0, 0))
+    # Active digits per slot (uniform 233x233 across all 10 entries in each table for 100% LS26 compliance):
+    #   H1: 0..2, H0: 0..9, M1: 0..5, M0: 0..9
+    active_ranges = (range(3), range(10), range(6), range(10))
+    tables = []
+    for q in range(4):
+        tbl = []
+        act = active_ranges[q]
+        for d in range(10):
+            if d in act:
+                m = _render_fluid_quadrant_mask_cached(d, q, font_key, radius_q, gap_x_q, gap_y_q, a_q, bulge_q)
+                tbl.append(_colorize_fluid_mask(m, q_cols[q], rle_clean=True))
+            else:
+                tbl.append(empty_q)
+        tables.append(tbl)
+
+    return {
+        "h1_digits": tables[0],
+        "h0_digits": tables[1],
+        "m1_digits": tables[2],
+        "m0_digits": tables[3],
+        "coords": coords,
     }
 
 
@@ -2421,19 +2684,24 @@ def _render_scene(config, anim_frame_idx=0, sec_val=35, blink_on=True, prebuilt_
         elif token == "clock":
             clk_cfg = config.get("digital_clock", {})
             if clk_cfg.get("enabled"):
-                digits, coords, cwh, colon_info = build_digital_clock_assets(clk_cfg)
-                for dval, (dx, dy) in zip([1, 0, 1, 0], coords):
-                    comp.paste(digits[dval], (dx, dy), digits[dval])
-                if colon_info and blink_on:
-                    col_x, col_y, col_sp = colon_info
-                    comp.paste(col_sp, (col_x, col_y), col_sp)
-                if clk_cfg.get("show_seconds"):
-                    s_digits, s_coords, _ = build_seconds_assets(clk_cfg, coords, cwh)
-                    for dval, (dx, dy) in zip([sec_val // 10, sec_val % 10], s_coords):
-                        comp.paste(s_digits[dval], (dx, dy), s_digits[dval])
-                ampm = build_ampm_assets(clk_cfg, coords, cwh)
-                if ampm:
-                    comp.paste(ampm["am"], (ampm["x"], ampm["y"]), ampm["am"])
+                if clk_cfg.get("layout") == "fluid_number":
+                    fa = build_fluid_number_assets(clk_cfg, preview_only=True)
+                    for sp, (dx, dy) in zip(fa["preview_sprites"], fa["coords"]):
+                        comp.alpha_composite(sp, (dx, dy))
+                else:
+                    digits, coords, cwh, colon_info = build_digital_clock_assets(clk_cfg)
+                    for dval, (dx, dy) in zip([1, 0, 1, 0], coords):
+                        comp.paste(digits[dval], (dx, dy), digits[dval])
+                    if colon_info and blink_on:
+                        col_x, col_y, col_sp = colon_info
+                        comp.paste(col_sp, (col_x, col_y), col_sp)
+                    if clk_cfg.get("show_seconds"):
+                        s_digits, s_coords, _ = build_seconds_assets(clk_cfg, coords, cwh)
+                        for dval, (dx, dy) in zip([sec_val // 10, sec_val % 10], s_coords):
+                            comp.paste(s_digits[dval], (dx, dy), s_digits[dval])
+                    ampm = build_ampm_assets(clk_cfg, coords, cwh)
+                    if ampm:
+                        comp.paste(ampm["am"], (ampm["x"], ampm["y"]), ampm["am"])
 
         elif token == "telemetry":
             telem_cfg = config.get("telemetry", {})
@@ -2650,7 +2918,11 @@ def _pack_watchface_binary(*, has_anim_header, digit_tables, layout_items, prev_
             opcodes_used.append(0x2E)
         elif kind == "clock":
             dt = item["dt"]
-            out[p : p + 6] = bytes([0x01, 0x02, dt, dt, dt, dt])
+            dt_h1 = item.get("dt_h1", dt)
+            dt_h0 = item.get("dt_h0", dt)
+            dt_m1 = item.get("dt_m1", dt)
+            dt_m0 = item.get("dt_m0", dt)
+            out[p : p + 6] = bytes([0x01, 0x02, dt_h1, dt_h0, dt_m1, dt_m0])
             for idx, (cx, cy) in enumerate(item["coords"]):
                 struct.pack_into("<HH", out, p + 6 + idx * 4, cx, cy)
             if off_val:
@@ -3073,29 +3345,47 @@ def compile_config_to_bin(config, out_bin_path, save_preview_path=None):
             elif token == "clock":
                 clk_cfg = config.get("digital_clock", {})
                 if clk_cfg.get("enabled"):
-                    c_digits, c_coords, c_wh, colon_info = build_digital_clock_assets(clk_cfg)
-                    clk_dt = add_digit_table(c_digits)
-                    clk_item = {"kind": "clock", "dt": clk_dt, "coords": c_coords, "colon_blob": None}
-                    if colon_info:
-                        col_x, col_y, col_sp = colon_info
-                        clk_item.update({
-                            "colon_x": col_x, "colon_y": col_y,
-                            "colon_w": col_sp.width, "colon_h": col_sp.height,
-                            "colon_blob": encode_image_rle_argb565(col_sp),
-                        })
-                    layout_items.append(clk_item)
-                    if clk_cfg.get("show_seconds"):
-                        s_digits, s_coords, _ = build_seconds_assets(clk_cfg, c_coords, c_wh)
-                        sec_dt = add_digit_table(s_digits)
-                        layout_items.append({"kind": "two_digit", "op": 0x18, "dt": sec_dt, "coords": s_coords})
-                    ampm = build_ampm_assets(clk_cfg, c_coords, c_wh)
-                    if ampm:
+                    if clk_cfg.get("layout") == "fluid_number":
+                        fa = build_fluid_number_assets(clk_cfg, preview_only=False)
+                        dt_h1 = add_digit_table(fa["h1_digits"])
+                        dt_h0 = add_digit_table(fa["h0_digits"])
+                        dt_m1 = add_digit_table(fa["m1_digits"])
+                        dt_m0 = add_digit_table(fa["m0_digits"])
                         layout_items.append({
-                            "kind": "ampm", "x": ampm["x"], "y": ampm["y"], "w": ampm["w"], "h": ampm["h"],
-                            "blob0": encode_image_rle_argb565(ampm["am"]),
-                            "blob1": encode_image_rle_argb565(ampm["pm"]),
+                            "kind": "clock",
+                            "dt": dt_h0,
+                            "dt_h1": dt_h1,
+                            "dt_h0": dt_h0,
+                            "dt_m1": dt_m1,
+                            "dt_m0": dt_m0,
+                            "coords": fa["coords"],
+                            "colon_blob": None,
                         })
-                    has_dynamic_widget = True
+                        has_dynamic_widget = True
+                    else:
+                        c_digits, c_coords, c_wh, colon_info = build_digital_clock_assets(clk_cfg)
+                        clk_dt = add_digit_table(c_digits)
+                        clk_item = {"kind": "clock", "dt": clk_dt, "coords": c_coords, "colon_blob": None}
+                        if colon_info:
+                            col_x, col_y, col_sp = colon_info
+                            clk_item.update({
+                                "colon_x": col_x, "colon_y": col_y,
+                                "colon_w": col_sp.width, "colon_h": col_sp.height,
+                                "colon_blob": encode_image_rle_argb565(col_sp),
+                            })
+                        layout_items.append(clk_item)
+                        if clk_cfg.get("show_seconds"):
+                            s_digits, s_coords, _ = build_seconds_assets(clk_cfg, c_coords, c_wh)
+                            sec_dt = add_digit_table(s_digits)
+                            layout_items.append({"kind": "two_digit", "op": 0x18, "dt": sec_dt, "coords": s_coords})
+                        ampm = build_ampm_assets(clk_cfg, c_coords, c_wh)
+                        if ampm:
+                            layout_items.append({
+                                "kind": "ampm", "x": ampm["x"], "y": ampm["y"], "w": ampm["w"], "h": ampm["h"],
+                                "blob0": encode_image_rle_argb565(ampm["am"]),
+                                "blob1": encode_image_rle_argb565(ampm["pm"]),
+                            })
+                        has_dynamic_widget = True
 
             elif token == "telemetry":
                 if has_telem:

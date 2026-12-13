@@ -834,7 +834,8 @@
             <div class="gs-step"><b>4 · Install on watch</b><span>In Haylou Fun, open Dial Center and tap Sync on any free cloud dial.</span></div>
           </div>
           <div class="gs-actions">
-            <button class="btn btn-primary btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('tactical_hud')">Explore Watch 4S HUD</button>
+            <button class="btn btn-primary btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('fluid_acid_lime')">Try Fluid Number</button>
+            <button class="btn btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('tactical_hud')">Explore Watch 4S HUD</button>
             <button class="btn btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('rs5_tactical_hud')">Try Haylou RS5 Square HUD</button>
             <button class="btn btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('omni_tap')">Try Tap-to-Switch Omnitrix</button>
             <button class="btn btn-sm" type="button" onclick="dismissOnboarding(); newWatchface(); applyTemplate('pure')">Start with a photo</button>
@@ -890,6 +891,10 @@
           </div>
           <div class="tpl-group-label"><span>All Templates · Watch 4S &amp; RS5</span></div>
           <div class="tpl-list">
+            <button class="tpl-btn" onclick="applyTemplate('fluid_acid_lime')">Fluid Number · Acid Lime <span class="tpl-swatch" style="background:linear-gradient(135deg,#000000 48%,#c8f032 48%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('fluid_ice_cyan')">Fluid Number · Ice Cyan <span class="tpl-swatch" style="background:linear-gradient(135deg,#000000 48%,#74ecff 48%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('fluid_warm_cream')">Fluid Number · Warm Cream <span class="tpl-swatch" style="background:linear-gradient(135deg,#000000 48%,#f6efe0 48%)"></span></button>
+            <button class="tpl-btn" onclick="applyTemplate('fluid_sunset_coral')">Fluid Number · Two-Tone Coral <span class="tpl-swatch" style="background:linear-gradient(135deg,#ff5e3a 50%,#ffd166 50%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('seiko_presage')">Seiko Presage · Mockingbird <span class="tpl-swatch" style="background:linear-gradient(135deg,#0f5c3a 55%,#dfc173 55%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('seiko_prospex_padi')">Seiko Prospex · PADI Diver <span class="tpl-swatch" style="background:linear-gradient(135deg,#1d2e3d 55%,#c4d67c 55%)"></span></button>
             <button class="tpl-btn" onclick="applyTemplate('montrex_avanti_fungus')">Montrex Avanti · Fungus Patina <span class="tpl-swatch" style="background:linear-gradient(135deg,#e2dfc8 42%,#48a87e 42%,#48a87e 72%,#b8cc48 72%)"></span></button>
@@ -1295,10 +1300,51 @@
             </div>
             <div class="prop-row">
               <label>Layout</label>
-              <select id="clkLayout" onchange="schedulePreview()">
+              <select id="clkLayout" onchange="syncClockUI(); schedulePreview();">
                 <option value="horizontal">Horizontal (HH:MM)</option>
                 <option value="stacked">Stacked Vertical (HH / MM)</option>
+                <option value="fluid_number">Fluid Number (Circular 4-Quad)</option>
               </select>
+            </div>
+            <div id="clkFluidBox" class="sub-box" style="display:none;">
+              <div style="font-size:11.5px; font-weight:600; color:#fff;">Fluid Number · Custom Colors &amp; Warp</div>
+              <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                <button type="button" class="btn btn-xs" onclick="applyFluidColorway('acid_lime')">Acid Lime</button>
+                <button type="button" class="btn btn-xs" onclick="applyFluidColorway('ice_cyan')">Ice Cyan</button>
+                <button type="button" class="btn btn-xs" onclick="applyFluidColorway('warm_cream')">Warm Cream</button>
+                <button type="button" class="btn btn-xs" onclick="applyFluidColorway('sunset_coral')">Sunset</button>
+                <button type="button" class="btn btn-xs" onclick="applyFluidColorway('cyber_violet')">Violet</button>
+                <button type="button" class="btn btn-xs" onclick="applyFluidColorway('inverted_lime')">Inverted</button>
+              </div>
+              <div class="prop-inline">
+                <div class="prop-row"><label>Dial BG</label><input type="color" id="clkFluidBg" value="#000000" oninput="syncFluidBg(this.value)" /></div>
+                <div class="prop-row"><label>Hours</label><input type="color" id="clkFluidTop" value="#c8f032" oninput="syncFluidColors('top', this.value)" /></div>
+                <div class="prop-row"><label>Minutes</label><input type="color" id="clkFluidBot" value="#c8f032" oninput="syncFluidColors('bot', this.value)" /></div>
+              </div>
+              <div class="toggle-row">
+                <span>4-Corner Custom Colors</span>
+                <label class="switch"><input type="checkbox" id="clkFluidQuadEnabled" onchange="syncClockUI(); schedulePreview();" /><span class="switch-track"></span></label>
+              </div>
+              <div id="clkFluidQuadRow" class="prop-inline" style="display:none;">
+                <div class="prop-row"><label>H1</label><input type="color" id="clkFluidH1" value="#c8f032" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label>H0</label><input type="color" id="clkFluidH0" value="#74ecff" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label>M1</label><input type="color" id="clkFluidM1" value="#ffd166" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label>M0</label><input type="color" id="clkFluidM0" value="#ff5e3a" oninput="schedulePreview()" /></div>
+              </div>
+              <div class="prop-row"><label>Curvature <span class="tabular" id="clkFluidWarpVal">28%</span></label><input type="range" id="clkFluidWarp" min="15" max="50" value="28" oninput="document.getElementById('clkFluidWarpVal').textContent=this.value+'%'; schedulePreview()" /></div>
+              <div class="prop-inline">
+                <div class="prop-row"><label>Rim <span class="tabular" id="clkFluidRadVal">221px</span></label><input type="range" id="clkFluidRad" min="185" max="230" value="221" oninput="document.getElementById('clkFluidRadVal').textContent=this.value+'px'; schedulePreview()" /></div>
+                <div class="prop-row"><label>Bulge <span class="tabular" id="clkFluidBulgeVal">6%</span></label><input type="range" id="clkFluidBulge" min="-10" max="24" value="6" oninput="document.getElementById('clkFluidBulgeVal').textContent=this.value+'%'; schedulePreview()" /></div>
+              </div>
+              <div class="prop-row">
+                <label>Preview Time</label>
+                <select id="clkFluidPrevTime" onchange="schedulePreview()">
+                  <option value="10:08">10:08 (Classic Watch 6)</option>
+                  <option value="07:46">07:46 (0, 7, 4, 6)</option>
+                  <option value="12:34">12:34 (1, 2, 3, 4)</option>
+                  <option value="23:59">23:59 (2, 3, 5, 9)</option>
+                </select>
+              </div>
             </div>
             <div class="prop-row">
               <label>Typeface</label>
@@ -1308,8 +1354,9 @@
                 <input type="file" id="fontUploadInput" accept=".ttf,.otf,.ttc" style="display:none" onchange="uploadFont(this.files[0])" />
               </div>
             </div>
-            <div class="prop-row"><label>Size <span class="tabular" id="clkSizeVal">64px</span></label><input type="range" id="clkSize" min="28" max="92" value="64" oninput="document.getElementById('clkSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div class="prop-row" id="clkSizeRow"><label>Size <span class="tabular" id="clkSizeVal">64px</span></label><input type="range" id="clkSize" min="28" max="92" value="64" oninput="document.getElementById('clkSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
             <div class="prop-row"><label>Spacing <span class="tabular" id="clkGapVal">6px</span></label><input type="range" id="clkGap" min="0" max="24" value="6" oninput="document.getElementById('clkGapVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div id="clkStandardOpts" style="display:flex; flex-direction:column; gap:10px;">
             <div class="toggle-row"><span>Blinking Colon (Horizontal)</span><label class="switch"><input type="checkbox" id="clkColon" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
             <div class="toggle-row"><span>Live Seconds (01 18)</span><label class="switch"><input type="checkbox" id="clkSecEnabled" onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
             <div class="prop-inline">
@@ -1331,9 +1378,10 @@
                 <div class="prop-row"><label>AM/PM Y <span class="tabular" id="clkAmpmYVal">188</span></label><input type="range" id="clkAmpmY" min="40" max="426" value="188" oninput="document.getElementById('clkAmpmYVal').textContent=this.value; schedulePreview()" /></div>
               </div>
             </div>
+            </div>
           </div>
 
-          <div class="insp-section">
+          <div class="insp-section" id="clkPosSection">
             <div class="insp-label">Position</div>
             <div class="prop-inline">
               <button class="btn btn-sm" type="button" onclick="setPos('clk', getDeviceSpec().cx, Math.round(getDeviceSpec().h * 0.27))">Top</button>
@@ -1344,11 +1392,11 @@
             <div class="prop-row"><label>Y <span class="tabular" id="clkYVal">224</span></label><input type="range" id="clkY" min="55" max="410" value="224" oninput="document.getElementById('clkYVal').textContent=this.value; schedulePreview()" /></div>
           </div>
 
-          <div class="insp-section">
+          <div class="insp-section" id="clkAppSection">
             <div class="insp-label">Appearance</div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Top</label><input type="color" id="clkCol1" value="#ffffff" oninput="schedulePreview()" /></div>
-              <div class="prop-row"><label>Bottom</label><input type="color" id="clkCol2" value="#38bdf8" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label>Top</label><input type="color" id="clkCol1" value="#ffffff" oninput="document.getElementById('clkFluidTop').value=this.value; schedulePreview()" /></div>
+              <div class="prop-row"><label>Bottom</label><input type="color" id="clkCol2" value="#38bdf8" oninput="document.getElementById('clkFluidBot').value=this.value; schedulePreview()" /></div>
               <div class="prop-row"><label>Stroke</label><input type="color" id="clkStrokeCol" value="#000000" oninput="schedulePreview()" /></div>
             </div>
             <div class="prop-row"><label>Outline <span class="tabular" id="clkStrokeVal">2px</span></label><input type="range" id="clkStroke" min="0" max="6" value="2" oninput="document.getElementById('clkStrokeVal').textContent=this.value+'px'; schedulePreview()" /></div>
@@ -2557,6 +2605,7 @@
       else if (tok.startsWith("text:")) { paneId = "insp-text"; bindTextInspector(tok.slice(5)); }
       else if (tok.startsWith("anim:")) { paneId = "insp-anim"; bindAnimInspector(tok.slice(5)); }
       else if (tok === "tap_switch") syncTapUI();
+      else if (tok === "clock") syncClockUI();
       else if (tok === "hands") syncHandsUI();
 
       document.querySelectorAll(".insp-pane").forEach(p => p.classList.toggle("active", p.id === paneId));
@@ -3269,6 +3318,17 @@
           stroke_color: document.getElementById("clkStrokeCol").value,
           glow_radius: parseInt(document.getElementById("clkGlow").value),
           glow_color: document.getElementById("clkCol2").value,
+          ...(document.getElementById("clkLayout").value === "fluid_number" ? {
+            fluid_warp: parseInt(document.getElementById("clkFluidWarp").value),
+            fluid_radius: parseInt(document.getElementById("clkFluidRad").value),
+            fluid_bulge: parseInt(document.getElementById("clkFluidBulge").value),
+            fluid_preview_time: document.getElementById("clkFluidPrevTime").value,
+            fluid_quad_colors: document.getElementById("clkFluidQuadEnabled").checked,
+            fluid_h1_color: document.getElementById("clkFluidH1").value,
+            fluid_h0_color: document.getElementById("clkFluidH0").value,
+            fluid_m1_color: document.getElementById("clkFluidM1").value,
+            fluid_m0_color: document.getElementById("clkFluidM0").value,
+          } : {}),
           ...clkExtraOpts,
         },
         analog_hands: {
@@ -3479,6 +3539,19 @@
       document.getElementById("clkStrokeCol").value = c.stroke_color || "#000000";
       setSlider("clkGlow", c.glow_radius ?? 0, "px");
       setSlider("clkGap", c.spacing ?? 6, "px");
+      document.getElementById("clkFluidBg").value = (cfg.background && cfg.background.color) || "#000000";
+      document.getElementById("clkFluidTop").value = c.color || "#c8f032";
+      document.getElementById("clkFluidBot").value = c.color2 || c.color || "#c8f032";
+      document.getElementById("clkFluidQuadEnabled").checked = !!c.fluid_quad_colors;
+      document.getElementById("clkFluidH1").value = c.fluid_h1_color || c.color || "#c8f032";
+      document.getElementById("clkFluidH0").value = c.fluid_h0_color || c.color || "#74ecff";
+      document.getElementById("clkFluidM1").value = c.fluid_m1_color || c.color2 || c.color || "#ffd166";
+      document.getElementById("clkFluidM0").value = c.fluid_m0_color || c.color2 || c.color || "#ff5e3a";
+      setSlider("clkFluidWarp", c.fluid_warp ?? 28, "%");
+      setSlider("clkFluidRad", c.fluid_radius ?? 221, "px");
+      setSlider("clkFluidBulge", c.fluid_bulge ?? 6, "%");
+      document.getElementById("clkFluidPrevTime").value = c.fluid_preview_time || "10:08";
+      syncClockUI();
 
       // Hands
       const h = cfg.analog_hands || {};
@@ -3647,6 +3720,70 @@
       return sel.options[0].value;
     }
 
+    const FLUID_PRESETS = {
+      acid_lime:     { title: "Fluid Number · Acid Lime",      bg: "#000000", top: "#c8f032", bot: "#c8f032" },
+      ice_cyan:      { title: "Fluid Number · Ice Cyan",       bg: "#000000", top: "#74ecff", bot: "#74ecff" },
+      warm_cream:    { title: "Fluid Number · Warm Cream",     bg: "#000000", top: "#f6efe0", bot: "#f6efe0" },
+      sunset_coral:  { title: "Fluid Number · Two-Tone Coral", bg: "#0a0810", top: "#ff5e3a", bot: "#ffd166" },
+      cyber_violet:  { title: "Fluid Number · Cyber Violet",   bg: "#060a14", top: "#a78bfa", bot: "#38bdf8" },
+      inverted_lime: { title: "Fluid Number · Inverted Lime",  bg: "#c8f032", top: "#0b0d12", bot: "#0b0d12" },
+    };
+
+    function syncClockUI() {
+      const isFluid = document.getElementById("clkLayout").value === "fluid_number";
+      document.getElementById("clkFluidBox").style.display = isFluid ? "flex" : "none";
+      document.getElementById("clkStandardOpts").style.display = isFluid ? "none" : "flex";
+      document.getElementById("clkSizeRow").style.display = isFluid ? "none" : "flex";
+      document.getElementById("clkPosSection").style.display = isFluid ? "none" : "flex";
+      document.getElementById("clkAppSection").style.display = isFluid ? "none" : "flex";
+      document.getElementById("clkFluidQuadRow").style.display = document.getElementById("clkFluidQuadEnabled").checked ? "flex" : "none";
+      if (isFluid) {
+        document.getElementById("clkFluidBg").value = document.getElementById("bgCol1").value || "#000000";
+      }
+    }
+
+    function syncFluidBg(hex) {
+      document.getElementById("bgMode").value = "solid";
+      document.getElementById("bgCol1").value = hex;
+      document.getElementById("bgCol2").value = hex;
+      setSlider("bgVig", 0, "%");
+      schedulePreview();
+    }
+
+    function syncFluidColors(which, hex) {
+      if (which === "top") {
+        document.getElementById("clkCol1").value = hex;
+        document.getElementById("clkFluidH1").value = hex;
+        document.getElementById("clkFluidH0").value = hex;
+      } else {
+        document.getElementById("clkCol2").value = hex;
+        document.getElementById("clkFluidM1").value = hex;
+        document.getElementById("clkFluidM0").value = hex;
+      }
+      schedulePreview();
+    }
+
+    function applyFluidColorway(key) {
+      const p = FLUID_PRESETS[key];
+      if (!p) return;
+      document.getElementById("bgMode").value = "solid";
+      document.getElementById("bgCol1").value = p.bg;
+      document.getElementById("bgCol2").value = p.bg;
+      document.getElementById("clkFluidBg").value = p.bg;
+      setSlider("bgVig", 0, "%");
+      document.getElementById("clkCol1").value = p.top;
+      document.getElementById("clkCol2").value = p.bot;
+      document.getElementById("clkFluidTop").value = p.top;
+      document.getElementById("clkFluidBot").value = p.bot;
+      document.getElementById("clkFluidH1").value = p.top;
+      document.getElementById("clkFluidH0").value = p.top;
+      document.getElementById("clkFluidM1").value = p.bot;
+      document.getElementById("clkFluidM0").value = p.bot;
+      document.getElementById("clkFluidQuadEnabled").checked = false;
+      syncClockUI();
+      schedulePreview(0);
+    }
+
     function applyTemplate(t) {
       clearEditMode();
       _applyingTemplateTarget = t.startsWith("rs5_") ? "rs5" : activeDevice;
@@ -3658,7 +3795,28 @@
           if (sel) sel.value = defFont;
         });
       }
-      if (t === "rs5_tactical_hud") {
+      if (t === "fluid_number" || t === "fluid_acid_lime" || t === "fluid_ice_cyan" || t === "fluid_warm_cream" || t === "fluid_sunset_coral" || t === "fluid_cyber_violet" || t === "fluid_inverted_lime") {
+        const fkey = (t === "fluid_number") ? "acid_lime" : t.replace("fluid_", "");
+        const p = FLUID_PRESETS[fkey] || FLUID_PRESETS.acid_lime;
+        const fluidFont = pickFontByHint(["bernhc", "bernard", "bod_blar", "bodoni", "elephnt", "elephant", "georgiab"]);
+        document.getElementById("presetName").value = p.title;
+        loadConfigIntoUI({
+          background: { mode: "solid", color: p.bg, color2: p.bg, brightness: 100, vignette: 0 },
+          digital_clock: {
+            enabled: true, layout: "fluid_number", x: 233, y: 233, font_size: 64,
+            font_path: fluidFont || defFont,
+            color: p.top, color2: p.bot,
+            spacing: 7, fluid_warp: 28, fluid_radius: 221, fluid_bulge: 6,
+            fluid_preview_time: "10:08", fluid_quad_colors: false,
+            fluid_h1_color: p.top, fluid_h0_color: p.top,
+            fluid_m1_color: p.bot, fluid_m0_color: p.bot,
+            show_colon: false, show_seconds: false, show_ampm: false,
+            stroke_width: 0, glow_radius: 0,
+          },
+          analog_hands: { enabled: false },
+          layer_order: ["background", "clock"],
+        });
+      } else if (t === "rs5_tactical_hud") {
         document.getElementById("presetName").value = "RS5 Tactical Square HUD";
         loadConfigIntoUI({
           device: "rs5",
@@ -4274,7 +4432,11 @@
           weekday: { enabled: true, x: 233, y: 142, font_size: 20, color: "#e2e8f0", uppercase: true }
         });
       }
-      selectLayer((t === "omni_tap" || t === "alien_force_holograms" || t === "pipboy_3000" || t === "rpg_boss_battle" || t === "xray_caseback") ? "tap_switch" : "background");
+      selectLayer(
+        (t === "omni_tap" || t === "alien_force_holograms" || t === "pipboy_3000" || t === "rpg_boss_battle" || t === "xray_caseback")
+          ? "tap_switch"
+          : (t.startsWith("fluid_") ? "clock" : "background")
+      );
       } finally {
         _applyingTemplateTarget = null;
       }

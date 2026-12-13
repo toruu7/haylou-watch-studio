@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.0.0 (VeloPulse 5.0.0, `versionCode 11`)
+
+### Added
+- **Direct Zero-Brick BLE Watch 4S Watchface Flasher (`Watch4sBleService` + `Watch4sProtocol`):** Push custom watchfaces directly from VeloPulse to Haylou Watch 4S (`LS26` / JieLi) over BLE — no PC and no Haylou Fun dial staging needed. Implements the complete JieLi transfer sequence (`0xB4 12` downloaded IDs + `0xB4 10` free flash bytes → automatic oldest-slot deletion via `0xB4 13` waiting for `0xB4 05 00` ACK → `0xBA 01` block size → `0x74` / `0xFEE6` 4-byte-aligned streaming with write retries → `0xFEEA`-seeded CRC16 verification → `0x74 00 00 00 00` → 1,000 ms pause → mandatory `0xB4 11 <uniqueFaceId LE> 01` commit & activation). Strictly forbids firmware OTA (`0xFEE5` / `0x63`, verified by unit test) and validates every `.bin` through `WatchfaceValidator` (`<= 960 KB`) before transmission.
+- **Full Mobile WYSIWYG Watchface Studio (`Studio` tab):** Four modes — **Gallery** (26 bundled Watch 4S templates, all individually **Editable** and 1-tap **Flashable**, plus saved user presets & `.bin`/`.face.zip` import), **Fluid** (Galaxy Watch 6 **Fluid Number** customizer with 2D HSV Color Wheel for background and per-digit tints), **Editor** (on-phone multi-layer designer with touch-drag positioning, 1 px nudge D-pad, custom photos/TTF fonts/GIF sprites, Watch 4S + Haylou RS5 + `.face.zip` export), and **On Watch** (live remaining flash KB, active ID, 1-tap **Activate** via `0xB4 11`, and **Delete** via `0xB4 13`).
+- **Galaxy Watch 6 Fluid Number Templates (Desktop & Mobile):** Added `fluid_acid_lime`, `fluid_ice_cyan`, and `fluid_warm_cream` presets across both the Python desktop Studio/compiler (`Watch 4S` + `RS5`) and VeloPulse's bundled gallery, with per-digit custom color support.
+- **Pulse Biometrics Insights Engine (`PulseInsightsEngine`):** Plain-English explanations, 7d/30d progress trends, personal baseline comparisons, and actionable daily coaching across **Home · Sleep · Recovery · Strain · Workouts · Journal**, with Health Connect `ExerciseSessionRecord` Aerobic TE & EPOC population.
+
+### Changed
+- **Unified 3-Tab Apple Liquid Glass UI (`Pulse · Ride · Studio`):** Consolidated Sync/Ride/Cloud into one cohesive `Ride` tab matching `Pulse` and `Studio`, removing duplicate controls that belong in Haylou Fun.
+- **Zero-Idle-Battery, Coexistence-First BLE Architecture:** `Watch4sBleService` runs strictly on-demand (`START_NOT_STICKY`), automatically disconnecting BLE, clearing its notification, and calling `stopSelf()` right after a watchface flash finishes, slot management idles out, or **Live HR** is toggled off — leaving 0 active services and 0 persistent notifications at idle so Haylou Fun stays undisturbed.
+
+### Fixed
+- **Live HR OFF toggle:** Turning off Live HR now writes `DISABLE_NOTIFICATION_VALUE` to `0x2A37` CCCD, disconnects BLE, clears the notification, and stops the service cleanly.
+- **Watch 4S loading screen hang after watchface push:** Added the mandatory post-CRC `0xB4 11 <faceId LE> 01` registration/activation packet and fixed `0xB4 10` / `0xB4 12` response decoding so the watch exits the loading screen and switches directly to the newly flashed dial.
+
 ## 2.5.1 (VeloPulse 4.0.1, `versionCode 10`)
 
 ### Fixed

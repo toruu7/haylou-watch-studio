@@ -81,16 +81,22 @@ public final class MainActivity extends Activity {
     private static final int REQ_HEALTH_CONNECT = 1006;
     private static final int REQ_PICK_DIAL_PHOTO = 1007;
     private static final int REQ_PICK_DIAL_BIN = 1008;
+    private static final int REQ_PICK_DIAL_FONT = 1009;
+    private static final int REQ_PICK_DIAL_GIF = 1010;
     private static final String APP_PREFS = "xoss_merger_prefs";
     private static final String K_AUTO_UPLOAD = "auto_upload_on_share";
 
     public static final String EXTRA_OPEN_TAB = "open_tab";
 
-    private static final int TAB_SYNC = 0;
+    // Unified 3 Primary Tabs: Pulse | Ride (Sync · Inspect · Cloud) | Studio
+    private static final int TAB_PULSE = 0;
     private static final int TAB_RIDE = 1;
-    private static final int TAB_CLOUD = 2;
-    private static final int TAB_PULSE = 3;
-    private static final int TAB_DIALS = 4;
+    private static final int TAB_STUDIO = 2;
+
+    // 3 Sub-views inside Tab 1 (Ride Hub)
+    private static final int SUB_SYNC = 0;
+    private static final int SUB_INSPECT = 1;
+    private static final int SUB_CLOUD = 2;
 
     private static boolean passiveScanArmedOnce = false;
 
@@ -125,10 +131,20 @@ public final class MainActivity extends Activity {
     private AppleFloatingTabBar floatingTabBar;
     private PullRefreshScrollView syncScrollView;
     private final LinearLayout[] tabRoots = new LinearLayout[3];
+    private final View[] rideSubViews = new View[3];
+    private final TextView[] rideSubButtons = new TextView[3];
+    private LinearLayout rideHubHeaderWrap;
+    private int activeRideSubTab = SUB_SYNC;
     private com.yingsheng.hayloufun.hr.pulse.PulseTabController pulseTabController;
     private View pulseTabView;
     private com.yingsheng.hayloufun.hr.dials.DialsTabController dialsTabController;
     private View dialsTabView;
+    private LinearLayout globalTopStrip;
+    private LinearLayout globalWatchPill;
+    private View globalWatchDot;
+    private TextView tvGlobalWatchPill;
+    private final com.yingsheng.hayloufun.hr.watch.Watch4sBleService.Listener globalWatchListener =
+            state -> mainHandler.post(() -> updateGlobalWatchPill(state));
     private GlassBottomSheet activeSheet;
 
     // Tab 0: Sync views
@@ -324,8 +340,8 @@ public final class MainActivity extends Activity {
             activeSheet.dismiss();
             return;
         }
-        if (tabPager != null && tabPager.getCurrentPage() != TAB_SYNC) {
-            tabPager.setCurrentPage(TAB_SYNC, true);
+        if (tabPager != null && tabPager.getCurrentPage() != TAB_PULSE) {
+            tabPager.setCurrentPage(TAB_PULSE, true);
             return;
         }
         super.onBackPressed();
@@ -334,8 +350,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        com.yingsheng.hayloufun.hr.watch.Watch4sBleService.Companion.removeListener(globalWatchListener);
         if (pulseTabController != null) pulseTabController.onDestroy();
         if (dialsTabController != null) dialsTabController.onDestroy();
+        // Guarantee zero lingering background Watch 4S BLE service or notification when app closes
+        if (!com.yingsheng.hayloufun.hr.watch.Watch4sBleService.Companion.getCurrentState().getFlashingDial()) {
+            com.yingsheng.hayloufun.hr.watch.Watch4sBleService.Companion.requestDisconnect(this);
+        }
         mainHandler.removeCallbacks(hideStatusRunnable);
         executor.shutdownNow();
     }
@@ -558,21 +579,33 @@ public final class MainActivity extends Activity {
         mainContentLayer.addView(ambientBackdrop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 2. 120Hz Apple Fluid Swipe Pager hosting 3 transparent ScrollViews
+        // 2. 120Hz Apple Fluid Swipe Pager hosting 3 unified tabs: Pulse | Ride | Studio
         tabPager = new FluidTabPager(this);
         tabPager.setReducedMotion(reducedMotion);
-        tabPager.addView(buildSyncTab());
-        tabPager.addView(buildRideTab());
-        tabPager.addView(buildCloudTab());
+
+        // Tab 0: Pulse (Biometrics, Plain-English Coach, Workouts, Journal)
         pulseTabController = new com.yingsheng.hayloufun.hr.pulse.PulseTabController(
                 this,
                 () -> {
                     com.yingsheng.hayloufun.hr.pulse.HealthConnectBridge.INSTANCE.requestPermissions(
                             this, REQ_HEALTH_CONNECT);
                     return kotlin.Unit.INSTANCE;
+                },
+                (title, subtitle, populate) -> {
+                    openKotlinSheet(title, subtitle, populate);
+                    return kotlin.Unit.INSTANCE;
+                },
+                (msg, color) -> {
+                    showStatus(msg, color);
+                    return kotlin.Unit.INSTANCE;
                 });
-        pulseTabView = pulseTabController.buildView(dp(36), dp(12));
+        pulseTabView = pulseTabController.buildView(dp(64), dp(12));
         tabPager.addView(pulseTabView);
+
+        // Tab 1: Ride Hub (Unified Sync · Inspect · Cloud under one Liquid Glass segment bar)
+        tabPager.addView(buildRideHubTab());
+
+        // Tab 2: Studio (Full Mobile Watchface Studio + Fluid Color + Direct BLE Flash + On Watch Slots)
         dialsTabController = new com.yingsheng.hayloufun.hr.dials.DialsTabController(
                 this,
                 () -> {
@@ -589,12 +622,31 @@ public final class MainActivity extends Activity {
                     startActivityForResult(pick, REQ_PICK_DIAL_BIN);
                     return kotlin.Unit.INSTANCE;
                 },
+                () -> {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(pick, REQ_PICK_DIAL_FONT);
+                    return kotlin.Unit.INSTANCE;
+                },
+                () -> {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("image/*");
+                    startActivityForResult(pick, REQ_PICK_DIAL_GIF);
+                    return kotlin.Unit.INSTANCE;
+                },
+                (title, subtitle, populate) -> {
+                    openKotlinSheet(title, subtitle, populate);
+                    return kotlin.Unit.INSTANCE;
+                },
                 (msg, color) -> {
                     showStatus(msg, color);
                     return kotlin.Unit.INSTANCE;
                 });
-        dialsTabView = dialsTabController.buildView(dp(36), dp(112));
+        dialsTabView = dialsTabController.buildView(dp(68), dp(112));
         tabPager.addView(dialsTabView);
+
         mainContentLayer.addView(tabPager, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -602,10 +654,59 @@ public final class MainActivity extends Activity {
         final View topEdgeScrim = new View(this);
         topEdgeScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.parseColor("#F5040508"), Color.parseColor("#CC040508"), Color.parseColor("#00040508")}));
+                new int[]{Color.parseColor("#FA040508"), Color.parseColor("#DC040508"), Color.parseColor("#00040508")}));
         final FrameLayout.LayoutParams topScrimLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46), Gravity.TOP);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(72), Gravity.TOP);
         mainContentLayer.addView(topEdgeScrim, topScrimLp);
+
+        // 3b. Persistent Global Top Strip: VeloPulse monogram + Live Watch 4S Status Pill ([● 84%])
+        globalTopStrip = new LinearLayout(this);
+        globalTopStrip.setOrientation(LinearLayout.HORIZONTAL);
+        globalTopStrip.setGravity(Gravity.CENTER_VERTICAL);
+        globalTopStrip.setPadding(dp(20), dp(6), dp(18), dp(4));
+
+        TextView tvBrand = new TextView(this);
+        tvBrand.setText("VELOPULSE");
+        tvBrand.setTextColor(LiquidGlass.C_TERTIARY);
+        tvBrand.setTextSize(11f);
+        tvBrand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvBrand.setLetterSpacing(0.14f);
+        tvBrand.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        globalTopStrip.addView(tvBrand);
+
+        globalWatchPill = new LinearLayout(this);
+        globalWatchPill.setOrientation(LinearLayout.HORIZONTAL);
+        globalWatchPill.setGravity(Gravity.CENTER_VERTICAL);
+        globalWatchPill.setBackground(LiquidGlass.frostedPill(this, 16f));
+        globalWatchPill.setPadding(dp(11), dp(5), dp(12), dp(5));
+        globalWatchPill.setVisibility(View.GONE);
+        LiquidGlass.attachPressPhysics(globalWatchPill, false, reducedMotion);
+        globalWatchPill.setOnClickListener(v -> onActiveWatchPillTapped());
+
+        globalWatchDot = new View(this);
+        GradientDrawable dotGd = new GradientDrawable();
+        dotGd.setShape(GradientDrawable.OVAL);
+        dotGd.setColor(LiquidGlass.C_TERTIARY);
+        globalWatchDot.setBackground(dotGd);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(7), dp(7));
+        dlp.rightMargin = dp(6);
+        globalWatchDot.setLayoutParams(dlp);
+        globalWatchPill.addView(globalWatchDot);
+
+        tvGlobalWatchPill = new TextView(this);
+        tvGlobalWatchPill.setText("Watch 4S");
+        tvGlobalWatchPill.setTextColor(LiquidGlass.C_TEXT);
+        tvGlobalWatchPill.setTextSize(11.5f);
+        tvGlobalWatchPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvGlobalWatchPill.setFontFeatureSettings("tnum");
+        globalWatchPill.addView(tvGlobalWatchPill);
+        globalTopStrip.addView(globalWatchPill);
+
+        final FrameLayout.LayoutParams topStripLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        topStripLp.topMargin = dp(28);
+        mainContentLayer.addView(globalTopStrip, topStripLp);
+        com.yingsheng.hayloufun.hr.watch.Watch4sBleService.Companion.addListener(globalWatchListener);
 
         // 4. Bottom scroll-edge fade scrim behind floating Liquid Glass tab bar
         final View bottomEdgeScrim = new View(this);
@@ -658,23 +759,30 @@ public final class MainActivity extends Activity {
         });
         floatingTabBar.setOnTabSelectedListener(index -> tabPager.setCurrentPage(index, true));
 
-        // Edge-to-edge WindowInsets for status bar + gesture nav pill
+        // Edge-to-edge WindowInsets for status bar + persistent top strip + gesture nav pill
         if (Build.VERSION.SDK_INT >= 30) {
             rootHost.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
-                int topPad = sys.top + dp(12);
-                int botPad = sys.bottom + dp(108);
+                int topBelowStrip = sys.top + dp(44);
+                int botPad = sys.bottom + dp(112);
+
+                topStripLp.topMargin = sys.top + dp(2);
+                globalTopStrip.setLayoutParams(topStripLp);
+
+                if (rideHubHeaderWrap != null) {
+                    rideHubHeaderWrap.setPadding(dp(18), topBelowStrip, dp(18), dp(8));
+                }
                 for (LinearLayout root : tabRoots) {
-                    if (root != null) root.setPadding(dp(18), topPad, dp(18), botPad);
+                    if (root != null) root.setPadding(dp(18), dp(4), dp(18), botPad);
                 }
                 if (pulseTabView != null) {
-                    pulseTabView.setPadding(dp(16), sys.top + dp(14), dp(16), sys.bottom + dp(112));
+                    pulseTabView.setPadding(dp(18), topBelowStrip, dp(18), botPad);
                 }
-                if (pulseTabController != null) pulseTabController.setTopInsetPx(sys.top + dp(8));
-                if (dialsTabController != null) dialsTabController.setInsets(sys.top + dp(14), sys.bottom + dp(112));
-                if (syncScrollView != null) syncScrollView.setTopInsetPx(sys.top + dp(8));
+                if (pulseTabController != null) pulseTabController.setTopInsetPx(topBelowStrip);
+                if (dialsTabController != null) dialsTabController.setInsets(topBelowStrip, botPad);
+                if (syncScrollView != null) syncScrollView.setTopInsetPx(dp(4));
 
-                topScrimLp.height = sys.top + dp(18);
+                topScrimLp.height = sys.top + dp(48);
                 topEdgeScrim.setLayoutParams(topScrimLp);
 
                 botScrimLp.height = sys.bottom + dp(116);
@@ -692,11 +800,131 @@ public final class MainActivity extends Activity {
         setContentView(rootHost);
     }
 
-    // ── Tab 0: Sync (Pull-to-Refresh, XOSS Battery, Live Progress, Recent Rides) ─
+    // ── Unified Tab 1: Ride Hub (Wraps Sync · Inspect · Cloud under 3-segment Liquid Glass switcher) ─
+
+    private View buildRideHubTab() {
+        LinearLayout hub = new LinearLayout(this);
+        hub.setOrientation(LinearLayout.VERTICAL);
+
+        rideHubHeaderWrap = new LinearLayout(this);
+        rideHubHeaderWrap.setOrientation(LinearLayout.VERTICAL);
+        rideHubHeaderWrap.setPadding(dp(18), dp(68), dp(18), dp(8));
+
+        LinearLayout segWell = new LinearLayout(this);
+        segWell.setOrientation(LinearLayout.HORIZONTAL);
+        segWell.setBackground(LiquidGlass.well(this, 16f));
+        segWell.setPadding(dp(4), dp(4), dp(4), dp(4));
+
+        String[] segLabels = {"Sync", "Inspect", "Cloud"};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView b = new TextView(this);
+            b.setText(segLabels[i]);
+            b.setTextSize(13f);
+            b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(dp(8), dp(9), dp(8), dp(9));
+            b.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LiquidGlass.attachPressPhysics(b, false, reducedMotion);
+            b.setOnClickListener(v -> selectRideSubTab(idx));
+            rideSubButtons[i] = b;
+            segWell.addView(b);
+        }
+        rideHubHeaderWrap.addView(segWell);
+        hub.addView(rideHubHeaderWrap);
+
+        FrameLayout stack = new FrameLayout(this);
+        stack.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        rideSubViews[SUB_SYNC] = buildSyncTab();
+        rideSubViews[SUB_INSPECT] = buildRideTab();
+        rideSubViews[SUB_CLOUD] = buildCloudTab();
+        for (int i = 0; i < 3; i++) {
+            stack.addView(rideSubViews[i], new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        hub.addView(stack);
+        selectRideSubTab(SUB_SYNC);
+        return hub;
+    }
+
+    private void selectRideSubTab(int subIdx) {
+        activeRideSubTab = subIdx;
+        for (int i = 0; i < 3; i++) {
+            if (rideSubViews[i] != null) {
+                rideSubViews[i].setVisibility(i == subIdx ? View.VISIBLE : View.GONE);
+            }
+            if (rideSubButtons[i] != null) {
+                boolean active = (i == subIdx);
+                rideSubButtons[i].setBackground(active ? LiquidGlass.activeChip(this, 12f) : null);
+                rideSubButtons[i].setTextColor(active ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void openKotlinSheet(
+            String title,
+            String subtitle,
+            kotlin.jvm.functions.Function2<?, ?, kotlin.Unit> populate) {
+        final GlassBottomSheet sheet = openSheet(title, subtitle);
+        ((kotlin.jvm.functions.Function2<LinearLayout, Runnable, kotlin.Unit>) populate)
+                .invoke(sheet.getContentContainer(), sheet::dismiss);
+        sheet.show();
+    }
+
+    private void updateGlobalWatchPill(com.yingsheng.hayloufun.hr.watch.Watch4sBleService.LiveState st) {
+        if (globalWatchPill == null || tvGlobalWatchPill == null || globalWatchDot == null) return;
+        boolean active = st.getFlashingDial()
+                || st.getLiveHrStreaming()
+                || st.getConnState() != com.yingsheng.hayloufun.hr.watch.Watch4sBleService.ConnState.DISCONNECTED;
+        if (!active) {
+            globalWatchPill.setVisibility(View.GONE);
+            return;
+        }
+        globalWatchPill.setVisibility(View.VISIBLE);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        if (st.getFlashingDial()) {
+            dot.setColor(LiquidGlass.C_ALPINE);
+            tvGlobalWatchPill.setText("Flash " + st.getFlashProgressPct() + "%");
+        } else if (st.getLiveHrStreaming()) {
+            if (st.getLiveBpm() != null && st.getLiveBpm() > 0) {
+                dot.setColor(LiquidGlass.C_GREEN);
+                tvGlobalWatchPill.setText(st.getLiveBpm() + " bpm · Stop");
+            } else {
+                dot.setColor(LiquidGlass.C_AMBER);
+                tvGlobalWatchPill.setText("Live HR · Stop");
+            }
+        } else if (st.getConnState() == com.yingsheng.hayloufun.hr.watch.Watch4sBleService.ConnState.CONNECTED) {
+            dot.setColor(LiquidGlass.C_GREEN);
+            tvGlobalWatchPill.setText("BLE Active · Disconnect");
+        } else {
+            dot.setColor(LiquidGlass.C_AMBER);
+            tvGlobalWatchPill.setText("Linking · Cancel");
+        }
+        globalWatchDot.setBackground(dot);
+    }
+
+    private void onActiveWatchPillTapped() {
+        com.yingsheng.hayloufun.hr.watch.Watch4sBleService.LiveState st =
+                com.yingsheng.hayloufun.hr.watch.Watch4sBleService.Companion.getCurrentState();
+        if (st.getFlashingDial()) {
+            tabPager.setCurrentPage(TAB_STUDIO, true);
+        } else if (st.getLiveHrStreaming()) {
+            com.yingsheng.hayloufun.hr.watch.Watch4sBleService.Companion.stopLiveHr(this);
+            showStatus("Live HR stopped · BLE released", LiquidGlass.C_GREEN);
+        } else {
+            com.yingsheng.hayloufun.hr.watch.Watch4sBleService.Companion.requestDisconnect(this);
+            showStatus("Disconnected · BLE released to Haylou Fun", LiquidGlass.C_GREEN);
+        }
+    }
+
+    // ── Ride Hub Sub-0: Sync (Pull-to-Refresh, XOSS Battery, Live Progress, Recent Rides) ─
 
     private View buildSyncTab() {
-        ScrollView sv = makeTabScrollContainer(TAB_SYNC, true);
-        LinearLayout root = tabRoots[TAB_SYNC];
+        ScrollView sv = makeTabScrollContainer(SUB_SYNC, true);
+        LinearLayout root = tabRoots[SUB_SYNC];
 
         TextView btnStravaQuick = makeFrostedPill("Strava Web", false);
         btnStravaQuick.setOnClickListener(v -> openFreeStravaWebUploader(null, null));
@@ -955,7 +1183,10 @@ public final class MainActivity extends Activity {
         ovHrRow.setGravity(Gravity.CENTER_VERTICAL);
         ovHrRow.setPadding(dp(16), dp(14), dp(14), dp(14));
         LiquidGlass.attachPressPhysics(ovHrRow, false, reducedMotion);
-        ovHrRow.setOnClickListener(v -> tabPager.setCurrentPage(TAB_RIDE, true));
+        ovHrRow.setOnClickListener(v -> {
+            selectRideSubTab(SUB_INSPECT);
+            tabPager.setCurrentPage(TAB_RIDE, true);
+        });
 
         LinearLayout ovHrCol = new LinearLayout(this);
         ovHrCol.setOrientation(LinearLayout.VERTICAL);
@@ -1018,8 +1249,8 @@ public final class MainActivity extends Activity {
     // ── Tab 1: Ride (Interactive Scrub Chart, GPS Map, Auto-Align, Share Card) ──
 
     private View buildRideTab() {
-        ScrollView sv = makeTabScrollContainer(TAB_RIDE, false);
-        LinearLayout root = tabRoots[TAB_RIDE];
+        ScrollView sv = makeTabScrollContainer(SUB_INSPECT, false);
+        LinearLayout root = tabRoots[SUB_INSPECT];
 
         LinearLayout topBtns = new LinearLayout(this);
         topBtns.setOrientation(LinearLayout.HORIZONTAL);
@@ -1415,8 +1646,8 @@ public final class MainActivity extends Activity {
     // ── Tab 2: Cloud (Weekly/Monthly Totals, CTL/ATL/TSB, Smart Titles, Privacy) ─
 
     private View buildCloudTab() {
-        ScrollView sv = makeTabScrollContainer(TAB_CLOUD, false);
-        LinearLayout root = tabRoots[TAB_CLOUD];
+        ScrollView sv = makeTabScrollContainer(SUB_CLOUD, false);
+        LinearLayout root = tabRoots[SUB_CLOUD];
 
         root.addView(makePageHeader("Cloud", null, null));
 
@@ -2661,7 +2892,7 @@ public final class MainActivity extends Activity {
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
         int openTab = intent.getIntExtra(EXTRA_OPEN_TAB, -1);
-        if (openTab >= TAB_SYNC && openTab <= TAB_DIALS && tabPager != null) {
+        if (openTab >= TAB_PULSE && openTab <= TAB_STUDIO && tabPager != null) {
             tabPager.setCurrentPage(openTab, false);
         }
         String action = intent.getAction();
@@ -2733,7 +2964,11 @@ public final class MainActivity extends Activity {
         } else if (requestCode == REQ_PICK_DIAL_PHOTO) {
             if (dialsTabController != null) dialsTabController.onPhotoPicked(data.getData());
         } else if (requestCode == REQ_PICK_DIAL_BIN) {
-            if (dialsTabController != null) dialsTabController.onBinPicked(data.getData());
+            if (dialsTabController != null) dialsTabController.onBinOrZipPicked(data.getData());
+        } else if (requestCode == REQ_PICK_DIAL_FONT) {
+            if (dialsTabController != null) dialsTabController.onFontPicked(data.getData());
+        } else if (requestCode == REQ_PICK_DIAL_GIF) {
+            if (dialsTabController != null) dialsTabController.onGifPicked(data.getData());
         }
     }
 
@@ -2809,6 +3044,7 @@ public final class MainActivity extends Activity {
         recomputeMerge();
         populateAutoTitle();
         showStatus(msg, LiquidGlass.C_GREEN);
+        selectRideSubTab(SUB_INSPECT);
         if (tabPager != null && tabPager.getCurrentPage() != TAB_RIDE) {
             tabPager.setCurrentPage(TAB_RIDE, true);
         }

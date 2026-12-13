@@ -1,7 +1,6 @@
 package com.yingsheng.hayloufun.hr.pulse
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -10,66 +9,92 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.yingsheng.hayloufun.hr.LiquidGlass
 import com.yingsheng.hayloufun.hr.PullRefreshScrollView
 import com.yingsheng.hayloufun.hr.XossHomeWidgetProvider
+import com.yingsheng.hayloufun.hr.watch.Watch4sBleService
+import com.yingsheng.hayloufun.hr.watch.Watch4sProtocol
+import com.yingsheng.hayloufun.hr.watch.Watch4sStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Date
+import java.util.Locale
 
 /**
- * Full-featured Pulse Biometrics Hub inside VeloPulse.
- * Provides 5 dedicated sub-pages (Overview · Sleep · Recovery · Strain · Journal)
- * with date navigation (< >), interactive touch-scrub Canvas graphs, 30-night personal
- * baseline bands, HR zones, Energy Bank curve, Weekly Review, and Journal impact correlations.
+ * Unified Apple Liquid Glass Pulse Biometrics Hub inside VeloPulse v5.
+ *
+ * 6 Sub-pages: Home · Sleep · Recovery · Strain · Workouts · Journal
+ * Features:
+ *  - Plain-English Daily Executive Coach (3 human takeaways + 7-day trend verdict)
+ *  - Visual Goal Progress bars (Steps, Sleep, Strain, 7-day PAI Vitality) + Est. VO2 Max
+ *  - Tap-to-explain (?) Liquid Glass Metric Guide sheets on every card
+ *  - Direct Watch 4S BLE Sync + Live HR (zero Haylou Fun) merged with Health Connect history
+ *  - Dedicated Watch 4S Workouts log with Aerobic Training Effect (TE) & EPOC load
+ *  - 100% LiquidGlass surfaces + GlassBottomSheet modals (zero stock AlertDialogs).
  */
 class PulseTabController(
     private val activity: Activity,
-    private val onRequestHealthConnectPermissions: () -> Unit
-) {
+    private val onRequestHealthConnectPermissions: () -> Unit,
+    private val onOpenSheet: (title: String, subtitle: String?, populate: (LinearLayout, Runnable) -> Unit) -> Unit,
+    private val onShowStatus: (String, Int) -> Unit
+) : Watch4sBleService.Listener {
+
     private val dp = activity.resources.displayMetrics.density
     private val store = PulseStore(activity)
+    private val watchStore = Watch4sStore(activity)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var isSyncing = false
     private var lastAutoSyncMs = 0L
 
-    private var activeSubPage = 0 // 0=Overview, 1=Sleep, 2=Recovery, 3=Strain, 4=Journal
+    private var activeSubPage = 0 // 0=Home, 1=Sleep, 2=Recovery, 3=Strain, 4=Workouts, 5=Journal
     private var selectedDayIdx = -1
     private var cachedScores: List<PulseDailyScore> = emptyList()
+    private var cachedInsights: PulseInsightsEngine.DailyCoachInsight? = null
     private var cachedTags: Map<String, Set<String>> = emptyMap()
     private var cachedTagDefs: List<JournalTagDef> = DefaultJournalTags.ALL
     private var cachedCorrs: List<JournalCorrelation> = emptyList()
     private var cachedWeekly: WeeklyReviewStats? = null
     private var cachedRecentNotes: List<Pair<String, String>> = emptyList()
+    private var cachedWorkouts: List<Watch4sStore.StoredWorkout> = emptyList()
     private var lastLoadedNoteDate: String? = null
 
     private lateinit var tvSubtitle: TextView
     private lateinit var tvDateNav: TextView
     private lateinit var btnPrevDay: TextView
     private lateinit var btnNextDay: TextView
-    private lateinit var btnSyncHc: TextView
+    private lateinit var btnSyncWatch: TextView
     private lateinit var pulseScroll: PullRefreshScrollView
-    private val subTabButtons = ArrayList<TextView>(5)
-    private val subPageContainers = ArrayList<LinearLayout>(5)
+    private val subTabButtons = ArrayList<TextView>(6)
+    private val subPageContainers = ArrayList<LinearLayout>(6)
 
-    // Sub-page 0: Overview
+    // Sub-page 0: Home (Overview + Plain-English Coach + Goals)
+    private lateinit var tvBriefBadge: TextView
+    private lateinit var tvBriefHeadline: TextView
+    private lateinit var tvBriefBullets: TextView
+    private lateinit var tvTrendBadge: TextView
+    private lateinit var tvTrendDetail: TextView
+    private lateinit var goalsContainer: LinearLayout
+    private lateinit var tvVo2Badge: TextView
+
     private lateinit var ringsView: PulseRingsView
     private lateinit var tvConfidence: TextView
     private lateinit var tvEnergyAge: TextView
     private lateinit var tvLatestHr: TextView
     private lateinit var btnLiveBleHr: TextView
     private lateinit var intradayHrChart: PulseIntradayHrChartView
-    private var liveBleClient: WatchLiveHrBleClient? = null
     private var liveBleBpm: Int? = null
     private lateinit var tvCoachHeadline: TextView
     private lateinit var tvCoachBody: TextView
@@ -83,6 +108,7 @@ class PulseTabController(
     // Sub-page 1: Sleep
     private lateinit var tvSleepHero: TextView
     private lateinit var tvSleepMeta: TextView
+    private lateinit var tvSleepExplainLine: TextView
     private lateinit var sleepStagesView: PulseSleepStagesView
     private lateinit var sleepTrendChart: PulseBandChartView
 
@@ -98,10 +124,15 @@ class PulseTabController(
     // Sub-page 3: Strain
     private lateinit var tvStrainHero: TextView
     private lateinit var tvStrainMeta: TextView
+    private lateinit var tvStrainPaiVo2: TextView
     private lateinit var dualTrendChart: PulseTrendChartView
     private lateinit var hrZonesView: PulseHrZonesView
 
-    // Sub-page 4: Journal
+    // Sub-page 4: Workouts
+    private lateinit var tvWorkoutsSummary: TextView
+    private lateinit var workoutsListContainer: LinearLayout
+
+    // Sub-page 5: Journal
     private lateinit var tvJournalDate: TextView
     private lateinit var journalChipContainer: LinearLayout
     private lateinit var etCustomTag: EditText
@@ -115,16 +146,17 @@ class PulseTabController(
         pulseScroll = PullRefreshScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
-            setPadding(dp(16), topInsetPx + dp(12), dp(16), bottomInsetPx + dp(116))
+            setPadding(dp(18), topInsetPx + dp(12), dp(18), bottomInsetPx + dp(116))
             setTopInsetPx(topInsetPx)
-            setOnRefreshListener { triggerSyncOrPermissions(manual = true) }
+            setOnRefreshListener { triggerUnifiedSync(manual = true) }
         }
         val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
-        // ── Header + Settings + Sync HC ──
+        // ── Header (Matches Sync / Ride / Cloud Apple Liquid Glass Typography) ──
         val headerRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(4))
         }
         val titleCol = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -133,50 +165,47 @@ class PulseTabController(
         titleCol.addView(TextView(activity).apply {
             text = "Pulse"
             setTextColor(LiquidGlass.C_TEXT)
-            textSize = 30f
+            textSize = 34f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             letterSpacing = -0.03f
         })
         tvSubtitle = TextView(activity).apply {
             text = store.getLastSyncStatus()
             setTextColor(LiquidGlass.C_TERTIARY)
-            textSize = 12f
+            textSize = 12.5f
+            setPadding(0, dp(2), 0, 0)
         }
         titleCol.addView(tvSubtitle)
 
-        val btnSettings = makePillButton("⚙", Color.parseColor("#161A23"), Color.parseColor("#C2C9D6")) {
-            showPulseSettingsDialog()
-        }.apply {
+        val btnSettings = makeFrostedPill("Tune") { showPulseSettingsSheet() }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = dp(6)
             }
         }
-        btnSyncHc = makePillButton("Sync HC", Color.parseColor("#172A22"), Color.parseColor("#4ADE80")) {
-            triggerSyncOrPermissions(manual = true)
-        }
+        btnSyncWatch = makeWhitePill("Sync") { triggerUnifiedSync(manual = true) }
         headerRow.addView(titleCol)
         headerRow.addView(btnSettings)
-        headerRow.addView(btnSyncHc)
+        headerRow.addView(btnSyncWatch)
         root.addView(headerRow)
 
-        // Date navigation bar (< Latest · 2026-12-05 >)
+        // ── Date navigation bar (< Latest · 2026-12-13 >) ──
         val dateBar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, dp(10), 0, dp(4))
         }
-        btnPrevDay = makePillButton("‹", Color.parseColor("#151922"), Color.WHITE) {
+        btnPrevDay = makeFrostedPill("‹") {
             if (selectedDayIdx > 0) { selectedDayIdx--; bindAllPages() }
         }
         tvDateNav = TextView(activity).apply {
             text = "Today"
-            setTextColor(Color.parseColor("#D6DCE8"))
-            textSize = 13f
+            setTextColor(LiquidGlass.C_TEXT)
+            textSize = 13.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        btnNextDay = makePillButton("›", Color.parseColor("#151922"), Color.WHITE) {
+        btnNextDay = makeFrostedPill("›") {
             if (selectedDayIdx < cachedScores.size - 1) { selectedDayIdx++; bindAllPages() }
         }
         dateBar.addView(btnPrevDay)
@@ -184,20 +213,21 @@ class PulseTabController(
         dateBar.addView(btnNextDay)
         root.addView(dateBar)
 
-        // ── 5-Page Segmented Switcher (Overview · Sleep · Recovery · Strain · Journal) ──
-        val segBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0E1016"))
-                cornerRadius = 12f * dp
-                setStroke(dp(1), Color.parseColor("#232836"))
+        // ── 6-Page Liquid Glass Segmented Well (scrollable so labels never truncate) ──
+        val segScroll = HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            background = LiquidGlass.well(activity, 16f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
             }
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = dp(6)
-            layoutParams = lp
         }
-        val names = arrayOf("Home", "Sleep", "Recovery", "Strain", "Journal")
+        val segRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val names = arrayOf("Home", "Sleep", "Recovery", "Strain", "Workouts", "Journal")
         subTabButtons.clear()
         names.forEachIndexed { idx, lbl ->
             val btn = TextView(activity).apply {
@@ -205,26 +235,29 @@ class PulseTabController(
                 textSize = 11.5f
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(2), dp(8), dp(2), dp(8))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(dp(9), dp(8), dp(9), dp(8))
                 setOnClickListener { switchSubPage(idx) }
             }
+            LiquidGlass.attachPressPhysics(btn, false, false)
             subTabButtons.add(btn)
-            segBar.addView(btn)
+            segRow.addView(btn)
         }
-        root.addView(segBar)
+        segScroll.addView(segRow)
+        root.addView(segScroll)
 
-        // Build all 5 sub-page containers
+        // Build all 6 sub-pages
         subPageContainers.clear()
         subPageContainers.add(buildOverviewPage())
         subPageContainers.add(buildSleepPage())
         subPageContainers.add(buildRecoveryPage())
         subPageContainers.add(buildStrainPage())
+        subPageContainers.add(buildWorkoutsPage())
         subPageContainers.add(buildJournalPage())
         for (c in subPageContainers) root.addView(c)
 
         pulseScroll.addView(root)
         switchSubPage(0)
+        Watch4sBleService.addListener(this)
         refreshFromStore()
         return pulseScroll
     }
@@ -233,70 +266,171 @@ class PulseTabController(
         if (::pulseScroll.isInitialized) pulseScroll.setTopInsetPx(px)
     }
 
-    private fun showPulseSettingsDialog() {
-        val box = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
-        }
-        val lblHr = TextView(activity).apply {
-            text = "Max Heart Rate (bpm) — calibrates HR Zones & Strain"
-            textSize = 12.5f
-        }
-        val etMaxHr = EditText(activity).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(store.getUserMaxHr().toString())
-        }
-        val lblSleep = TextView(activity).apply {
-            text = "Daily Sleep Need (minutes, e.g. 480 = 8h, 450 = 7h30m)"
-            textSize = 12.5f
-            setPadding(0, dp(10), 0, 0)
-        }
-        val etSleep = EditText(activity).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(store.getSleepNeedMin().toString())
-        }
-        val cbBriefing = CheckBox(activity).apply {
-            text = "Morning Readiness notification (once daily)"
-            isChecked = store.isMorningBriefingEnabled()
-            setPadding(0, dp(10), 0, 0)
-        }
-        box.addView(lblHr)
-        box.addView(etMaxHr)
-        box.addView(lblSleep)
-        box.addView(etSleep)
-        box.addView(cbBriefing)
-
-        AlertDialog.Builder(activity)
-            .setTitle("VeloPulse Calibration")
-            .setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val mh = etMaxHr.text?.toString()?.toIntOrNull()
-                val sn = etSleep.text?.toString()?.toIntOrNull()
-                if (mh != null) store.setUserMaxHr(mh)
-                if (sn != null) store.setSleepNeedMin(sn)
-                store.setMorningBriefingEnabled(cbBriefing.isChecked)
-                Toast.makeText(activity, "Saved Max HR ${store.getUserMaxHr()} · Sleep ${store.getSleepNeedMin()}m", Toast.LENGTH_SHORT).show()
-                refreshFromStore()
+    override fun onWatchStateChanged(state: Watch4sBleService.LiveState) {
+        if (!::tvLatestHr.isInitialized) return
+        val liveOn = state.liveHrStreaming
+        val connected = state.connState == Watch4sBleService.ConnState.CONNECTED
+        if (liveOn) {
+            liveBleBpm = state.liveBpm
+            btnLiveBleHr.text = if (connected) "Stop Live" else "Cancel Live"
+            btnLiveBleHr.setTextColor(LiquidGlass.C_CORAL_START)
+            if (connected && state.liveBpm != null) {
+                tvLatestHr.text = "● ${state.liveBpm} bpm"
+                tvLatestHr.setTextColor(LiquidGlass.C_GREEN)
+            } else {
+                tvLatestHr.text = "Linking…"
+                tvLatestHr.setTextColor(LiquidGlass.C_AMBER)
             }
-            .setNeutralButton("Preview Briefing") { _, _ ->
+        } else {
+            liveBleBpm = null
+            btnLiveBleHr.text = "Live HR"
+            btnLiveBleHr.setTextColor(LiquidGlass.C_SECONDARY)
+            val s = selectedScore()
+            if (s != null) {
+                tvLatestHr.text = "${s.latestHrBpm ?: "--"} bpm (${s.minHrBpm ?: "--"}–${s.maxHrBpm ?: "--"})"
+            } else {
+                tvLatestHr.text = "-- bpm"
+            }
+            tvLatestHr.setTextColor(LiquidGlass.C_PINK)
+        }
+    }
+
+    private fun showMetricGuide(guideKey: String) {
+        val g = cachedInsights?.guides?.get(guideKey)
+        if (g == null) {
+            onShowStatus("Sync your watch first to unlock metric insights.", LiquidGlass.C_ALPINE)
+            return
+        }
+        onOpenSheet(g.title, "Plain-English Pulse Guide") { box, _ ->
+            fun addBlock(heading: String, body: String, accentColor: Int) {
+                val card = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = LiquidGlass.well(activity, 16f)
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(10)
+                    }
+                }
+                card.addView(TextView(activity).apply {
+                    text = heading
+                    setTextColor(accentColor)
+                    textSize = 11.5f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    letterSpacing = 0.04f
+                })
+                card.addView(TextView(activity).apply {
+                    text = body
+                    setTextColor(LiquidGlass.C_TEXT)
+                    textSize = 13.5f
+                    setLineSpacing(3 * dp, 1.15f)
+                    setPadding(0, dp(5), 0, 0)
+                })
+                box.addView(card)
+            }
+            addBlock("WHAT IT MEANS", g.plainSummary, LiquidGlass.C_ALPINE)
+            addBlock("HOW TO READ IT", g.howToRead, LiquidGlass.C_SECONDARY)
+            addBlock("YOUR NUMBERS TODAY", g.yourStatus, LiquidGlass.C_GREEN)
+            addBlock("WHAT TO DO NEXT", g.nextAction, LiquidGlass.C_AMBER)
+        }
+    }
+
+    private fun showPulseSettingsSheet() {
+        onOpenSheet("Pulse Calibration", "Personalizes Recovery, Strain, Sleep Debt & Step Goals") { box, dismiss ->
+            fun label(txt: String) = TextView(activity).apply {
+                text = txt
+                setTextColor(LiquidGlass.C_SECONDARY)
+                textSize = 12.5f
+                setPadding(dp(2), dp(10), 0, dp(5))
+            }
+            fun numInput(initial: String) = EditText(activity).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                setText(initial)
+                setTextColor(LiquidGlass.C_TEXT)
+                textSize = 15f
+                background = LiquidGlass.well(activity, 14f)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+
+            box.addView(label("Max Heart Rate (bpm) — calibrates HR Zones, Strain & VO2 Max"))
+            val etMaxHr = numInput(store.getUserMaxHr().toString())
+            box.addView(etMaxHr)
+
+            box.addView(label("Daily Sleep Need (minutes — e.g. 480 = 8h, 450 = 7h30m)"))
+            val etSleep = numInput(store.getSleepNeedMin().toString())
+            box.addView(etSleep)
+
+            box.addView(label("Daily Step Goal (for Pulse goal progress bar)"))
+            val etSteps = numInput(watchStore.goalSteps.toString())
+            box.addView(etSteps)
+
+            val briefRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(14), dp(2), dp(10))
+            }
+            briefRow.addView(TextView(activity).apply {
+                text = "Morning Readiness Notification"
+                setTextColor(LiquidGlass.C_TEXT)
+                textSize = 14f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val swBrief = Switch(activity).apply { isChecked = store.isMorningBriefingEnabled() }
+            briefRow.addView(swBrief)
+            box.addView(briefRow)
+
+            val btnRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            val btnPreview = makeFrostedPill("Test Briefing") {
                 val latest = cachedScores.lastOrNull()
                 if (latest == null) {
-                    Toast.makeText(activity, "Sync Health Connect first", Toast.LENGTH_SHORT).show()
+                    onShowStatus("Sync Watch 4S first to preview briefing.", LiquidGlass.C_AMBER)
                 } else {
                     val sent = PulseNotificationHelper.maybePostMorningBriefing(activity, store, latest, forcePreview = true)
-                    Toast.makeText(
-                        activity,
-                        if (sent) "Sent Morning Readiness notification" else "Enable Notifications permission in Android Settings",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    onShowStatus(
+                        if (sent) "Sent Morning Readiness notification" else "Allow notifications in Android Settings",
+                        if (sent) LiquidGlass.C_GREEN else LiquidGlass.C_AMBER
+                    )
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+            }
+            val btnHc = makeFrostedPill("Health Connect") {
+                dismiss.run()
+                onRequestHealthConnectPermissions()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            btnRow.addView(btnPreview)
+            btnRow.addView(btnHc)
+            box.addView(btnRow)
+
+            val btnSave = makeWhitePill("Save Calibration") {
+                etMaxHr.text?.toString()?.toIntOrNull()?.let { store.setUserMaxHr(it) }
+                etSleep.text?.toString()?.toIntOrNull()?.let { store.setSleepNeedMin(it) }
+                etSteps.text?.toString()?.toIntOrNull()?.let { g ->
+                    watchStore.goalSteps = g
+                }
+                store.setMorningBriefingEnabled(swBrief.isChecked)
+                dismiss.run()
+                onShowStatus("Saved Max HR ${store.getUserMaxHr()} · Sleep ${store.getSleepNeedMin()}m · Steps ${watchStore.goalSteps}", LiquidGlass.C_GREEN)
+                refreshFromStore()
+            }.apply {
+                setPadding(dp(18), dp(13), dp(18), dp(13))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(12)
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            box.addView(btnSave)
+        }
     }
 
     fun onDestroy() {
-        liveBleClient?.disconnect("Closed")
+        Watch4sBleService.removeListener(this)
+        if (Watch4sBleService.currentState.liveHrStreaming) {
+            Watch4sBleService.stopLiveHr(activity)
+        }
         scope.cancel()
         try {
             store.close()
@@ -308,42 +442,135 @@ class PulseTabController(
         activeSubPage = idx
         subTabButtons.forEachIndexed { i, btn ->
             val active = (i == idx)
-            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#8B93A5"))
-            btn.background = if (active) GradientDrawable().apply {
-                setColor(Color.parseColor("#1E2433"))
-                cornerRadius = 9f * dp
-            } else null
+            btn.setTextColor(if (active) Color.WHITE else LiquidGlass.C_TERTIARY)
+            btn.background = if (active) LiquidGlass.activeChip(activity, 12f) else null
         }
         subPageContainers.forEachIndexed { i, cont ->
             cont.visibility = if (i == idx) View.VISIBLE else View.GONE
         }
     }
 
-    // ── Page 0: Overview ─────────────────────────────────────────────────────
+    // ── Page 0: Home (Plain-English Coach + Goals + Rings + HR + Health + Energy) ──
     private fun buildOverviewPage(): LinearLayout {
         val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
-        // 1. Rings + Energy Bank + Pulse Age
+        // 1. Plain-English Daily Executive Coach Card
+        val briefCard = makeGlassCard()
+        val bHead = makeRow()
+        bHead.addView(makeCardTitle("Today's Plain-English Brief").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        tvBriefBadge = TextView(activity).apply {
+            text = "CALIBRATING"
+            setTextColor(LiquidGlass.C_ALPINE)
+            textSize = 10.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = LiquidGlass.frostedPill(activity, 12f)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        bHead.addView(tvBriefBadge)
+        briefCard.addView(bHead)
+
+        tvBriefHeadline = TextView(activity).apply {
+            setTextColor(LiquidGlass.C_TEXT)
+            textSize = 16.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = -0.015f
+            setLineSpacing(2 * dp, 1.12f)
+            setPadding(0, dp(8), 0, dp(6))
+        }
+        tvBriefBullets = TextView(activity).apply {
+            setTextColor(LiquidGlass.C_SECONDARY)
+            textSize = 13f
+            setLineSpacing(4 * dp, 1.18f)
+        }
+        briefCard.addView(tvBriefHeadline)
+        briefCard.addView(tvBriefBullets)
+
+        // 7-day Progress Trend strip inside Brief card
+        val trendWell = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = LiquidGlass.well(activity, 14f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
+        val tRow = makeRow()
+        tRow.addView(TextView(activity).apply {
+            text = "7-DAY PROGRESS"
+            setTextColor(LiquidGlass.C_TERTIARY)
+            textSize = 10.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.05f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        tvTrendBadge = TextView(activity).apply {
+            text = "Calibrating"
+            setTextColor(LiquidGlass.C_GREEN)
+            textSize = 11.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        tRow.addView(tvTrendBadge)
+        tvTrendDetail = TextView(activity).apply {
+            setTextColor(LiquidGlass.C_SECONDARY)
+            textSize = 12f
+            setPadding(0, dp(4), 0, 0)
+            setLineSpacing(2 * dp, 1.12f)
+        }
+        trendWell.addView(tRow)
+        trendWell.addView(tvTrendDetail)
+        briefCard.addView(trendWell)
+        col.addView(briefCard)
+
+        // 2. Daily & Weekly Goals Progress Card (Steps, Sleep, Strain, PAI + VO2 Max)
+        val goalsCard = makeGlassCard()
+        val gHead = makeRow()
+        gHead.addView(makeCardTitle("Your Progress & Goals").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        tvVo2Badge = TextView(activity).apply {
+            text = "VO2 --"
+            setTextColor(LiquidGlass.C_ALPINE)
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(0, 0, dp(8), 0)
+        }
+        gHead.addView(tvVo2Badge)
+        gHead.addView(makeExplainPill("strain"))
+        goalsCard.addView(gHead)
+        goalsContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        goalsCard.addView(goalsContainer)
+        col.addView(goalsCard)
+
+        // 3. 3 Readiness Rings + Energy Bank + Pulse Age
         val ringsCard = makeGlassCard()
         val rHead = makeRow()
-        rHead.addView(makeCardTitle("Readiness Overview").apply {
+        rHead.addView(makeCardTitle("Readiness Rings").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         tvConfidence = TextView(activity).apply {
             text = "Calibrating"
-            setTextColor(Color.parseColor("#A5AEBE"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 11f
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-            background = pillBg(Color.parseColor("#181C24"))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = LiquidGlass.well(activity, 10f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6)
+            }
         }
         rHead.addView(tvConfidence)
+        rHead.addView(makeExplainPill("overview"))
         ringsCard.addView(rHead)
         ringsView = PulseRingsView(activity).apply {
             onRingTapped = { ringIdx -> switchSubPage(ringIdx + 1) } // 0->Sleep, 1->Recovery, 2->Strain
         }
         ringsCard.addView(ringsView)
         tvEnergyAge = TextView(activity).apply {
-            setTextColor(Color.parseColor("#B0B8C7"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12f
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, 0)
@@ -351,49 +578,48 @@ class PulseTabController(
         ringsCard.addView(tvEnergyAge)
         col.addView(ringsCard)
 
-        // 2. Intraday Heart Rate Curve + On-Demand Watch 4S Live BLE HR (0x180D)
+        // 4. 24h Heart Rate Curve + Shared Watch 4S Live BLE HR
         val hrCard = makeGlassCard()
         val hrHead = makeRow()
         hrHead.addView(makeCardTitle("24h Heart Rate").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         tvLatestHr = TextView(activity).apply {
-            setTextColor(Color.parseColor("#F87171"))
+            setTextColor(LiquidGlass.C_PINK)
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setPadding(0, 0, dp(8), 0)
         }
-        btnLiveBleHr = makePillButton("Live BLE", Color.parseColor("#181C26"), Color.parseColor("#9BA3B2")) {
-            if (liveBleClient == null) {
-                liveBleClient = WatchLiveHrBleClient(
-                    context = activity,
-                    onStatus = { connected, label ->
-                        btnLiveBleHr.text = if (connected) "● Live" else "Live BLE"
-                        btnLiveBleHr.setTextColor(if (connected) Color.parseColor("#4ADE80") else Color.parseColor("#9BA3B2"))
-                        btnLiveBleHr.background = pillBg(if (connected) Color.parseColor("#172A22") else Color.parseColor("#181C26"))
-                        if (!connected) liveBleBpm = null
-                        tvSubtitle.text = label
-                        bindAllPages()
-                    },
-                    onBpm = { bpm ->
-                        liveBleBpm = bpm
-                        tvLatestHr.text = "● LIVE $bpm bpm"
-                        tvLatestHr.setTextColor(Color.parseColor("#4ADE80"))
-                    }
-                )
+        btnLiveBleHr = makeFrostedPill("Live HR") {
+            if (Watch4sBleService.currentState.liveHrStreaming) {
+                Watch4sBleService.stopLiveHr(activity)
+                liveBleBpm = null
+                onShowStatus("Live HR stopped · BLE released", LiquidGlass.C_GREEN)
+            } else {
+                Watch4sBleService.startLiveHr(activity)
+                onShowStatus("Starting Live HR from Watch 4S...", LiquidGlass.C_ALPINE)
             }
-            liveBleClient?.toggle()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6)
+            }
         }
         hrHead.addView(tvLatestHr)
         hrHead.addView(btnLiveBleHr)
+        hrHead.addView(makeExplainPill("hr"))
         hrCard.addView(hrHead)
         intradayHrChart = PulseIntradayHrChartView(activity)
         hrCard.addView(intradayHrChart)
         col.addView(hrCard)
 
-        // 3. Strain Coach + Target Band Bar
+        // 5. Daily Strain Coach
         val coachCard = makeGlassCard()
-        coachCard.addView(makeCardTitle("Daily Strain Coach"))
+        val cHead = makeRow()
+        cHead.addView(makeCardTitle("Daily Strain Sweet Spot").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        cHead.addView(makeExplainPill("strain"))
+        coachCard.addView(cHead)
         tvCoachHeadline = TextView(activity).apply {
             setTextColor(LiquidGlass.C_TEXT)
             textSize = 15f
@@ -402,7 +628,7 @@ class PulseTabController(
         }
         strainTargetBar = PulseStrainTargetBarView(activity)
         tvCoachBody = TextView(activity).apply {
-            setTextColor(Color.parseColor("#A0A8B8"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12.5f
             setPadding(0, dp(4), 0, 0)
         }
@@ -411,7 +637,7 @@ class PulseTabController(
         coachCard.addView(tvCoachBody)
         col.addView(coachCard)
 
-        // 4. Health Monitor
+        // 6. Health Monitor
         val healthCard = makeGlassCard()
         val hHead = makeRow()
         hHead.addView(makeCardTitle("Health Monitor").apply {
@@ -420,8 +646,10 @@ class PulseTabController(
         tvHealthStatus = TextView(activity).apply {
             textSize = 11f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(0, 0, dp(6), 0)
         }
         hHead.addView(tvHealthStatus)
+        hHead.addView(makeExplainPill("recovery"))
         healthCard.addView(hHead)
         tvVitalsRow = TextView(activity).apply {
             setTextColor(LiquidGlass.C_TEXT)
@@ -429,25 +657,30 @@ class PulseTabController(
             setPadding(0, dp(8), 0, dp(4))
         }
         tvAlertsList = TextView(activity).apply {
-            setTextColor(Color.parseColor("#9BA3B2"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12.5f
         }
         healthCard.addView(tvVitalsRow)
         healthCard.addView(tvAlertsList)
         col.addView(healthCard)
 
-        // 5. Energy Bank Curve
+        // 7. Intraday Energy Bank
         val energyCard = makeGlassCard()
-        energyCard.addView(makeCardTitle("Intraday Energy Bank"))
+        val eHead = makeRow()
+        eHead.addView(makeCardTitle("Intraday Energy Bank").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        eHead.addView(makeExplainPill("energy"))
+        energyCard.addView(eHead)
         energyCurveView = PulseEnergyCurveView(activity)
         energyCard.addView(energyCurveView)
         col.addView(energyCard)
 
-        // 6. Week in Review
+        // 8. Week in Review
         val weekCard = makeGlassCard()
         weekCard.addView(makeCardTitle("Your Week in Review"))
         tvWeeklyReview = TextView(activity).apply {
-            setTextColor(Color.parseColor("#C5CCD9"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12.5f
             setLineSpacing(3 * dp, 1.15f)
             setPadding(0, dp(6), 0, 0)
@@ -463,19 +696,31 @@ class PulseTabController(
         val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
         val hero = makeGlassCard()
-        hero.addView(makeCardTitle("Sleep Performance"))
+        val sHead = makeRow()
+        sHead.addView(makeCardTitle("Sleep Performance").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        sHead.addView(makeExplainPill("sleep"))
+        hero.addView(sHead)
         tvSleepHero = TextView(activity).apply {
-            setTextColor(Color.WHITE)
-            textSize = 26f
+            setTextColor(LiquidGlass.C_TEXT)
+            textSize = 28f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(0, dp(4), 0, dp(2))
         }
         tvSleepMeta = TextView(activity).apply {
-            setTextColor(Color.parseColor("#A5AEBE"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12.5f
+        }
+        tvSleepExplainLine = TextView(activity).apply {
+            setTextColor(LiquidGlass.C_ALPINE)
+            textSize = 12.5f
+            setPadding(0, dp(6), 0, 0)
+            setLineSpacing(2 * dp, 1.15f)
         }
         hero.addView(tvSleepHero)
         hero.addView(tvSleepMeta)
+        hero.addView(tvSleepExplainLine)
         col.addView(hero)
 
         val stageCard = makeGlassCard()
@@ -485,7 +730,7 @@ class PulseTabController(
         col.addView(stageCard)
 
         val trendCard = makeGlassCard()
-        trendCard.addView(makeCardTitle("14-Night Sleep Duration (min · Shaded = Usual Range)"))
+        trendCard.addView(makeCardTitle("14-Night Sleep Duration (Shaded = Your Normal Range)"))
         sleepTrendChart = PulseBandChartView(activity)
         trendCard.addView(sleepTrendChart)
         col.addView(trendCard)
@@ -498,17 +743,22 @@ class PulseTabController(
         val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
         val hero = makeGlassCard()
-        hero.addView(makeCardTitle("Recovery Breakdown"))
+        val rHead = makeRow()
+        rHead.addView(makeCardTitle("Recovery Breakdown").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        rHead.addView(makeExplainPill("recovery"))
+        hero.addView(rHead)
         tvRecHero = TextView(activity).apply {
-            setTextColor(Color.WHITE)
-            textSize = 26f
+            setTextColor(LiquidGlass.C_TEXT)
+            textSize = 28f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(0, dp(4), 0, dp(2))
         }
         tvRecBreakdown = TextView(activity).apply {
-            setTextColor(Color.parseColor("#A5AEBE"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12.5f
-            setLineSpacing(3 * dp, 1.1f)
+            setLineSpacing(3 * dp, 1.12f)
         }
         hero.addView(tvRecHero)
         hero.addView(tvRecBreakdown)
@@ -516,7 +766,7 @@ class PulseTabController(
 
         val hrvCard = makeGlassCard()
         val hh = makeRow()
-        hh.addView(makeCardTitle("HRV Status · 14-Day Usual Range").apply {
+        hh.addView(makeCardTitle("HRV Status · 14-Day Personal Range").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         tvHrvBadge = TextView(activity).apply {
@@ -526,7 +776,7 @@ class PulseTabController(
         hh.addView(tvHrvBadge)
         hrvCard.addView(hh)
         tvHrvMeta = TextView(activity).apply {
-            setTextColor(Color.parseColor("#A5AEBE"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12f
             setPadding(0, dp(4), 0, dp(4))
         }
@@ -538,7 +788,7 @@ class PulseTabController(
         val rhrCard = makeGlassCard()
         rhrCard.addView(makeCardTitle("Resting Heart Rate · 14-Day Baseline Band"))
         tvRhrMeta = TextView(activity).apply {
-            setTextColor(Color.parseColor("#A5AEBE"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12f
             setPadding(0, dp(4), 0, dp(4))
         }
@@ -550,24 +800,36 @@ class PulseTabController(
         return col
     }
 
-    // ── Page 3: Strain & HR Zones ────────────────────────────────────────────
+    // ── Page 3: Strain, PAI & HR Zones ───────────────────────────────────────
     private fun buildStrainPage(): LinearLayout {
         val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
         val hero = makeGlassCard()
-        hero.addView(makeCardTitle("Cardiovascular Strain"))
+        val stHead = makeRow()
+        stHead.addView(makeCardTitle("Cardiovascular Strain").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        stHead.addView(makeExplainPill("strain"))
+        hero.addView(stHead)
         tvStrainHero = TextView(activity).apply {
-            setTextColor(Color.WHITE)
-            textSize = 26f
+            setTextColor(LiquidGlass.C_TEXT)
+            textSize = 28f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(0, dp(4), 0, dp(2))
         }
         tvStrainMeta = TextView(activity).apply {
-            setTextColor(Color.parseColor("#A5AEBE"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12.5f
+        }
+        tvStrainPaiVo2 = TextView(activity).apply {
+            setTextColor(LiquidGlass.C_ALPINE)
+            textSize = 12.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(0, dp(6), 0, 0)
         }
         hero.addView(tvStrainHero)
         hero.addView(tvStrainMeta)
+        hero.addView(tvStrainPaiVo2)
         col.addView(hero)
 
         val trendCard = makeGlassCard()
@@ -577,7 +839,7 @@ class PulseTabController(
         })
         th.addView(TextView(activity).apply {
             text = "● Recovery   ● Strain"
-            setTextColor(Color.parseColor("#9BA3B2"))
+            setTextColor(LiquidGlass.C_TERTIARY)
             textSize = 11f
         })
         trendCard.addView(th)
@@ -594,7 +856,37 @@ class PulseTabController(
         return col
     }
 
-    // ── Page 4: Journal & Recovery Correlations ──────────────────────────────
+    // ── Page 4: Workouts (Health Connect · Aerobic TE + EPOC) ──
+    private fun buildWorkoutsPage(): LinearLayout {
+        val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+
+        val topCard = makeGlassCard()
+        topCard.addView(makeCardTitle("Workouts · Aerobic TE & EPOC"))
+        tvWorkoutsSummary = TextView(activity).apply {
+            text = "Syncs workouts from Health Connect (Haylou Fun & merged XOSS rides) with Aerobic Training Effect and EPOC load."
+            setTextColor(LiquidGlass.C_SECONDARY)
+            textSize = 12.5f
+            setLineSpacing(2 * dp, 1.15f)
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        topCard.addView(tvWorkoutsSummary)
+        val btnPullWorkouts = makeWhitePill("Sync Workouts from Health Connect") {
+            triggerUnifiedSync(manual = true)
+        }.apply {
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        topCard.addView(btnPullWorkouts)
+        col.addView(topCard)
+
+        workoutsListContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        col.addView(workoutsListContainer)
+        return col
+    }
+
+    // ── Page 5: Journal & Recovery Correlations ──────────────────────────────
     private fun buildJournalPage(): LinearLayout {
         val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
@@ -607,7 +899,6 @@ class PulseTabController(
         }
         logCard.addView(journalChipContainer)
 
-        // Add Custom Habit Tag row
         val customRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -615,29 +906,24 @@ class PulseTabController(
         }
         etCustomTag = EditText(activity).apply {
             hint = "Add custom habit (e.g. Creatine, Sauna)..."
-            setHintTextColor(Color.parseColor("#6E7687"))
-            setTextColor(Color.WHITE)
+            setHintTextColor(LiquidGlass.C_TERTIARY)
+            setTextColor(LiquidGlass.C_TEXT)
             textSize = 13f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#161A23"))
-                cornerRadius = 10f * dp
-            }
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = LiquidGlass.well(activity, 12f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnTouchListener { v, ev ->
                 if (ev.action == MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
                 false
             }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         }
-        btnAddCustomTag = makePillButton("+ Add", Color.parseColor("#1D2A24"), Color.parseColor("#4ADE80")) {
+        btnAddCustomTag = makeFrostedPill("+ Add") {
             val raw = etCustomTag.text?.toString()?.trim() ?: ""
             if (raw.isEmpty()) {
                 Toast.makeText(activity, "Type a habit name first", Toast.LENGTH_SHORT).show()
-                return@makePillButton
+                return@makeFrostedPill
             }
             val activeDate = selectedScore()?.dateIso ?: LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
             etCustomTag.setText("")
@@ -648,7 +934,7 @@ class PulseTabController(
                     def
                 }
                 if (created != null) {
-                    Toast.makeText(activity, "Added & logged \"${created.label}\"", Toast.LENGTH_SHORT).show()
+                    onShowStatus("Added & logged \"${created.label}\"", LiquidGlass.C_GREEN)
                     refreshFromStore()
                 }
             }
@@ -657,7 +943,6 @@ class PulseTabController(
         customRow.addView(btnAddCustomTag)
         logCard.addView(customRow)
 
-        // Daily Note row
         val noteRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -665,31 +950,25 @@ class PulseTabController(
         }
         etJournalNote = EditText(activity).apply {
             hint = "Add note for this day (e.g. leg soreness, travel)..."
-            setHintTextColor(Color.parseColor("#6E7687"))
-            setTextColor(Color.WHITE)
+            setHintTextColor(LiquidGlass.C_TERTIARY)
+            setTextColor(LiquidGlass.C_TEXT)
             textSize = 13f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#161A23"))
-                cornerRadius = 10f * dp
-            }
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = LiquidGlass.well(activity, 12f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnTouchListener { v, ev ->
                 if (ev.action == MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
                 false
             }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         }
-        btnSaveNote = makePillButton("Save", Color.parseColor("#2563EB"), Color.WHITE) {
+        btnSaveNote = makeWhitePill("Save") {
             val d = selectedScore()?.dateIso ?: LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
             val txt = etJournalNote.text?.toString()?.trim() ?: ""
             scope.launch {
                 withContext(Dispatchers.IO) { store.saveJournalNote(d, txt) }
                 lastLoadedNoteDate = d
-                val msg = if (txt.isEmpty()) "Cleared note for $d" else "Saved note for $d"
-                Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+                onShowStatus(if (txt.isEmpty()) "Cleared note for $d" else "Saved note for $d", LiquidGlass.C_GREEN)
                 refreshFromStore()
             }
         }
@@ -698,7 +977,7 @@ class PulseTabController(
         logCard.addView(noteRow)
 
         tvSavedNotesList = TextView(activity).apply {
-            setTextColor(Color.parseColor("#A5AEBE"))
+            setTextColor(LiquidGlass.C_SECONDARY)
             textSize = 12f
             setLineSpacing(3 * dp, 1.15f)
             setPadding(0, dp(10), 0, 0)
@@ -715,53 +994,45 @@ class PulseTabController(
         return col
     }
 
-    // ── Sync & Store Binding ─────────────────────────────────────────────────
+    // ── Unified Watch 4S + Health Connect Sync ───────────────────────────────
     fun onResumeSync() {
+        refreshFromStore()
         if (isSyncing) return
         val now = System.currentTimeMillis()
-        if (now - lastAutoSyncMs < 30_000L && cachedScores.isNotEmpty()) {
-            refreshFromStore()
-            return
-        }
+        if (now - lastAutoSyncMs < 30_000L && cachedScores.isNotEmpty()) return
         scope.launch {
             val hasPerm = withContext(Dispatchers.IO) { HealthConnectBridge.hasCoreReadPermissions(activity) }
             if (hasPerm) {
                 lastAutoSyncMs = System.currentTimeMillis()
                 val days = if (store.isInitialBackfillDone()) 7 else 180
-                runSync(days)
-            } else {
-                refreshFromStore()
+                runHealthConnectSync(days)
             }
         }
     }
 
     fun onHealthConnectPermissionsResult() {
         lastAutoSyncMs = System.currentTimeMillis()
-        runSync(180)
+        runHealthConnectSync(180)
     }
 
-    private fun triggerSyncOrPermissions(manual: Boolean = false) {
-        if (isSyncing) return
+    private fun triggerUnifiedSync(manual: Boolean = false) {
+        // Sync strictly from Android Health Connect (populated by Haylou Fun & XOSS rides)
+        // so VeloPulse never fights Haylou Fun for the Watch 4S BLE link.
         scope.launch {
-            if (!HealthConnectBridge.isAvailable(activity)) {
-                tvSubtitle.text = "Install Google Health Connect from Play Store"
-                return@launch
-            }
             val hasPerm = withContext(Dispatchers.IO) { HealthConnectBridge.hasCoreReadPermissions(activity) }
-            if (!hasPerm) {
-                onRequestHealthConnectPermissions()
-            } else {
+            if (hasPerm) {
                 val days = if (!store.isInitialBackfillDone()) 180 else if (manual) 30 else 7
-                runSync(days)
+                runHealthConnectSync(days)
+            } else {
+                onRequestHealthConnectPermissions()
             }
         }
     }
 
-    private fun runSync(daysBack: Int) {
+    private fun runHealthConnectSync(daysBack: Int) {
         if (isSyncing) return
         isSyncing = true
-        tvSubtitle.text = if (daysBack >= 180) "Backfilling 180d Health Connect..." else "Syncing Health Connect (${daysBack}d)..."
-        btnSyncHc.isEnabled = false
+        btnSyncWatch.isEnabled = false
         scope.launch {
             try {
                 val res = withContext(Dispatchers.IO) {
@@ -773,7 +1044,7 @@ class PulseTabController(
                 refreshFromStore()
             } finally {
                 isSyncing = false
-                btnSyncHc.isEnabled = true
+                btnSyncWatch.isEnabled = true
             }
         }
     }
@@ -787,7 +1058,9 @@ class PulseTabController(
                 val recentNotes = store.loadRecentNotes(6)
                 val maxHr = store.getUserMaxHr()
                 val sleepNeed = store.getSleepNeedMin()
-                arrayOf(inputs, tagsMap, tagDefs, recentNotes, maxHr, sleepNeed)
+                val workouts = watchStore.getWorkouts()
+                val stepGoal = watchStore.goalSteps
+                arrayOf(inputs, tagsMap, tagDefs, recentNotes, maxHr, sleepNeed, workouts, stepGoal)
             }
             @Suppress("UNCHECKED_CAST")
             val inputs = loaded[0] as List<DailyBioInput>
@@ -799,6 +1072,8 @@ class PulseTabController(
             val recentNotes = loaded[3] as List<Pair<String, String>>
             val maxHr = loaded[4] as Int
             val sleepNeed = loaded[5] as Int
+            @Suppress("UNCHECKED_CAST")
+            val workouts = loaded[6] as List<Watch4sStore.StoredWorkout>
 
             val scores = withContext(Dispatchers.Default) {
                 PulseScoringEngine.scoreTimeline(inputs, maxHr, sleepNeed)
@@ -821,6 +1096,7 @@ class PulseTabController(
             cachedRecentNotes = recentNotes
             cachedCorrs = corrs
             cachedWeekly = weekly
+            cachedWorkouts = workouts
             if (selectedDayIdx < 0 || selectedDayIdx >= scores.size) {
                 selectedDayIdx = scores.size - 1
             }
@@ -833,34 +1109,72 @@ class PulseTabController(
         return cachedScores[selectedDayIdx.coerceIn(0, cachedScores.size - 1)]
     }
 
+    private fun toneColor(tone: PulseInsightsEngine.VerdictTone): Int = when (tone) {
+        PulseInsightsEngine.VerdictTone.POSITIVE -> LiquidGlass.C_GREEN
+        PulseInsightsEngine.VerdictTone.STEADY -> LiquidGlass.C_ALPINE
+        PulseInsightsEngine.VerdictTone.CAUTION -> LiquidGlass.C_AMBER
+    }
+
     private fun bindAllPages() {
         val s = selectedScore()
         val todayIso = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
         val activeDate = s?.dateIso ?: todayIso
 
-        btnPrevDay.alpha = if (selectedDayIdx > 0) 1f else 0.35f
-        btnNextDay.alpha = if (selectedDayIdx in 0 until cachedScores.size - 1) 1f else 0.35f
+        btnPrevDay.alpha = if (selectedDayIdx > 0) 1f else 0.32f
+        btnNextDay.alpha = if (selectedDayIdx in 0 until cachedScores.size - 1) 1f else 0.32f
         tvDateNav.text = if (s == null) "No Synced Days"
         else if (selectedDayIdx == cachedScores.size - 1) "Latest · ${s.dateIso}"
         else s.dateIso
 
         if (s == null) {
+            cachedInsights = null
+            tvBriefBadge.text = "HEALTH CONNECT"
+            tvBriefBadge.setTextColor(LiquidGlass.C_ALPINE)
+            tvBriefHeadline.text = "Tap Sync above to pull your biometrics from Health Connect."
+            tvBriefBullets.text = "• Sleep, Heart Rate, Steps, SpO2 & Workouts read directly from Health Connect (synced by Haylou Fun) with zero battery drain.\n• Every score comes with plain-English coaching and personal 30-day baselines."
+            tvTrendBadge.text = "Waiting for data"
+            tvTrendBadge.setTextColor(LiquidGlass.C_TERTIARY)
+            tvTrendDetail.text = "Sync at least 3 days to unlock weekly progress trends."
+            tvVo2Badge.text = "VO2 --"
+            goalsContainer.removeAllViews()
             ringsView.setMetrics(null, null, 0, 0.0)
             tvConfidence.text = "No Data"
-            tvEnergyAge.text = "Tap Sync HC above to load your Watch 4S data"
+            tvEnergyAge.text = "Sync Watch 4S to unlock Energy Bank & Pulse Age"
             tvLatestHr.text = "-- bpm"
             intradayHrChart.setData(List(24) { null }, null)
-            tvCoachHeadline.text = "Connect Health Connect to begin"
-            tvCoachBody.text = "Your Watch 4S Sleep, Heart Rate, Steps, and Workouts load automatically."
+            tvCoachHeadline.text = "Waiting for today's telemetry"
+            tvCoachBody.text = "Your daily Strain zone automatically adapts to your morning Recovery score."
             strainTargetBar.setTarget(0, 60, 90)
             tvHealthStatus.text = "IDLE"
-            tvHealthStatus.setTextColor(Color.parseColor("#9BA3B2"))
+            tvHealthStatus.setTextColor(LiquidGlass.C_TERTIARY)
             tvVitalsRow.text = "RHR --  ·  HRV --  ·  SpO2 --  ·  Stress --"
             tvAlertsList.text = "100% local on-device scoring."
             energyCurveView.setCurve(emptyList())
             tvWeeklyReview.text = "Sync at least 1 day to see your weekly summary."
         } else {
-            // Overview
+            val histUpToSelected = cachedScores.subList(0, (selectedDayIdx + 1).coerceIn(1, cachedScores.size))
+            val ins = PulseInsightsEngine.buildInsights(
+                score = s,
+                historyOrdered = histUpToSelected,
+                stepGoal = watchStore.goalSteps,
+                userMaxHr = store.getUserMaxHr()
+            )
+            cachedInsights = ins
+
+            // 1. Plain-English Daily Executive Coach + 7-Day Trend
+            tvBriefBadge.text = ins.badgeText
+            tvBriefBadge.setTextColor(toneColor(ins.badgeTone))
+            tvBriefHeadline.text = ins.headline
+            tvBriefBullets.text = ins.bullets.joinToString("\n\n") { "• $it" }
+            tvTrendBadge.text = ins.trendVerdict.label
+            tvTrendBadge.setTextColor(toneColor(ins.trendVerdict.tone))
+            tvTrendDetail.text = ins.trendVerdict.detail
+
+            // 2. Goal Progress Bars + VO2 Max
+            tvVo2Badge.text = ins.vo2MaxEst?.let { "VO2 ~$it" } ?: "VO2 --"
+            renderGoalBars(ins.goals)
+
+            // 3. Rings & Energy
             ringsView.setMetrics(s.sleepScore, s.recoveryScore, s.strainTargetPct, s.strainScore21)
             tvConfidence.text = when (s.confidence) {
                 ScoreConfidence.FULL -> "Full · ${s.baselineDaysUsed}d"
@@ -869,23 +1183,24 @@ class PulseTabController(
                 ScoreConfidence.CALIBRATING -> "Calibrating (${s.baselineDaysUsed}/3d)"
             }
             val ageStr = s.pulseAgeDeltaYrs?.let { String.format("%+.1fy", it) } ?: "--"
-            tvEnergyAge.text = "Energy Bank ${s.energyBank}%  ·  Pulse Age $ageStr  ·  Steps ${s.steps}"
+            tvEnergyAge.text = "Energy Bank ${s.energyBank}%  ·  Pulse Age $ageStr  ·  PAI ${ins.pai7d}"
+
             if (liveBleBpm != null) {
-                tvLatestHr.text = "● LIVE $liveBleBpm bpm"
-                tvLatestHr.setTextColor(Color.parseColor("#4ADE80"))
+                tvLatestHr.text = "● $liveBleBpm bpm"
+                tvLatestHr.setTextColor(LiquidGlass.C_GREEN)
             } else {
-                tvLatestHr.text = "${s.latestHrBpm ?: "--"} bpm · ${s.minHrBpm ?: "--"}–${s.maxHrBpm ?: "--"}"
-                tvLatestHr.setTextColor(Color.parseColor("#F87171"))
+                tvLatestHr.text = "${s.latestHrBpm ?: "--"} bpm (${s.minHrBpm ?: "--"}–${s.maxHrBpm ?: "--"})"
+                tvLatestHr.setTextColor(LiquidGlass.C_PINK)
             }
             intradayHrChart.setData(s.hourlyHrAvg, s.rhrBpm)
 
             strainTargetBar.setTarget(s.strainTargetPct, s.strainTargetLowPct, s.strainTargetHighPct)
             if (s.moderateMinRemaining > 0) {
-                tvCoachHeadline.text = "Room for more strain (${s.strainTargetPct}% of target)"
-                tvCoachBody.text = "Target is ${s.strainTargetLowPct}–${s.strainTargetHighPct}%. About ${s.moderateMinRemaining} min of moderate cycling or activity puts you in range."
+                tvCoachHeadline.text = "Room for more effort (${s.strainTargetPct}% of sweet spot)"
+                tvCoachBody.text = "Today's target is ${s.strainTargetLowPct}–${s.strainTargetHighPct}%. About ${s.moderateMinRemaining} min of brisk riding or walking puts you right inside."
             } else {
-                tvCoachHeadline.text = "Daily strain target reached (${s.strainTargetPct}%)"
-                tvCoachBody.text = "Strain ${s.strainScore21} / 21 is inside or above your ${s.strainTargetLowPct}–${s.strainTargetHighPct}% target band."
+                tvCoachHeadline.text = "Daily Strain sweet spot reached (${s.strainTargetPct}%)"
+                tvCoachBody.text = "Strain ${s.strainScore21} / 21 is inside or above your ${s.strainTargetLowPct}–${s.strainTargetHighPct}% optimal band."
             }
 
             val rhrTxt = s.rhrBpm?.let { "$it bpm" } ?: "--"
@@ -896,11 +1211,11 @@ class PulseTabController(
 
             if (s.healthAlerts.isEmpty()) {
                 tvHealthStatus.text = "WITHIN RANGE"
-                tvHealthStatus.setTextColor(Color.parseColor("#4ADE80"))
-                tvAlertsList.text = "All measured vitals are within your 30-night personal range."
+                tvHealthStatus.setTextColor(LiquidGlass.C_GREEN)
+                tvAlertsList.text = "All measured vitals sit inside your personal 30-night normal band."
             } else {
                 tvHealthStatus.text = "${s.healthAlerts.size} OUT OF RANGE"
-                tvHealthStatus.setTextColor(Color.parseColor("#F87171"))
+                tvHealthStatus.setTextColor(LiquidGlass.C_RED)
                 tvAlertsList.text = s.healthAlerts.joinToString("\n") {
                     "• ${it.metric}: ${it.valueText} (${it.status} vs ${it.rangeText})"
                 }
@@ -912,17 +1227,18 @@ class PulseTabController(
                 append("Last ${w.daysCount} days summary:\n")
                 val rDelta = w.recoveryDeltaVsPrev?.let { if (it >= 0) " (+$it%)" else " ($it%)" } ?: ""
                 append("• Avg Recovery: ${w.avgRecovery ?: "--"}%$rDelta   ·   Avg Strain: ${w.avgStrain21}/21\n")
-                val slp = w.avgSleepMin?.let { "${it / 60}h ${it % 60}m" } ?: "--"
-                append("• Avg Sleep: $slp   ·   Avg RHR: ${w.avgRhr ?: "--"} bpm\n")
-                append("• Steps: ${w.totalSteps}   ·   Workouts: ${w.totalWorkouts} (${w.totalWorkoutMin} min)")
+                val slp = w.avgSleepMin?.let { PulseInsightsEngine.formatHoursMin(it) } ?: "--"
+                append("• Avg Sleep: $slp   ·   Avg RHR: ${w.avgRhr ?: "--"} bpm   ·   7d PAI: ${ins.pai7d}\n")
+                append("• Steps: ${PulseInsightsEngine.fmtInt(w.totalSteps)}   ·   Workouts: ${w.totalWorkouts} (${w.totalWorkoutMin} min)")
             }
 
             // Sleep page
-            val slpTot = s.sleepTotalMin?.let { "${it / 60}h ${it % 60}m" } ?: "--"
-            val needStr = "${s.sleepNeedMin / 60}h ${s.sleepNeedMin % 60}m"
+            val slpTot = s.sleepTotalMin?.let { PulseInsightsEngine.formatHoursMin(it) } ?: "--"
+            val needStr = PulseInsightsEngine.formatHoursMin(s.sleepNeedMin)
             val debtStr = s.sleepDebtMin?.let { if (it >= 0) "+${it}m surplus" else "${it}m debt" } ?: "--"
             tvSleepHero.text = "$slpTot  (${s.sleepScore ?: "--"}%)"
             tvSleepMeta.text = "Need $needStr  ·  $debtStr  ·  Efficiency ${s.sleepEfficiencyPct ?: "--"}%"
+            tvSleepExplainLine.text = ins.bullets.getOrNull(1) ?: ""
             sleepStagesView.setStages(s.sleepTotalMin, s.sleepDeepMin, s.sleepRemMin, s.sleepAwakeMin)
             sleepTrendChart.setSeries(
                 cachedScores.map { it.dateIso },
@@ -930,29 +1246,29 @@ class PulseTabController(
                 s.baselineSleepMin?.minus(35.0),
                 s.baselineSleepMin?.plus(35.0),
                 "min",
-                Color.parseColor("#60A5FA")
+                LiquidGlass.C_ALPINE
             )
 
             // Recovery page
             tvRecHero.text = "${s.recoveryScore ?: "--"}% Recovery"
             val rhrBase = s.baselineRhr?.let { "${it.toInt()} bpm" } ?: "calibrating"
-            tvRecBreakdown.text = "Resting HR: $rhrTxt (30d median $rhrBase)\n" +
-                "HRV: $hrvTxt (${s.hrvStatusLabel})  ·  Sleep Score: ${s.sleepScore ?: "--"}%"
+            tvRecBreakdown.text = "${ins.bullets.firstOrNull() ?: ""}\n" +
+                "RHR: $rhrTxt (30d median $rhrBase)  ·  HRV: $hrvTxt  ·  Sleep: ${s.sleepScore ?: "--"}%"
             tvHrvBadge.text = s.hrvStatusLabel
             tvHrvBadge.setTextColor(
-                when (s.hrvStatusLabel) {
-                    "BALANCED" -> Color.parseColor("#4ADE80")
-                    "LOW", "UNBALANCED" -> Color.parseColor("#F59E0B")
-                    else -> Color.parseColor("#9BA3B2")
+                when {
+                    s.hrvStatusLabel.contains("BALANCED") -> LiquidGlass.C_GREEN
+                    s.hrvStatusLabel.contains("LOW") || s.hrvStatusLabel.contains("UNBALANCED") -> LiquidGlass.C_AMBER
+                    else -> LiquidGlass.C_TERTIARY
                 }
             )
             val hrvRange = if (s.baselineHrvLow != null && s.baselineHrvHigh != null)
-                "Usual ${s.baselineHrvLow.toInt()}–${s.baselineHrvHigh.toInt()} ms" else "No native HRV records in Health Connect yet"
+                "Usual ${s.baselineHrvLow.toInt()}–${s.baselineHrvHigh.toInt()} ms" else "Calibrating personal HRV band"
             tvHrvMeta.text = "Last night: $hrvTxt  ·  $hrvRange"
             hrvBandChart.setSeries(
                 cachedScores.map { it.dateIso },
                 cachedScores.map { it.hrvMs?.toDouble() },
-                s.baselineHrvLow, s.baselineHrvHigh, "ms", Color.parseColor("#34D399")
+                s.baselineHrvLow, s.baselineHrvHigh, "ms", LiquidGlass.C_GREEN
             )
             val rhrRange = if (s.baselineRhrLow != null && s.baselineRhrHigh != null)
                 "Usual ${s.baselineRhrLow.toInt()}–${s.baselineRhrHigh.toInt()} bpm" else "Calibrating baseline"
@@ -960,26 +1276,30 @@ class PulseTabController(
             rhrBandChart.setSeries(
                 cachedScores.map { it.dateIso },
                 cachedScores.map { it.rhrBpm?.toDouble() },
-                s.baselineRhrLow, s.baselineRhrHigh, "bpm", Color.parseColor("#F87171")
+                s.baselineRhrLow, s.baselineRhrHigh, "bpm", LiquidGlass.C_PINK
             )
 
             // Strain page
             tvStrainHero.text = "${s.strainScore21} / 21"
-            tvStrainMeta.text = "${s.strainTargetPct}% of daily target (${s.strainTargetLowPct}–${s.strainTargetHighPct}%)  ·  ${s.workoutsCount} workouts (${s.workoutMinutes} min)  ·  ${s.steps} steps"
+            tvStrainMeta.text = "${s.strainTargetPct}% of daily target (${s.strainTargetLowPct}–${s.strainTargetHighPct}%)  ·  ${s.workoutsCount} workouts (${s.workoutMinutes}m)  ·  ${PulseInsightsEngine.fmtInt(s.steps)} steps"
+            tvStrainPaiVo2.text = "7-Day PAI Vitality: ${ins.pai7d} / 100   ·   Est. VO2 Max: ${ins.vo2MaxEst ?: "--"} (${ins.vo2Label})"
             dualTrendChart.setScores(cachedScores)
             hrZonesView.setZones(s.hrZonePct)
         }
 
-        // Journal page (always interactive for activeDate)
+        // Workouts page
+        renderWorkoutsList()
+
+        // Journal page
         val activeTags = cachedTags[activeDate] ?: emptySet()
         tvJournalDate.text = "Daily Habit Log · $activeDate (${activeTags.size} logged)"
         journalChipContainer.removeAllViews()
         for (chunk in cachedTagDefs.chunked(3)) {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                lp.bottomMargin = dp(6)
-                layoutParams = lp
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
             }
             for (tag in chunk) {
                 val isOn = activeTags.contains(tag.id)
@@ -987,20 +1307,14 @@ class PulseTabController(
                     text = if (isOn) "✓ ${tag.label}" else tag.label
                     textSize = 11.5f
                     gravity = Gravity.CENTER
-                    setTextColor(if (isOn) Color.WHITE else Color.parseColor("#9BA3B2"))
-                    background = pillBg(if (isOn) Color.parseColor("#2563EB") else Color.parseColor("#161922"))
+                    setTextColor(if (isOn) Color.WHITE else LiquidGlass.C_SECONDARY)
+                    background = if (isOn) LiquidGlass.activeChip(activity, 14f) else LiquidGlass.well(activity, 14f)
                     setPadding(dp(6), dp(9), dp(6), dp(9))
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = dp(5)
-                    }
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
                     setOnClickListener {
                         scope.launch {
                             val nowOn = withContext(Dispatchers.IO) { store.toggleJournalTag(activeDate, tag.id) }
-                            Toast.makeText(
-                                activity,
-                                if (nowOn) "Logged ${tag.label} ($activeDate)" else "Removed ${tag.label}",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            onShowStatus(if (nowOn) "Logged ${tag.label} ($activeDate)" else "Removed ${tag.label}", LiquidGlass.C_ALPINE)
                             refreshFromStore()
                         }
                     }
@@ -1008,18 +1322,18 @@ class PulseTabController(
                         setOnLongClickListener {
                             scope.launch {
                                 withContext(Dispatchers.IO) { store.deleteCustomJournalTag(tag.id) }
-                                Toast.makeText(activity, "Deleted custom habit \"${tag.label}\"", Toast.LENGTH_SHORT).show()
+                                onShowStatus("Deleted custom habit \"${tag.label}\"", LiquidGlass.C_AMBER)
                                 refreshFromStore()
                             }
                             true
                         }
                     }
                 }
+                LiquidGlass.attachPressPhysics(chip, false, false)
                 row.addView(chip)
             }
             journalChipContainer.addView(row)
         }
-        // Only reload EditText when selected date changes (never wipe unsaved typing)
         if (lastLoadedNoteDate != activeDate) {
             lastLoadedNoteDate = activeDate
             scope.launch {
@@ -1033,6 +1347,148 @@ class PulseTabController(
             "Saved Notes:\n" + cachedRecentNotes.joinToString("\n") { (d, t) -> "• $d: $t" }
         }
         corrBarsView.setCorrelations(cachedCorrs)
+    }
+
+    private fun renderGoalBars(goals: List<PulseInsightsEngine.GoalProgress>) {
+        goalsContainer.removeAllViews()
+        for (g in goals) {
+            val item = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+            }
+            val top = makeRow()
+            top.addView(TextView(activity).apply {
+                text = g.title
+                setTextColor(LiquidGlass.C_TEXT)
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            top.addView(TextView(activity).apply {
+                text = "${g.currentText}  ·  ${g.targetText}"
+                setTextColor(LiquidGlass.C_SECONDARY)
+                textSize = 12f
+                fontFeatureSettings = "tnum"
+            })
+            item.addView(top)
+
+            // Progress bar track + fill
+            val track = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = LiquidGlass.well(activity, 5f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)).apply {
+                    topMargin = dp(5)
+                    bottomMargin = dp(4)
+                }
+            }
+            val fillFrac = (g.pct.coerceIn(0, 100)) / 100f
+            val fillView = View(activity).apply {
+                background = GradientDrawable().apply {
+                    setColor(toneColor(g.tone))
+                    cornerRadius = 5f * dp
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, fillFrac.coerceAtLeast(0.02f))
+            }
+            val remView = View(activity).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, (1f - fillFrac).coerceAtLeast(0f))
+            }
+            track.addView(fillView)
+            track.addView(remView)
+            item.addView(track)
+
+            val sub = makeRow()
+            sub.addView(TextView(activity).apply {
+                text = g.statusText
+                setTextColor(toneColor(g.tone))
+                textSize = 11.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            sub.addView(TextView(activity).apply {
+                text = "${g.pct}%"
+                setTextColor(LiquidGlass.C_TERTIARY)
+                textSize = 11f
+                fontFeatureSettings = "tnum"
+            })
+            item.addView(sub)
+            goalsContainer.addView(item)
+        }
+    }
+
+    private fun renderWorkoutsList() {
+        workoutsListContainer.removeAllViews()
+        if (cachedWorkouts.isEmpty()) {
+            val emptyCard = makeGlassCard()
+            emptyCard.addView(TextView(activity).apply {
+                text = "No workouts synced yet"
+                setTextColor(LiquidGlass.C_TEXT)
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            })
+            emptyCard.addView(TextView(activity).apply {
+                text = "Tap Sync Workouts above to load recent exercises from Health Connect with Aerobic TE & EPOC scores."
+                setTextColor(LiquidGlass.C_SECONDARY)
+                textSize = 12.5f
+                setPadding(0, dp(4), 0, 0)
+            })
+            workoutsListContainer.addView(emptyCard)
+            return
+        }
+        val fmt = SimpleDateFormat("EEE, MMM d · HH:mm", Locale.getDefault())
+        for (w in cachedWorkouts) {
+            val card = makeGlassCard()
+            val head = makeRow()
+            val titleCol = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            titleCol.addView(TextView(activity).apply {
+                text = Watch4sProtocol.sportName(w.sportType)
+                setTextColor(LiquidGlass.C_TEXT)
+                textSize = 16f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            })
+            titleCol.addView(TextView(activity).apply {
+                text = fmt.format(Date(w.startEpochMs))
+                setTextColor(LiquidGlass.C_TERTIARY)
+                textSize = 11.5f
+            })
+            head.addView(titleCol)
+
+            val teColor = when {
+                w.aeroTe >= 4.0 -> LiquidGlass.C_CORAL_START
+                w.aeroTe >= 3.0 -> LiquidGlass.C_GREEN
+                else -> LiquidGlass.C_ALPINE
+            }
+            head.addView(TextView(activity).apply {
+                text = String.format(Locale.US, "TE %.1f · EPOC %d", w.aeroTe, w.epocLoad)
+                setTextColor(teColor)
+                textSize = 11.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                background = LiquidGlass.well(activity, 12f)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+            })
+            card.addView(head)
+
+            val durMin = (w.durationSec / 60).coerceAtLeast(1)
+            val distKm = w.distanceMeters / 1000.0
+            val hrPart = if (w.avgHr > 0) "Avg ${w.avgHr} / Peak ${w.maxHr} bpm" else "HR not recorded"
+            card.addView(TextView(activity).apply {
+                text = String.format(Locale.US, "%d min  ·  %.2f km  ·  %d kcal  ·  %s", durMin, distKm, w.caloriesKcal, hrPart)
+                setTextColor(LiquidGlass.C_SECONDARY)
+                textSize = 12.5f
+                setPadding(0, dp(8), 0, 0)
+            })
+            if (w.sportType in setOf(2, 18, 22, 23)) {
+                card.addView(TextView(activity).apply {
+                    text = "✓ HR automatically available in Ride tab for XOSS FIT merge"
+                    setTextColor(LiquidGlass.C_GREEN)
+                    textSize = 11.5f
+                    setPadding(0, dp(4), 0, 0)
+                })
+            }
+            workoutsListContainer.addView(card)
+        }
     }
 
     fun exportMergedRideAsync(
@@ -1053,12 +1509,8 @@ class PulseTabController(
 
     private fun makeGlassCard(): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#111319"))
-            cornerRadius = 18f * dp
-            setStroke(dp(1), Color.parseColor("#242936"))
-        }
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = LiquidGlass.card(activity, 24f)
+        setPadding(dp(18), dp(16), dp(18), dp(16))
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(12)
         }
@@ -1066,25 +1518,46 @@ class PulseTabController(
 
     private fun makeCardTitle(title: String): TextView = TextView(activity).apply {
         text = title
-        setTextColor(Color.parseColor("#9BA3B2"))
+        setTextColor(LiquidGlass.C_TERTIARY)
         textSize = 12f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         letterSpacing = 0.03f
     }
 
-    private fun makePillButton(label: String, bg: Int, fg: Int, onClick: () -> Unit): TextView = TextView(activity).apply {
-        text = label
-        setTextColor(fg)
-        textSize = 12.5f
+    private fun makeExplainPill(guideKey: String): TextView = TextView(activity).apply {
+        text = "?"
+        setTextColor(LiquidGlass.C_ALPINE)
+        textSize = 12f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        background = pillBg(bg)
-        setPadding(dp(12), dp(7), dp(12), dp(7))
-        setOnClickListener { onClick() }
+        gravity = Gravity.CENTER
+        background = LiquidGlass.frostedPill(activity, 12f)
+        setPadding(dp(9), dp(3), dp(9), dp(3))
+        setOnClickListener { showMetricGuide(guideKey) }
+        LiquidGlass.attachPressPhysics(this, false, false)
     }
 
-    private fun pillBg(color: Int): GradientDrawable = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = 999f * dp
+    private fun makeFrostedPill(label: String, onClick: () -> Unit): TextView = TextView(activity).apply {
+        text = label
+        setTextColor(LiquidGlass.C_TEXT)
+        textSize = 12.5f
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = LiquidGlass.frostedPill(activity, 16f)
+        setPadding(dp(13), dp(8), dp(13), dp(8))
+        setOnClickListener { onClick() }
+        LiquidGlass.attachPressPhysics(this, false, false)
+    }
+
+    private fun makeWhitePill(label: String, onClick: () -> Unit): TextView = TextView(activity).apply {
+        text = label
+        setTextColor(Color.parseColor("#080A0F"))
+        textSize = 12.5f
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = LiquidGlass.whitePill(activity, 16f)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        setOnClickListener { onClick() }
+        LiquidGlass.attachPressPhysics(this, false, false)
     }
 
     private fun dp(v: Int): Int = (v * dp).toInt()

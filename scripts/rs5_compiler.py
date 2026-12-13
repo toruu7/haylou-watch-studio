@@ -809,10 +809,55 @@ def _paste_rs5_string(canvas: Image.Image, text: str, sprites: list[Image.Image]
 
 def build_rs5_clock_assets(clk_cfg: dict):
     """Build RS5 digital clock assets (Hour 0x04, Min 0x05, optional Colon 0x31, Sec 0x06, AM/PM 0x10)."""
-    from watchface_compiler import render_styled_text_sprite
+    from watchface_compiler import (
+        _render_fluid_flat_digit_cached,
+        _resolve_fluid_font_path,
+        _safe_hex_rgb,
+        render_styled_text_sprite,
+    )
 
     if not clk_cfg or not clk_cfg.get("enabled"):
         return None
+
+    layout = clk_cfg.get("layout", "horizontal")
+    if layout == "fluid_number":
+        # Full-bleed bold stacked display numerals adapted cleanly to RS5's 410x502 rounded squircle!
+        font_key = _resolve_fluid_font_path(clk_cfg.get("font_path")) or ""
+        gap_x = max(4, min(20, int(clk_cfg.get("spacing", 7))))
+        gap_y = max(4, min(24, int(clk_cfg.get("spacing", 7)) + 4))
+        pad_x = 18
+        pad_y = 26
+        dw = ((RS5_W - pad_x * 2 - gap_x) // 2) & ~1
+        dh = ((RS5_H - pad_y * 2 - gap_y) // 2) & ~1
+        c_top = _safe_hex_rgb(clk_cfg.get("color", "#C8F032"), (200, 240, 50))
+        c_bot = _safe_hex_rgb(clk_cfg.get("color2") or clk_cfg.get("color", "#C8F032"), c_top)
+
+        def _make_row(col_rgb):
+            blank = Image.new("RGBA", (dw, dh), (0, 0, 0, 0))
+            out = []
+            for ch in RS5_GLYPH_CHARS:
+                if ch.isdigit():
+                    m = _render_fluid_flat_digit_cached(int(ch), font_key, dw - gap_x, dh)
+                    sp = Image.new("RGBA", (dw, dh), (0, 0, 0, 0))
+                    fg = Image.new("RGBA", m.size, (*col_rgb, 255))
+                    fg.putalpha(m)
+                    sp.paste(fg, (gap_x // 2, 0), fg)
+                    out.append(sp)
+                else:
+                    out.append(blank)
+            return out
+
+        hr_sprites = _make_row(c_top)
+        mn_sprites = hr_sprites if c_bot == c_top else _make_row(c_bot)
+        hr_x = (RS5_W - dw * 2) // 2
+        hr_y = (RS5_H - (dh * 2 + gap_y)) // 2
+        return {
+            "hour": {"x": hr_x, "y": hr_y, "sprites": hr_sprites, "dw": dw, "dh": dh},
+            "min": {"x": hr_x, "y": hr_y + dh + gap_y, "sprites": mn_sprites, "dw": dw, "dh": dh},
+            "colon": None,
+            "sec": None,
+            "ampm": None,
+        }
 
     size = max(18, min(136, int(clk_cfg.get("font_size", 76))))
     color = clk_cfg.get("color", "#FFFFFF")
@@ -822,7 +867,6 @@ def build_rs5_clock_assets(clk_cfg: dict):
     gr = int(clk_cfg.get("glow_radius", 0))
     gc = clk_cfg.get("glow_color") or color
     fpath = clk_cfg.get("font_path")
-    layout = clk_cfg.get("layout", "horizontal")
     cx = int(clk_cfg.get("x", RS5_CX))
     cy = int(clk_cfg.get("y", 170))
     show_colon = bool(clk_cfg.get("show_colon", True))

@@ -28,27 +28,24 @@ public final class AmbientBackdropView extends View {
     private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float scrollProgress = 0f; // continuous 0.0 .. MAX_TAB
 
-    // Per-tab curated ambient palette (low-luminance atmospheric glow so OLED blacks stay rich & crisp)
+    // Per-tab curated ambient palette for the 3 unified VeloPulse tabs:
+    //   0 = Pulse  (Emerald + Sky-Cyan + Recovery Indigo)
+    //   1 = Ride   (Sunset Coral + Alpine Cobalt + Rose)
+    //   2 = Studio (Horology Sapphire + Bezel Amethyst + Champagne Gold)
     private static final int[] PRIMARY_ORB = {
-            Color.parseColor("#3D1E5AA8"), // Sync: Alpine Cobalt
-            Color.parseColor("#47A8341A"), // Ride: Sunset Coral
-            Color.parseColor("#429A4512"), // Cloud: Warm Strava Amber
-            Color.parseColor("#3E15803D"), // Pulse: Vital Biometric Emerald
-            Color.parseColor("#42283A96")  // Dials: Horology Sapphire
+            Color.parseColor("#3E15803D"), // Pulse
+            Color.parseColor("#47A8341A"), // Ride
+            Color.parseColor("#42283A96")  // Studio
     };
     private static final int[] SECONDARY_ORB = {
-            Color.parseColor("#32126E82"), // Sync: Glacial Teal
-            Color.parseColor("#3821508C"), // Ride: Dusk Telemetry Blue
-            Color.parseColor("#36126B56"), // Cloud: Intervals Emerald
-            Color.parseColor("#360E5E86"), // Pulse: Biometric Sky-Cyan
-            Color.parseColor("#365B2182")  // Dials: Bezel Amethyst
+            Color.parseColor("#360E5E86"), // Pulse
+            Color.parseColor("#3821508C"), // Ride
+            Color.parseColor("#365B2182")  // Studio
     };
     private static final int[] TERTIARY_ORB = {
-            Color.parseColor("#243A2875"), // Sync: Deep Indigo hint
-            Color.parseColor("#2C8A1F42"), // Ride: Heart Rate Rose hint
-            Color.parseColor("#2622487A"), // Cloud: Midnight Slate-Blue
-            Color.parseColor("#283B1F6E"), // Pulse: Recovery Indigo hint
-            Color.parseColor("#2A8A5A1A")  // Dials: Champagne Gold hint
+            Color.parseColor("#283B1F6E"), // Pulse
+            Color.parseColor("#2C8A1F42"), // Ride
+            Color.parseColor("#2A8A5A1A")  // Studio
     };
     private static final int MAX_TAB = PRIMARY_ORB.length - 1;
 

@@ -354,6 +354,11 @@ def check_adb():
 
 WINDOWS_FONTS = (
     ("Arial Bold", "arialbd.ttf"),
+    ("Bernard MT Condensed", "BERNHC.TTF"),
+    ("Bodoni MT Black", "BOD_BLAR.TTF"),
+    ("Bodoni Poster Compressed", "BOD_PSTC.TTF"),
+    ("Elephant", "ELEPHNT.TTF"),
+    ("Cooper Black", "COOPBL.TTF"),
     ("Impact", "impact.ttf"),
     ("Segoe UI Bold", "segoeuib.ttf"),
     ("Bahnschrift", "bahnschrift.ttf"),

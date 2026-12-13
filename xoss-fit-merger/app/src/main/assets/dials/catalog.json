@@ -1,5 +1,35 @@
 [
   {
+    "id": "fluid_acid_lime",
+    "title": "Fluid Number \u00b7 Acid Lime",
+    "category": "Modern Digital",
+    "subtitle": "347 KB \u00b7 87 sectors",
+    "binAsset": "dials/fluid_acid_lime.bin",
+    "previewAsset": "dials/fluid_acid_lime.webp",
+    "sizeBytes": 355696,
+    "sectors": 87
+  },
+  {
+    "id": "fluid_ice_cyan",
+    "title": "Fluid Number \u00b7 Ice Cyan",
+    "category": "Modern Digital",
+    "subtitle": "346 KB \u00b7 87 sectors",
+    "binAsset": "dials/fluid_ice_cyan.bin",
+    "previewAsset": "dials/fluid_ice_cyan.webp",
+    "sizeBytes": 355276,
+    "sectors": 87
+  },
+  {
+    "id": "fluid_warm_cream",
+    "title": "Fluid Number \u00b7 Warm Cream",
+    "category": "Modern Digital",
+    "subtitle": "347 KB \u00b7 87 sectors",
+    "binAsset": "dials/fluid_warm_cream.bin",
+    "previewAsset": "dials/fluid_warm_cream.webp",
+    "sizeBytes": 355796,
+    "sectors": 87
+  },
+  {
     "id": "seiko_presage",
     "title": "Seiko Presage \u00b7 Mockingbird",
     "category": "Luxury Dress",

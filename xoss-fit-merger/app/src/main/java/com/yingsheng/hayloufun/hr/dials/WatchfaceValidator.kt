@@ -105,6 +105,40 @@ object WatchfaceValidator {
             }
         }
 
+        // For 4-digit-table Fluid Number watchfaces (section2Off == 0x015E, header == 0x190),
+        // also deep-verify the 466x466 background and all 40 quadrant digit blobs in full!
+        if (numElems == 2 && section1Off == 0x0010 && section2Off == 0x015E && size > 0x190) {
+            val bgOff = u32(data, 0x164)
+            val bgW = u16(data, 0x168)
+            val bgH = u16(data, 0x16A)
+            if (bgW != WATCH_W || bgH != WATCH_H) {
+                return fail(size, sectors, numElems, prevOff, "Fluid BG size ${bgW}x${bgH} != 466x466")
+            }
+            val bgErr = verifyRleBlob(data, bgOff, WATCH_W, WATCH_H, "fluid_bg")
+            if (bgErr != null) {
+                return fail(size, sectors, numElems, prevOff, bgErr)
+            }
+            for (q in 0 until 4) {
+                val tblOff = 0x10 + q * 83
+                if (data[tblOff] != 0x01.toByte() || data[tblOff + 1] != 0x01.toByte() || (data[tblOff + 2].toInt() and 0xFF) != q) {
+                    return fail(size, sectors, numElems, prevOff, "Fluid DT#$q header malformed")
+                }
+                for (d in 0 until 10) {
+                    val entryOff = tblOff + 3 + d * 8
+                    val digOff = u32(data, entryOff)
+                    val digW = u16(data, entryOff + 4)
+                    val digH = u16(data, entryOff + 6)
+                    if (digW <= 0 || digH <= 0 || digW > WATCH_W || digH > WATCH_H) {
+                        return fail(size, sectors, numElems, prevOff, "Fluid DT#$q[$d] invalid size ${digW}x${digH}")
+                    }
+                    val digErr = verifyRleBlob(data, digOff, digW, digH, "fluid_dt${q}[$d]")
+                    if (digErr != null) {
+                        return fail(size, sectors, numElems, prevOff, digErr)
+                    }
+                }
+            }
+        }
+
         return ValidationResult(
             valid = true,
             sizeBytes = size,

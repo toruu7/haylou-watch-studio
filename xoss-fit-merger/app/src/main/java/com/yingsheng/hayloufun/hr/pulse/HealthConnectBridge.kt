@@ -17,6 +17,7 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import androidx.health.connect.client.units.Percentage
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -45,7 +46,10 @@ object HealthConnectBridge {
 
     val WRITE_PERMISSIONS: Set<String> = setOf(
         HealthPermission.getWritePermission(ExerciseSessionRecord::class),
-        HealthPermission.getWritePermission(HeartRateRecord::class)
+        HealthPermission.getWritePermission(HeartRateRecord::class),
+        HealthPermission.getWritePermission(SleepSessionRecord::class),
+        HealthPermission.getWritePermission(StepsRecord::class),
+        HealthPermission.getWritePermission(OxygenSaturationRecord::class)
     )
 
     val ALL_PERMISSIONS: Set<String> = READ_PERMISSIONS + WRITE_PERMISSIONS
@@ -207,14 +211,59 @@ object HealthConnectBridge {
             }
         }
 
-        // 7. Exercise Sessions
+        // 7. Exercise Sessions (also populate Pulse Workouts log with Aerobic TE & EPOC!)
+        val syncedWorkouts = ArrayList<com.yingsheng.hayloufun.hr.watch.Watch4sStore.StoredWorkout>()
         if (granted.contains(HealthPermission.getReadPermission(ExerciseSessionRecord::class))) {
             runCatching {
+                val maxHr = store.getUserMaxHr().coerceIn(150, 220)
                 for (rec in readAll(ExerciseSessionRecord::class)) {
                     val k = dayKey(rec.startTime)
-                    val mins = Duration.between(rec.startTime, rec.endTime).toMinutes().toInt().coerceAtLeast(1)
+                    val durSec = Duration.between(rec.startTime, rec.endTime).seconds.toInt().coerceAtLeast(60)
+                    val mins = (durSec / 60).coerceAtLeast(1)
                     workoutMinByDay[k] = (workoutMinByDay[k] ?: 0) + mins
                     workoutCntByDay[k] = (workoutCntByDay[k] ?: 0) + 1
+
+                    val hrsInWindow = (hrByDay[k] ?: emptyList())
+                        .filter { (t, _) -> !t.isBefore(rec.startTime) && !t.isAfter(rec.endTime) }
+                        .map { it.second }
+                    val avgHr = if (hrsInWindow.isNotEmpty()) hrsInWindow.average().toInt() else 0
+                    val peakHr = hrsInWindow.maxOrNull() ?: 0
+                    val hrRatio = if (avgHr > 0) ((avgHr - 55.0) / (maxHr - 55.0)).coerceIn(0.1, 1.0) else 0.45
+                    val trimp = mins * hrRatio * kotlin.math.exp(1.92 * hrRatio) * 0.64
+                    val te = (1.0 + 4.0 * (1.0 - kotlin.math.exp(-trimp / 95.0))).coerceIn(1.0, 5.0)
+                    val epoc = trimp.toInt().coerceIn(5, 450)
+                    val sportId = when (rec.exerciseType) {
+                        ExerciseSessionRecord.EXERCISE_TYPE_BIKING,
+                        ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY -> 2
+                        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+                        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL -> 1
+                        ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> 3
+                        ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> 4
+                        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL,
+                        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER -> 7
+                        else -> 0
+                    }
+                    syncedWorkouts.add(
+                        com.yingsheng.hayloufun.hr.watch.Watch4sStore.StoredWorkout(
+                            id = "hc_${rec.startTime.toEpochMilli()}_${durSec}",
+                            sportType = sportId,
+                            startEpochMs = rec.startTime.toEpochMilli(),
+                            endEpochMs = rec.endTime.toEpochMilli(),
+                            durationSec = durSec,
+                            steps = 0,
+                            distanceMeters = 0,
+                            caloriesKcal = (mins * (4.5 + hrRatio * 7.5)).toInt(),
+                            avgHr = avgHr,
+                            maxHr = peakHr,
+                            aeroTe = kotlin.math.round(te * 10.0) / 10.0,
+                            epocLoad = epoc
+                        )
+                    )
+                }
+            }
+            if (syncedWorkouts.isNotEmpty()) {
+                runCatching {
+                    com.yingsheng.hayloufun.hr.watch.Watch4sStore(context).upsertWorkouts(syncedWorkouts)
                 }
             }
         }
@@ -397,6 +446,128 @@ object HealthConnectBridge {
                 )
             }
         }
+        return runCatching {
+            if (records.isNotEmpty()) client.insertRecords(records)
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Writes a direct BLE-synced Watch 4S day summary (Steps, Sleep with strict stageEnd > stageStart
+     * guard, SpO2, and HR) into Android Health Connect so third-party apps stay in sync without Haylou Fun.
+     * Deduplicated deterministically via clientRecordId. Safe no-op if write permissions are not granted.
+     */
+    suspend fun writeWatch4sDayToHealthConnect(
+        context: Context,
+        day: DailyBioInput,
+        sleepStages: List<Triple<Long, Long, Int>> = emptyList()
+    ): Boolean {
+        if (!isAvailable(context)) return false
+        val client = HealthConnectClient.getOrCreate(context)
+        val granted = client.permissionController.getGrantedPermissions()
+        val canSteps = granted.contains(HealthPermission.getWritePermission(StepsRecord::class))
+        val canSleep = granted.contains(HealthPermission.getWritePermission(SleepSessionRecord::class))
+        val canSpo2 = granted.contains(HealthPermission.getWritePermission(OxygenSaturationRecord::class))
+        val canHr = granted.contains(HealthPermission.getWritePermission(HeartRateRecord::class))
+        if (!canSteps && !canSleep && !canSpo2 && !canHr) return false
+
+        val zone = ZoneId.systemDefault()
+        val localDate = runCatching { LocalDate.parse(day.dateIso) }.getOrNull() ?: return false
+        val dayStart = localDate.atStartOfDay(zone).toInstant()
+        val now = Instant.now()
+        val dayEnd = minOf(now, localDate.plusDays(1).atStartOfDay(zone).toInstant().minusSeconds(1))
+        if (!dayEnd.isAfter(dayStart)) return false
+        val startOff = zone.rules.getOffset(dayStart)
+        val endOff = zone.rules.getOffset(dayEnd)
+        val records = ArrayList<androidx.health.connect.client.records.Record>()
+
+        // 1. Steps (only if positive)
+        if (canSteps && day.steps > 0) {
+            records.add(
+                StepsRecord(
+                    startTime = dayStart,
+                    startZoneOffset = startOff,
+                    endTime = dayEnd,
+                    endZoneOffset = endOff,
+                    count = day.steps.toLong(),
+                    metadata = Metadata(clientRecordId = "vp_w4s_steps_${day.dateIso}")
+                )
+            )
+        }
+
+        // 2. SpO2 (only if physiologically valid 70..100%)
+        val spo2 = day.spo2Pct
+        if (canSpo2 && spo2 != null && spo2 in 70.0..100.0) {
+            records.add(
+                OxygenSaturationRecord(
+                    time = dayEnd,
+                    zoneOffset = endOff,
+                    percentage = Percentage(spo2),
+                    metadata = Metadata(clientRecordId = "vp_w4s_spo2_${day.dateIso}")
+                )
+            )
+        }
+
+        // 3. Sleep Session (strictly enforce stageEnd > stageStart & sessionEnd > sessionStart!)
+        val sleepMin = day.sleepTotalMin
+        if (canSleep && sleepMin != null && sleepMin >= 30) {
+            val validStages = sleepStages.mapNotNull { (sMs, eMs, hcStage) ->
+                if (eMs > sMs) {
+                    SleepSessionRecord.Stage(
+                        startTime = Instant.ofEpochMilli(sMs),
+                        endTime = Instant.ofEpochMilli(eMs),
+                        stage = hcStage
+                    )
+                } else null
+            }.sortedBy { it.startTime }
+
+            val sessStart = validStages.firstOrNull()?.startTime
+                ?: localDate.atTime(7, 0).atZone(zone).toInstant().minusSeconds(sleepMin * 60L)
+            val sessEnd = validStages.lastOrNull()?.endTime
+                ?: localDate.atTime(7, 0).atZone(zone).toInstant()
+
+            if (sessEnd.isAfter(sessStart)) {
+                records.add(
+                    SleepSessionRecord(
+                        startTime = sessStart,
+                        startZoneOffset = zone.rules.getOffset(sessStart),
+                        endTime = sessEnd,
+                        endZoneOffset = zone.rules.getOffset(sessEnd),
+                        stages = validStages,
+                        metadata = Metadata(clientRecordId = "vp_w4s_sleep_${day.dateIso}")
+                    )
+                )
+            }
+        }
+
+        // 4. Hourly HR summary samples (if present)
+        if (canHr) {
+            val hrSamples = ArrayList<HeartRateRecord.Sample>()
+            for (h in 0 until 24) {
+                val bpm = day.hourlyHrAvg.getOrNull(h) ?: continue
+                if (bpm in 35..220) {
+                    val t = localDate.atTime(h, 30).atZone(zone).toInstant()
+                    if (!t.isAfter(dayEnd) && !t.isBefore(dayStart)) {
+                        hrSamples.add(HeartRateRecord.Sample(t, bpm.toLong()))
+                    }
+                }
+            }
+            if (hrSamples.isNotEmpty()) {
+                val hStart = hrSamples.first().time
+                val hEnd = maxOf(hrSamples.last().time, hStart.plusSeconds(1))
+                records.add(
+                    HeartRateRecord(
+                        startTime = hStart,
+                        startZoneOffset = zone.rules.getOffset(hStart),
+                        endTime = hEnd,
+                        endZoneOffset = zone.rules.getOffset(hEnd),
+                        samples = hrSamples,
+                        metadata = Metadata(clientRecordId = "vp_w4s_hr_${day.dateIso}")
+                    )
+                )
+            }
+        }
+
         return runCatching {
             if (records.isNotEmpty()) client.insertRecords(records)
             true

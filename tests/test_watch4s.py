@@ -1807,5 +1807,118 @@ class FirmwareResearchToolsTests(unittest.TestCase):
         self.assertFalse(rep["capabilities"]["tap_to_wake (0x9C)"]["present"])
 
 
+class TestFluidNumberWatchface(unittest.TestCase):
+    def test_fluid_number_monochrome_twotone_and_quad_custom_colors_compile_4s(self):
+        cases = [
+            (
+                "acid_lime",
+                {"mode": "solid", "color": "#000000", "color2": "#000000"},
+                {
+                    "enabled": True, "layout": "fluid_number",
+                    "color": "#c8f032", "color2": "#c8f032",
+                    "fluid_warp": 28, "fluid_bulge": 6, "fluid_radius": 221, "spacing": 7,
+                },
+            ),
+            (
+                "four_corner_custom_inverted",
+                {"mode": "solid", "color": "#0e1b2b", "color2": "#0e1b2b"},
+                {
+                    "enabled": True, "layout": "fluid_number",
+                    "color": "#ff5e7e", "color2": "#72f2ff",
+                    "fluid_quad_colors": True,
+                    "fluid_h1_color": "#ff5e7e", "fluid_h0_color": "#ffb84d",
+                    "fluid_m1_color": "#72f2ff", "fluid_m0_color": "#c8f032",
+                    "fluid_warp": 30, "fluid_bulge": 8, "fluid_radius": 220, "spacing": 8,
+                    "preview_time": "23:59",
+                },
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            for name, bg_cfg, clk_cfg in cases:
+                cfg = {
+                    "layer_order": ["background", "clock"],
+                    "background": bg_cfg,
+                    "digital_clock": clk_cfg,
+                    "analog_hands": {"enabled": False},
+                    "bezel": {"enabled": False},
+                    "weather": {"enabled": False},
+                    "bluetooth": {"enabled": False},
+                    "weekday": {"enabled": False},
+                    "date": {"enabled": False},
+                    "telemetry": {"enabled": False},
+                }
+                out = os.path.join(td, f"{name}.bin")
+                prev = os.path.join(td, f"{name}.png")
+                watchface_compiler.compile_config_to_bin(cfg, out, save_preview_path=prev)
+                with open(out, "rb") as f:
+                    raw = f.read()
+                info = watchface_compiler.inspect_watchface_bin(raw)
+                self.assertTrue(info["valid"], f"{name}: {info.get('errors')}")
+                self.assertTrue(info["within_flash_budget"])
+                self.assertEqual(info["digit_tables"], 4, f"{name} must emit 4 quadrant digit tables")
+                self.assertIn("01 00", info["opcodes"])
+                self.assertIn("01 02", info["opcodes"])
+                self.assertLess(len(raw), 450 * 1024, f"{name} unexpectedly large: {len(raw)} B")
+                # Confirm 01 02 references 4 independent digit tables (0, 1, 2, 3)
+                lo_off = struct.unpack_from("<H", raw, 14)[0]
+                self.assertEqual(raw[lo_off + 14 : lo_off + 20], bytes([0x01, 0x02, 0x00, 0x01, 0x02, 0x03]))
+                self.assertTrue(os.path.isfile(prev))
+
+    def test_fluid_number_compiles_for_rs5(self):
+        import rs5_compiler
+        cfg = {
+            "background": {"mode": "solid", "color": "#000000", "color2": "#000000"},
+            "digital_clock": {
+                "enabled": True, "layout": "fluid_number",
+                "color": "#72e8ff", "color2": "#ff6b6b",
+                "fluid_quad_colors": True,
+                "fluid_h1_color": "#72e8ff", "fluid_h0_color": "#c8f032",
+                "fluid_m1_color": "#ffb84d", "fluid_m0_color": "#ff6b6b",
+            },
+            "analog_hands": {"enabled": False},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "fluid_rs5.bin")
+            rs5_compiler.compile_rs5_config_to_bin(cfg, out)
+            with open(out, "rb") as f:
+                raw = f.read()
+            info = rs5_compiler.inspect_rs5_bin(raw)
+            self.assertTrue(info["valid"], info.get("errors"))
+            self.assertIn("0x04", info["opcodes"])
+            self.assertIn("0x05", info["opcodes"])
+            self.assertLess(len(raw), 250 * 1024)
+
+    def test_velopulse_bundled_fluid_assets_valid_and_spatial_removed(self):
+        dials_dir = os.path.join(REPO_ROOT, "xoss-fit-merger", "app", "src", "main", "assets", "dials")
+        catalog_path = os.path.join(dials_dir, "catalog.json")
+        with open(catalog_path, "r", encoding="utf-8") as f:
+            catalog = json.load(f)
+
+        # Ensure Spatial Number is completely gone
+        for fn in os.listdir(dials_dir):
+            self.assertFalse(fn.startswith("spatial_"), f"Leftover spatial asset found: {fn}")
+        for item in catalog:
+            self.assertFalse(item["id"].startswith("spatial_"), f"Leftover spatial catalog entry: {item['id']}")
+
+        # Verify mask atlas exists and matches 6x5 grid of 233x233
+        atlas_path = os.path.join(dials_dir, "fluid_masks.png")
+        self.assertTrue(os.path.isfile(atlas_path))
+        with Image.open(atlas_path) as atlas:
+            self.assertEqual(atlas.size, (233 * 6, 233 * 5))
+
+        # Verify all 3 flagship Fluid Number bundled dials validate cleanly
+        ids = {item["id"] for item in catalog}
+        for fid in ("fluid_acid_lime", "fluid_ice_cyan", "fluid_warm_cream"):
+            self.assertIn(fid, ids)
+            bp = os.path.join(dials_dir, f"{fid}.bin")
+            wp = os.path.join(dials_dir, f"{fid}.webp")
+            self.assertTrue(os.path.isfile(bp), f"Missing {bp}")
+            self.assertTrue(os.path.isfile(wp), f"Missing {wp}")
+            with open(bp, "rb") as f:
+                info = watchface_compiler.inspect_watchface_bin(f.read())
+            self.assertTrue(info["valid"], f"{fid}: {info.get('errors')}")
+            self.assertEqual(info["digit_tables"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()

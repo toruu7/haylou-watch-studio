@@ -216,6 +216,105 @@ object WatchfaceBinaryEncoder {
         return result
     }
 
+    /**
+     * Build a 4-digit-table (dtH1, dtH0, dtM1, dtM0) circular-quadrant "Fluid Number"
+     * Watch 4S .bin file (0x190-byte header + 4-byte 0xFF-padded RLE blobs) and validate it.
+     */
+    fun buildFluidNumberBin(
+        bg466: IntArray,
+        prev280: IntArray,
+        quadDigitTables: List<List<IntArray?>>,
+        quadSize: Int = 233
+    ): ByteArray {
+        require(quadDigitTables.size == 4) { "Need exactly 4 quadrant digit tables (H1, H0, M1, M0)" }
+        for (t in quadDigitTables) {
+            require(t.size == 10) { "Each quadrant digit table must have 10 entries (0..9)" }
+        }
+
+        val headerSize = 0x190 // 16 + (4 * 83 + 2) + (14 + 34 + 2) = 400 = 0x190 (4-byte aligned)
+        val bgBlob = encodeRleImage(bg466, WatchfaceValidator.WATCH_W, WatchfaceValidator.WATCH_H)
+        val emptyBlob = encodeRleImage(IntArray(quadSize * quadSize), quadSize, quadSize)
+        val prevBlob = encodeRleImage(prev280, WatchfaceValidator.PREV_W, WatchfaceValidator.PREV_H)
+
+        val blobs = ByteArrayOutputStream(bgBlob.size + prevBlob.size + 360_000)
+        fun appendPadded(blob: ByteArray): Int {
+            val offset = headerSize + blobs.size()
+            blobs.write(blob)
+            val pad = (4 - (blob.size % 4)) % 4
+            for (i in 0 until pad) blobs.write(0xFF)
+            return offset
+        }
+
+        val bgOff = appendPadded(bgBlob)
+        check(bgOff == headerSize)
+        val dtOffsets = Array(4) { q ->
+            IntArray(10) { d ->
+                val px = quadDigitTables[q][d]
+                val blob = if (px != null) encodeRleImage(px, quadSize, quadSize) else emptyBlob
+                appendPadded(blob)
+            }
+        }
+        val prevOff = appendPadded(prevBlob)
+
+        val header = ByteArray(headerSize)
+        // 0x00..0x0F: flags=2, magic=0xFFFF, prevOff, 280, 280, dtOff=0x0010, loOff=0x015E
+        putU16(header, 0x00, 2)
+        putU16(header, 0x02, 0xFFFF)
+        putU32(header, 0x04, prevOff)
+        putU16(header, 0x08, WatchfaceValidator.PREV_W)
+        putU16(header, 0x0A, WatchfaceValidator.PREV_H)
+        putU16(header, 0x0C, 0x0010)
+        putU16(header, 0x0E, 0x015E)
+
+        // 0x10..0x15D: 4 digit tables (01 01 <id> + 10 * <IHH) + 00 00 terminator
+        var tp = 0x10
+        for (q in 0 until 4) {
+            header[tp] = 0x01
+            header[tp + 1] = 0x01
+            header[tp + 2] = q.toByte()
+            tp += 3
+            for (d in 0 until 10) {
+                putU32(header, tp + d * 8, dtOffsets[q][d])
+                putU16(header, tp + d * 8 + 4, quadSize)
+                putU16(header, tp + d * 8 + 6, quadSize)
+            }
+            tp += 80
+        }
+        // 0x15C..0x15D already 0x00 0x00
+
+        // 0x15E..0x16B: 01 00 static BG (x=0, y=0, off=bgOff, w=466, h=466)
+        var lp = 0x15E
+        header[lp] = 0x01
+        header[lp + 1] = 0x00
+        putU32(header, lp + 6, bgOff)
+        putU16(header, lp + 10, WatchfaceValidator.WATCH_W)
+        putU16(header, lp + 12, WatchfaceValidator.WATCH_H)
+        lp += 14
+
+        // 0x16C..0x18D: 01 02 digital clock (dt0, dt1, dt2, dt3) + 4 quadrant coords
+        header[lp] = 0x01
+        header[lp + 1] = 0x02
+        header[lp + 2] = 0
+        header[lp + 3] = 1
+        header[lp + 4] = 2
+        header[lp + 5] = 3
+        val qCoords = arrayOf(0 to 0, quadSize to 0, 0 to quadSize, quadSize to quadSize)
+        for (i in 0 until 4) {
+            putU16(header, lp + 6 + i * 4, qCoords[i].first)
+            putU16(header, lp + 8 + i * 4, qCoords[i].second)
+        }
+        // 0x18E..0x18F layout terminator already 0x00 0x00
+
+        val blobBytes = blobs.toByteArray()
+        val result = ByteArray(header.size + blobBytes.size)
+        System.arraycopy(header, 0, result, 0, header.size)
+        System.arraycopy(blobBytes, 0, result, header.size, blobBytes.size)
+
+        val checkRes = WatchfaceValidator.validate(result)
+        check(checkRes.valid) { "Compiled Fluid Number watchface failed safety validator: ${checkRes.reason}" }
+        return result
+    }
+
     private fun putU16(dst: ByteArray, off: Int, v: Int) {
         dst[off] = (v and 0xFF).toByte()
         dst[off + 1] = ((v ushr 8) and 0xFF).toByte()
@@ -404,5 +503,137 @@ object PhotoWatchfaceBuilder {
         paint.setShadowLayer(3f, 0f, 1f, Color.argb(160, 0, 0, 0))
         c.drawCircle(colonX, colonY - 12f, 4f, paint)
         c.drawCircle(colonX, colonY + 12f, 4f, paint)
+    }
+}
+
+/**
+ * On-phone Galaxy Watch 6 "Fluid Number" custom-color compiler for Haylou Watch 4S.
+ * Uses the pre-warped 29-slot grayscale mask atlas (`assets/dials/fluid_masks.png`, 6x5 grid of 233x233):
+ *   - Slots 0..2:   Q0 (H1 top-left)   digits 0..2
+ *   - Slots 3..12:  Q1 (H0 top-right)  digits 0..9
+ *   - Slots 13..18: Q2 (M1 bot-left)   digits 0..5
+ *   - Slots 19..28: Q3 (M0 bot-right)  digits 0..9
+ * Supports ANY arbitrary custom ARGB colors for background, hours, minutes, or all 4 corners!
+ */
+object FluidNumberWatchfaceBuilder {
+
+    const val QUAD_SIZE = 233
+    private const val ATLAS_COLS = 6
+    private val QUAD_OFFSETS = intArrayOf(0, 3, 13, 19)
+    private val QUAD_COUNTS = intArrayOf(3, 10, 6, 10)
+
+    data class BuildOptions(
+        val bgColor: Int = Color.BLACK,
+        val h1Color: Int = Color.parseColor("#C8F032"),
+        val h0Color: Int = Color.parseColor("#C8F032"),
+        val m1Color: Int = Color.parseColor("#C8F032"),
+        val m0Color: Int = Color.parseColor("#C8F032"),
+        val previewDigits: IntArray = intArrayOf(1, 0, 0, 8)
+    )
+
+    data class BuildOutput(
+        val binBytes: ByteArray,
+        val previewBitmap: Bitmap,
+        val validation: WatchfaceValidator.ValidationResult
+    )
+
+    private fun extractMaskAlpha(atlas: Bitmap, slotIdx: Int, rleClean: Boolean): ByteArray {
+        val row = slotIdx / ATLAS_COLS
+        val col = slotIdx % ATLAS_COLS
+        val px = IntArray(QUAD_SIZE * QUAD_SIZE)
+        atlas.getPixels(px, 0, QUAD_SIZE, col * QUAD_SIZE, row * QUAD_SIZE, QUAD_SIZE, QUAD_SIZE)
+        val out = ByteArray(px.size)
+        for (i in px.indices) {
+            // Grayscale PNG decodes as ARGB with R=G=B=luma (alpha=255)
+            var a = (px[i] ushr 16) and 0xFF
+            if (rleClean) {
+                a = if (a < 14) 0 else if (a > 242) 255 else a
+            }
+            out[i] = a.toByte()
+        }
+        return out
+    }
+
+    private fun tintMask(alpha: ByteArray, colorRgb: Int): IntArray {
+        val rgb = colorRgb and 0x00FFFFFF
+        val out = IntArray(alpha.size)
+        for (i in alpha.indices) {
+            val a = alpha[i].toInt() and 0xFF
+            out[i] = if (a == 0) 0 else ((a shl 24) or rgb)
+        }
+        return out
+    }
+
+    private fun buildCircularBgPixels(bgColor: Int): IntArray {
+        val w = WatchfaceValidator.WATCH_W
+        val h = WatchfaceValidator.WATCH_H
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (0xFF shl 24) or (bgColor and 0x00FFFFFF) }
+        c.drawCircle(w / 2f, h / 2f, w / 2f, p)
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        bmp.recycle()
+        return px
+    }
+
+    fun renderCircularPreview(atlas: Bitmap, options: BuildOptions): Bitmap {
+        val w = WatchfaceValidator.WATCH_W
+        val h = WatchfaceValidator.WATCH_H
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val clip = Path().apply { addCircle(w / 2f, h / 2f, w / 2f, Path.Direction.CW) }
+        c.clipPath(clip)
+        c.drawColor((0xFF shl 24) or (options.bgColor and 0x00FFFFFF))
+
+        val colors = intArrayOf(options.h1Color, options.h0Color, options.m1Color, options.m0Color)
+        val coords = arrayOf(0f to 0f, QUAD_SIZE.toFloat() to 0f, 0f to QUAD_SIZE.toFloat(), QUAD_SIZE.toFloat() to QUAD_SIZE.toFloat())
+        val digits = options.previewDigits
+        for (q in 0 until 4) {
+            val d = digits[q].coerceIn(0, QUAD_COUNTS[q] - 1)
+            val alpha = extractMaskAlpha(atlas, QUAD_OFFSETS[q] + d, rleClean = false)
+            val tinted = tintMask(alpha, colors[q])
+            val qBmp = Bitmap.createBitmap(tinted, QUAD_SIZE, QUAD_SIZE, Bitmap.Config.ARGB_8888)
+            c.drawBitmap(qBmp, coords[q].first, coords[q].second, null)
+            qBmp.recycle()
+        }
+        return out
+    }
+
+    fun compileFromAtlas(atlas: Bitmap, options: BuildOptions): BuildOutput {
+        val bgPixels = buildCircularBgPixels(options.bgColor)
+        val colors = intArrayOf(options.h1Color, options.h0Color, options.m1Color, options.m0Color)
+
+        val tables = List(4) { q ->
+            val cnt = QUAD_COUNTS[q]
+            val baseSlot = QUAD_OFFSETS[q]
+            val col = colors[q]
+            List<IntArray?>(10) { d ->
+                if (d < cnt) {
+                    val alpha = extractMaskAlpha(atlas, baseSlot + d, rleClean = true)
+                    tintMask(alpha, col)
+                } else {
+                    null
+                }
+            }
+        }
+
+        val fullPrev = renderCircularPreview(atlas, options)
+        val prevBmp = Bitmap.createScaledBitmap(fullPrev, WatchfaceValidator.PREV_W, WatchfaceValidator.PREV_H, true)
+        fullPrev.recycle()
+        val prevPixels = IntArray(WatchfaceValidator.PREV_W * WatchfaceValidator.PREV_H)
+        prevBmp.getPixels(prevPixels, 0, WatchfaceValidator.PREV_W, 0, 0, WatchfaceValidator.PREV_W, WatchfaceValidator.PREV_H)
+
+        val bin = WatchfaceBinaryEncoder.buildFluidNumberBin(
+            bg466 = bgPixels,
+            prev280 = prevPixels,
+            quadDigitTables = tables,
+            quadSize = QUAD_SIZE
+        )
+        val valRes = WatchfaceValidator.validate(bin)
+        check(valRes.valid && bin.size <= WatchfaceValidator.MAX_WATCH_BIN_BYTES) {
+            "Fluid Number compile validation failed: ${valRes.reason}"
+        }
+        return BuildOutput(bin, prevBmp, valRes)
     }
 }
