@@ -41,7 +41,8 @@ Modular patch flags (default: --all):
                   Exercise Load / EPOC, Recovery Time (minutes), Per-Workout VO2 Max,
                   missing workout HR stats (avr/max/min from heartrate[]), and 10-second
                   moving GPS speed streams (SportTable.speedArray / SportNetBean.speedList)
-                  for cycling rides (live before Cloud upload + 30-day backfill); also fixes
+                  for every GPS workout, plus pace for runs, walks and hikes (SportTable.spaceArray /
+                  SportNetBean.paceList; live before Cloud upload + 30-day backfill); also fixes
                   Health Connect Sleep sync crashes on Watch 4S zero-duration sleep stages.
   --hrv-active    classes6/7.dex: Stress-derived 30-min HRV engine (HrvTable from Watch 4S's
                   24/7 PPG Stress + quiet HR) and Hourly Active/Standing Hours engine
@@ -55,17 +56,24 @@ Modular patch flags (default: --all):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import struct
 import sys
 import zipfile
+import zlib
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from apk_signer import repack_align_and_sign_apk, verify_apk_signatures
+try:
+    from apk_signer import load_or_create_signing_key, repack_align_and_sign_apk, verify_apk_signatures
+except ModuleNotFoundError as exc:
+    if (exc.name or "").split(".")[0] != "cryptography":
+        raise
+    sys.exit("[-] The 'cryptography' package is missing. Run: python -m pip install -r requirements.txt")
 from dex_patcher_lib import (
     DalvikAssembler,
     DexFile,
@@ -4049,9 +4057,14 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     Walks the last 30 days of ALL workouts (idempotently, and runs live inside CommonUtil.z
     before Haylou Cloud upload) and populates the fields Watch 4S leaves blank:
       Stage A) Missing HR summary stats (avrHeartRate, maxHeartRate, minHeartRate) from heartrate[]
-      Stage B) Cycling 10-second moving GPS speed stream (SportTable.speedArray = SportNetBean.speedList,
-               native (int)(kmh * 100) units) from SportTable.points, unlocking Haylou Fun's Speed
-               Line Chart + Max Speed card and supplying speedList to Haylou Cloud
+      Stage B) 10-second moving GPS speed stream (SportTable.speedArray =
+               SportNetBean.speedList, native (int)(kmh * 100) units) from SportTable.points for
+               every sport with a GPS track, unlocking Haylou Fun's Speed Line Chart + Max Speed card for rides and supplying
+               speedList to Haylou Cloud
+      Stage B2) Pace stream (SportTable.spaceArray = SportNetBean.paceList, native seconds
+               per km) derived from speedArray, for every sport that has a Pace Chart in Haylou Fun
+               (runs, walks, hikes...), and for Haylou Cloud.
+               Watch-reported pace is never overwritten.
       Stage C) The 4 native SportDetailActivity analytics panels:
         1) Aerobic & Anaerobic Training Effect (0.2-5.0) -> SportTable.effectInfo ("X.Y_A.B")
         2) Exercise Load / EPOC (5-450)                  -> SportTable.sportsLoad ("<int>")
@@ -4087,6 +4100,22 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
         a.label(f"wa_sp_{pfx}_rst")
         a.const_float(33, 0.0)
         a.const_wide16(31, 0)
+
+    def _emit_skip_if_samples(pfx: str, getter: str, present: str) -> None:
+        # Jump to `present` if the int[] has any non-zero sample; fall through when it is null,
+        # empty or all zeros (Haylou Fun itself treats an all-zero series as "no data").
+        a.invoke_virtual([14], refs[getter])
+        a.move_result_object(0)
+        a.if_eqz(0, f"wa_{pfx}_none")
+        a.array_length(1, 0)
+        a.const4(2, 0)
+        a.label(f"wa_{pfx}_scan")
+        a.if_ge(2, 1, f"wa_{pfx}_none")
+        a.aget(3, 0, 2)
+        a.if_nez(3, present)
+        a.add_int_lit8(2, 2, 1)
+        a.goto16(f"wa_{pfx}_scan")
+        a.label(f"wa_{pfx}_none")
 
     # Load AppDatabase (v29), SportDao (v28), HeartRateDataDao (v27)
     a.sget_object(0, refs["F_APPDB_A"])
@@ -4283,31 +4312,24 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     a.invoke_virtual([14, 10], refs["M_SPORT_SET_MINHR"])
     a.const16(37, 1)
 
-    # ---- Stage B: Populate missing cycling speedArray ((int)(kmh * 100)) from 10s GPS windows ----
+    # ---- Stage B: Populate missing speedArray for any sport with GPS ((int)(kmh * 100)) from 10s GPS windows ----
     a.label("wa_speed_stage")
     a.invoke_virtual([14], refs["M_SPORT_GET_TYPE"])
     a.move_result(1)
-    a.sget_object(0, refs["F_STM_INST"])
-    a.invoke_virtual([0, 1], refs["M_STM_MAIN_TYPE"])
+    a.sget_object(0, refs["F_ITEM_PACE_CHART"])
+    a.invoke_static([1, 0], refs["M_SPORT_HAS_ITEM"])
     a.move_result(0)
-    a.const4(1, 2)
-    a.if_ne(0, 1, "wa_analytics_stage")
+    a.move(38, 0)  # v38 = 1 when Haylou Fun shows a Pace Chart for this sport (runs, walks, hikes...)
 
-    a.invoke_virtual([14], refs["M_SPORT_GET_SPEEDARR"])
-    a.move_result_object(0)
-    a.if_eqz(0, "wa_sp_need_spd")
-    a.array_length(0, 0)
-    a.if_gtz(0, "wa_analytics_stage")
-
-    a.label("wa_sp_need_spd")
+    _emit_skip_if_samples("spd", "M_SPORT_GET_SPEEDARR", "wa_pace_stage")
     a.invoke_virtual([14], refs["M_SPORT_GET_POINTS"])
     a.move_result_object(0)
-    a.if_eqz(0, "wa_analytics_stage")
+    a.if_eqz(0, "wa_pace_stage")
     a.move_object(30, 0)
     a.invoke_interface([0], refs["M_LIST_SIZE"])
     a.move_result(12)  # v12 = ptsSize
     a.const4(1, 5)
-    a.if_lt(12, 1, "wa_analytics_stage")
+    a.if_lt(12, 1, "wa_pace_stage")
 
     # Allocate temp int[min(ptsSize, 4000)] in v36 (v35 = bufLen) and float[3] in v8
     a.move(0, 12)
@@ -4371,6 +4393,10 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     a.if_ltz(3, "wa_sp_pt_next")  # reject negative or NaN
     a.long_to_float(1, 9)   # v1 = (float) dtMs
     a.const_float(2, 0.025) # 25 m/s = 90 km/h spike guard
+    a.move(3, 38)
+    a.if_eqz(3, "wa_sp_guard_ok")
+    a.const_float(2, 0.010) # 10 m/s = 36 km/h spike guard (sports on foot)
+    a.label("wa_sp_guard_ok")
     a.mul_float_2addr(2, 1)
     a.cmpl_float(3, 0, 2)
     a.if_gtz(3, "wa_sp_pt_next")
@@ -4406,7 +4432,7 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     a.label("wa_sp_build_arr")
     a.move(0, 34)
     a.const4(1, 3)
-    a.if_lt(0, 1, "wa_analytics_stage")
+    a.if_lt(0, 1, "wa_pace_stage")
     a.new_array(2, 0, refs["T_INT_ARR"])
     a.const4(3, 0)
     a.label("wa_sp_cp_loop")
@@ -4417,6 +4443,34 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     a.goto16("wa_sp_cp_loop")
     a.label("wa_sp_cp_done")
     a.invoke_virtual([14, 2], refs["M_SPORT_SET_SPEEDARR"])
+    a.const16(37, 1)
+
+    # ---- Stage B2: Populate missing spaceArray (seconds per km) from speedArray ----
+    a.label("wa_pace_stage")
+    a.move(0, 38)
+    a.if_eqz(0, "wa_analytics_stage")
+    _emit_skip_if_samples("pc", "M_SPORT_GET_SPACEARR", "wa_analytics_stage")
+    # Needs real speed samples: an all-zero speedArray must not become a fake 1800 s/km pace
+    _emit_skip_if_samples("ps", "M_SPORT_GET_SPEEDARR", "wa_pc_build")
+    a.goto16("wa_analytics_stage")
+    a.label("wa_pc_build")  # v0 = speedArray, v1 = its length
+    a.new_array(2, 1, refs["T_INT_ARR"])
+    a.const4(3, 0)
+    a.label("wa_pc_loop")
+    a.if_ge(3, 1, "wa_pc_done")
+    a.aget(4, 0, 3)
+    # Below 2 km/h (standing or shuffling) -> 1800 s/km, the slowest pace Haylou Fun charts
+    a.const16(5, 1800)
+    a.const16(6, 200)
+    a.if_lt(4, 6, "wa_pc_put")
+    a.const32(5, 360000)  # 3600 s/h * 100 -> s/km = 360000 / (kmh * 100)
+    a.div_int_2addr(5, 4)
+    a.label("wa_pc_put")
+    a.aput(5, 2, 3)
+    a.add_int_lit8(3, 3, 1)
+    a.goto16("wa_pc_loop")
+    a.label("wa_pc_done")
+    a.invoke_virtual([14, 2], refs["M_SPORT_SET_SPACEARR"])
     a.const16(37, 1)
 
     # ---- Stage C: Workout Analytics (Training Effect, Exercise Load, Recovery Time, VO2 Max) ----
@@ -4717,8 +4771,8 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
 
 def patch_classes6_workout_analytics(dex_bytes: bytes) -> bytes:
     """
-    Patch classes6.dex with Workout Analytics Engine (HR summary stats, cycling 10s GPS
-    speedArray/speedList, Aerobic/Anaerobic Training Effect, Exercise Load / EPOC,
+    Patch classes6.dex with Workout Analytics Engine (HR summary stats, 10s GPS
+    speedArray/speedList, pace spaceArray/paceList, Aerobic/Anaerobic Training Effect, Exercise Load / EPOC,
     Recovery Time, and Per-Workout VO2 Max for all Watch 4S workouts).
     """
     print("[*] Patching classes6.dex (Workout Analytics: HR Stats + Speed Chart + TE/Load/Recovery/VO2)...")
@@ -4734,7 +4788,6 @@ def patch_classes6_workout_analytics(dex_bytes: bytes) -> bytes:
         "T_FLOAT_ARR": d6.find_idx("type", "[F"),
         "T_SB": d6.find_idx("type", "Ljava/lang/StringBuilder;"),
         "F_APPDB_A": d6.find_idx("field", "Lcom/liesheng/AppDatabase;->a:Lcom/liesheng/AppDatabase$a;"),
-        "F_STM_INST": d6.find_idx("field", "Lcom/liesheng/hayloufun/sport/data/SportTypeManager;->INSTANCE:Lcom/liesheng/hayloufun/sport/data/SportTypeManager;"),
         "M_APPDB_B": d6.find_idx("method", "Lcom/liesheng/AppDatabase$a;->b()Lcom/liesheng/AppDatabase;"),
         "M_APPDB_SPORT_DAO": d6.find_idx("method", "Lcom/liesheng/AppDatabase;->u()Lcom/liesheng/lib_room/dao/SportDao;"),
         "M_APPDB_HR_DAO": d6.find_idx("method", "Lcom/liesheng/AppDatabase;->l()Lcom/liesheng/lib_room/dao/HeartRateDataDao;"),
@@ -4748,7 +4801,9 @@ def patch_classes6_workout_analytics(dex_bytes: bytes) -> bytes:
         "M_VO2_GET": d6.find_idx("method", "Lcom/liesheng/lib_room/table/Vo2MaxTable;->getMaxMet()I"),
         "M_USER_ALL": d6.find_idx("method", "Lcom/liesheng/lib_room/dao/UserInfoDao;->getAllUserInfo()Ljava/util/List;"),
         "M_USER_AGE": d6.find_idx("method", "Lcom/liesheng/lib_room/table/UserInfoTable;->getAge()I"),
-        "M_STM_MAIN_TYPE": d6.find_idx("method", "Lcom/liesheng/hayloufun/sport/data/SportTypeManager;->getMainTypeByType(I)I"),
+        # Haylou Fun's own "does this sport show this item?" rule, and SportDataItem.PACE_CHART
+        "M_SPORT_HAS_ITEM": d6.find_idx("method", "Ly7/b;->b(ILcom/liesheng/lib_common/sport/SportDataItem;)Z"),
+        "F_ITEM_PACE_CHART": d6.find_idx("field", "Lcom/liesheng/lib_common/sport/SportDataItem;->v:Lcom/liesheng/lib_common/sport/SportDataItem;"),
         "M_SPORT_GET_TYPE": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getType()I"),
         "M_SPORT_GET_DUR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getDuration()I"),
         "M_SPORT_GET_HRARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getHeartrate()[I"),
@@ -4760,6 +4815,8 @@ def patch_classes6_workout_analytics(dex_bytes: bytes) -> bytes:
         "M_SPORT_SET_MINHR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setMinHeartRate(I)V"),
         "M_SPORT_GET_SPEEDARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getSpeedArray()[I"),
         "M_SPORT_SET_SPEEDARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setSpeedArray([I)V"),
+        "M_SPORT_GET_SPACEARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getSpaceArray()[I"),
+        "M_SPORT_SET_SPACEARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setSpaceArray([I)V"),
         "M_SPORT_GET_POINTS": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getPoints()Ljava/util/List;"),
         "M_SPORT_GET_EFFECT": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getEffectInfo()Ljava/lang/String;"),
         "M_SPORT_SET_EFFECT": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setEffectInfo(Ljava/lang/String;)V"),
@@ -7577,6 +7634,70 @@ def parse_night_hours(spec: str) -> tuple[tuple[int, int], tuple[int, int]]:
     return out[0], out[1]
 
 
+class BuildError(RuntimeError):
+    """A build problem the user can act on; the message is shown without a traceback."""
+
+
+REQUIRED_DEX = ("classes.dex", "classes3.dex", "classes5.dex", "classes6.dex", "classes7.dex")
+
+
+def check_source_apk(src_apk: str) -> None:
+    """Reject anything that is not a complete Haylou Fun 4.0.8 APK before patching starts."""
+    if not os.path.isfile(src_apk):
+        raise BuildError(f"Source APK not found: {src_apk}\n    Pass --src <path/to/haylou-fun-v4-0-8.apk>")
+    try:
+        with zipfile.ZipFile(src_apk, "r") as zf:
+            names = set(zf.namelist())
+            damaged = zf.testzip()
+            manifest = zf.read("AndroidManifest.xml") if "AndroidManifest.xml" in names else b""
+    except (zipfile.BadZipFile, zlib.error, EOFError, OSError) as exc:
+        raise BuildError(f"{src_apk} is damaged or is not an APK ({exc}). Download it again.") from exc
+    if damaged:
+        raise BuildError(f"{src_apk} is damaged ({damaged} is corrupt). Download it again.")
+
+    def in_manifest(text: str) -> bool:
+        return text.encode("utf-16-le") in manifest or text.encode("utf-8") in manifest
+
+    if not in_manifest("com.yingsheng.hayloufun"):
+        raise BuildError(
+            f"{src_apk} is not a Haylou Fun APK. If you downloaded an .xapk or .apkm bundle, get the single .apk instead."
+        )
+    if not in_manifest("V4.0.8"):
+        raise BuildError(f"{src_apk} is a different Haylou Fun version. The patches only fit version 4.0.8.")
+    missing = [n for n in REQUIRED_DEX if n not in names]
+    if missing:
+        raise BuildError(f"{src_apk} is incomplete (missing {', '.join(missing)}). Use the full 4.0.8 APK.")
+
+
+def check_built_apk(src_apk: str, built_apk: str, replacements: dict) -> dict:
+    """Read the finished APK back: signatures, every entry, and the patched DEX headers."""
+    ver = verify_apk_signatures(built_apk)
+    if not (ver["v2"] and ver["v3"] and ver["cd_aligned_4k"]):
+        raise BuildError(f"The new APK failed its signature check: {ver}")
+    with zipfile.ZipFile(src_apk, "r") as src, zipfile.ZipFile(built_apk, "r") as out:
+        damaged = out.testzip()
+        if damaged:
+            raise BuildError(f"The new APK is damaged at {damaged}.")
+        built = {i.filename: i.CRC for i in out.infolist()}
+        for info in src.infolist():
+            fn = info.filename
+            if fn in replacements or fn.startswith("META-INF/"):
+                continue
+            if built.get(fn) != info.CRC:
+                raise BuildError(f"The new APK lost or changed {fn}.")
+        for fn, data in replacements.items():
+            dex = out.read(fn)
+            if (
+                dex != data
+                or dex[:4] != b"dex\n"
+                or struct.unpack_from("<I", dex, 32)[0] != len(dex)
+                or struct.unpack_from("<I", dex, 8)[0] != zlib.adler32(dex[12:]) & 0xFFFFFFFF
+                or dex[12:32] != hashlib.sha1(dex[32:]).digest()
+            ):
+                raise BuildError(f"The patched {fn} is not a valid DEX file.")
+    return ver
+
+
 def build_modded_apk(
     src_apk: str,
     out_apk: str,
@@ -7596,10 +7717,19 @@ def build_modded_apk(
     hrv_active: bool = True,
     hourly_charts: bool = True,
 ) -> str:
-    if not os.path.isfile(src_apk):
-        print(f"[-] Source APK not found: {src_apk}")
-        print("    Pass --src <path/to/haylou-fun-v4-0-8.apk>")
-        sys.exit(1)
+    check_source_apk(src_apk)
+    if os.path.normcase(os.path.realpath(src_apk)) == os.path.normcase(os.path.realpath(out_apk)):
+        raise BuildError("The output path is the source APK itself. Choose another --out so the original is kept.")
+    # Load the key first, so a wrong password fails now instead of after all the patching
+    key_files = (keystore_path, os.path.join(os.path.dirname(os.path.abspath(keystore_path)), "debug_key.pem"))
+    new_key = not any(os.path.exists(p) for p in key_files)
+    try:
+        load_or_create_signing_key(keystore_path, ks_pass=ks_pass)
+    except (ValueError, TypeError, OSError) as exc:
+        raise BuildError(f"Cannot use the signing key: {exc}") from exc
+    if new_key:
+        print("[!] Created a new signing key. Back it up: only APKs signed with it can update this install.")
+        print("    A Haylou Fun signed with another key must be uninstalled first (sync your data before that).")
 
     replacements = {}
     print(f"[*] Reading source APK: {src_apk}")
@@ -7664,17 +7794,42 @@ def build_modded_apk(
             replacements["classes7.dex"] = c7
 
     print(f"[*] Repackaging, 4B/4KB-aligning, and v2/v3 signing -> {out_apk} (100% pure Python)...")
-    repack_align_and_sign_apk(src_apk, out_apk, replacements, keystore_path, ks_pass=ks_pass)
-
-    ver = verify_apk_signatures(out_apk)
-    assert ver["v2"] and ver["v3"] and ver["cd_aligned_4k"], f"APK signature self-check failed: {ver}"
+    # Build beside the target and move it into place only once it passes, so a failed or
+    # interrupted build never leaves a broken APK behind or replaces the last good one
+    partial = f"{os.path.splitext(out_apk)[0]}.{os.getpid()}.partial.apk"
+    try:
+        repack_align_and_sign_apk(src_apk, partial, replacements, keystore_path, ks_pass=ks_pass)
+        ver = check_built_apk(src_apk, partial, replacements)
+        os.replace(partial, out_apk)
+    except OSError as exc:
+        raise BuildError(f"Could not write {out_apk}: {exc}") from exc
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
     size_mb = os.path.getsize(out_apk) / (1024 * 1024)
     print(f"[+] Verified APK Signature Scheme v2 + v3 (4KB CD aligned, SHA-256: {ver['digest_sha256'][:16]}...)")
     print(f"\n[SUCCESS] Built signed APK: {out_apk} ({size_mb:.2f} MB)")
     return out_apk
 
 
+def _build_or_exit(**options) -> None:
+    """Run the build; report problems in plain words with exit code 1 instead of a traceback."""
+    try:
+        build_modded_apk(**options)
+    except BuildError as exc:
+        sys.exit(f"[-] {exc}\n    No APK was written.")
+    except (AssertionError, KeyError, IndexError, RuntimeError, ValueError, struct.error) as exc:
+        detail = str(exc) or type(exc).__name__
+        sys.exit(
+            "[-] This APK's code does not match the official Haylou Fun 4.0.8, so it cannot be patched safely.\n"
+            f"    Use an unmodified 4.0.8 APK. Detail: {type(exc).__name__}: {detail}\n    No APK was written."
+        )
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):  # file paths may hold characters the console cannot show
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(
         description="Zero-dependency pure-Python Haylou Fun v4.0.8 APK patcher & v2/v3 signer"
     )
@@ -7779,7 +7934,7 @@ def main():
         else DEFAULT_OUT_NOCLOCK
     )
 
-    build_modded_apk(
+    _build_or_exit(
         src_apk=args.src,
         out_apk=out_path,
         keystore_path=args.keystore,

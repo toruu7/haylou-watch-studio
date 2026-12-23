@@ -166,7 +166,7 @@ All patches are applied locally to **Haylou Fun v4.0.8** using pure Python (`scr
 | **Hidden Watch 4S Health Cards** (`--unlock-cards`) | Unlocks hidden cards & watch settings that Watch 4S hardware supports: **Vitality/PAI**, **VO2 Max**, **HRV**, **Active/Standing Hours**, **High/Low Heart Rate Alerts**, and **Daytime Sleep Naps**. |
 | **Resting Heart Rate Card** (`--rhr`) | Adds a 3rd **Resting Heart Rate** card inside Heart Rate Details (Day, Week, Month & Year tabs) calculated from your quietest sustained heart rate window. |
 | **Vitality (PAI) & VO2 Max Engine** (`--vitality-vo2`) | Calculates daily **PAI Vitality Score** and **VO2 Max** directly on your phone from Watch 4S heart rate data (automatically backfills the last 30 days and updates live on sync). |
-| **Workout Analytics, HR Stats & Speed Chart** (`--workout-analytics`) | Fills in the workout panels Watch 4S leaves blank: **Aerobic & Anaerobic Training Effect (`0.2–5.0`)**, **Training Load (EPOC)**, **Recovery Time**, **Per-Workout VO2 Max**, missing **Avg / Max / Min Heart Rate**, and a continuous **10-second GPS Speed Line Chart + Fastest Speed** (`speedList`) for cycling rides (30-day backfill + live before cloud upload). |
+| **Workout Analytics, HR Stats & Speed Chart** (`--workout-analytics`) | Fills in the workout panels Watch 4S leaves blank: **Aerobic & Anaerobic Training Effect (`0.2–5.0`)**, **Training Load (EPOC)**, **Recovery Time**, **Per-Workout VO2 Max**, missing **Avg / Max / Min Heart Rate**, and a continuous **10-second GPS Speed Stream** (`speedList`, shown as the Speed Line Chart + Fastest Speed on rides) for every GPS activity, plus a **10-second Pace Chart** (`paceList`) for runs, walks and hikes (30-day backfill + live before cloud upload). |
 | **Health Connect Sleep Sync Fix** *(always included)* | Fixes a stock Haylou Fun crash (`startTime must be before endTime`) caused when Watch 4S sends a 0-minute sleep stage, so every night's sleep syncs reliably to Android Health Connect. |
 | **Empty BLE Sync Wipe Guard** *(always included)* | Prevents stock Haylou Fun from wiping today's Steps, Calories, Distance, and Exercise Time to `0` if a BLE health sync times out (e.g., while transferring a cycling GPS track), and preserves Watch 4S's stock `BLE 0x10` step sync alongside `BLE 0x59`. |
 | **HRV & Standing Hours** (`--hrv-active`) | Computes **30-minute HRV** from Watch 4S's 24/7 PPG Stress & quiet HR readings, and powers the **12-hour Active / Standing Hours** bar chart (30-day backfill + live sync). |
@@ -267,6 +267,7 @@ python scripts/jieli_fw_repacker.py list-tones firmware.ufw
   Open **Play Store → Haylou Fun → `⋮` → uncheck `Enable auto update`**, then reinstall your patched APK.
 - **Why did my older Strava rides look blocky on the speed graph?**
   Strava on Android receives Watch 4S rides through **Haylou Cloud** (Strava does not read workout routes from Android Health Connect). Stock Watch 4S uploads omitted `speedList` and HR summary fields; rides synced **after** installing the latest patched APK now include both `speedList` (10-second GPS speed stream) and Avg/Max HR before Cloud upload.
+  With an APK built from the current scripts, every other GPS activity carries the same speed stream, and runs, walks and hikes also carry a 10-second pace stream (`paceList`). Workouts already on Strava do not change.
 
 ---
 

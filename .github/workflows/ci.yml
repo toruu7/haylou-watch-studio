@@ -47,7 +47,7 @@ jobs:
           print("backend helpers OK")
           PY
       - name: Full test suite
-        run: python -m unittest -v tests.test_watch4s
+        run: python -m unittest -v tests.test_watch4s tests.test_workout_speed_pace tests.test_apk_build_safety
 
   android:
     runs-on: ubuntu-24.04

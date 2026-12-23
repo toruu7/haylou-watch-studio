@@ -96,6 +96,7 @@ ALLOWED_PATCH_FLAGS = {
     "--voip-calls", "--all",
 }
 _uploaded_src_apk = {"path": "", "name": ""}
+_patch_lock = threading.Lock()
 _wireless_state = {"server": None, "thread": None, "apk_path": "", "lock": threading.Lock()}
 
 
@@ -209,8 +210,9 @@ def get_apk_status():
                 "name": os.path.basename(cand),
                 "path": cand,
                 "size_mb": round(os.path.getsize(cand) / (1024 * 1024), 2),
-                "mtime": int(os.path.getmtime(cand)),
+                "mtime": os.path.getmtime(cand),
             })
+    built.sort(key=lambda b: b["mtime"], reverse=True)
     src_candidates = [
         _uploaded_src_apk["path"],
         os.path.join(os.path.expanduser("~"), "Downloads", "haylou-fun-v4-0-8.apk"),
@@ -284,10 +286,9 @@ def valid_bin(raw):
 
 
 def resolve_modded_apk():
-    for cand in MODDED_APK_CANDIDATES:
-        if os.path.isfile(cand):
-            return cand
-    return MODDED_APK
+    """Newest finished build, so Install and Share always use what was just built."""
+    built = [p for p in MODDED_APK_CANDIDATES if os.path.isfile(p)]
+    return max(built, key=os.path.getmtime) if built else MODDED_APK
 
 
 def origin_allowed(headers):
@@ -1566,10 +1567,18 @@ class StudioHandler(BaseHTTPRequestHandler):
                 cmd = [sys.executable, patcher_script, "--src", src_path, "--out", out_apk, *flags]
                 if "--night-raise-to-wake" in flags or "--all" in flags:
                     cmd.extend(["--night-hours", night_hours])
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=300, cwd=PROJECT_DIR)
+                if not _patch_lock.acquire(blocking=False):
+                    self.send_json({"ok": False, "error": "A build is already running. Wait for it to finish."}, 409)
+                    return
+                try:
+                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=300, cwd=PROJECT_DIR,
+                                         encoding="utf-8", errors="replace",
+                                         env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                finally:
+                    _patch_lock.release()
                 log_out = ((res.stdout or "") + ("\n" + res.stderr if res.stderr else "")).strip()
                 if res.returncode != 0 or not os.path.isfile(out_apk):
-                    self.send_json({"ok": False, "error": f"Patch failed (exit {res.returncode}).", "log": log_out[-4000:]}, 500)
+                    self.send_json({"ok": False, "error": (res.stderr or "").strip()[-1200:] or f"Patch failed (exit {res.returncode}).", "log": log_out[-4000:]}, 500)
                     return
                 self.send_json({
                     "ok": True,
