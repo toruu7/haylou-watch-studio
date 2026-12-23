@@ -77,7 +77,7 @@ You do **not** need Java, Android Studio, or coding experience. Everything can b
    - Go back to **Settings → Developer options** and turn on **USB debugging**.
    - Install **Android Platform Tools (`adb`)** on your PC ([official Google download](https://developer.android.com/tools/releases/platform-tools)) and add it to your `PATH` (or place `adb.exe` where your system can find it).
 3. **A copy of the official Haylou Fun `v4.0.8` APK file** *(not included in this repo for copyright reasons)*.
-   - Download **Haylou Fun v4.0.8** from a trusted archive (e.g. APKMirror / APKPure) and save it in your `Downloads` folder as `haylou-fun-v4-0-8.apk` (or anywhere on your computer).
+   - Download **Haylou Fun v4.0.8** as a single `.apk` (not `.xapk`) from a trusted archive such as APKPure (APKMirror does not list it) and save it in your `Downloads` folder as `haylou-fun-v4-0-8.apk` (or anywhere on your computer).
 
 ---
 

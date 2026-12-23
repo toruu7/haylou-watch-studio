@@ -9,8 +9,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import com.yingsheng.hayloufun.hr.LiquidGlass
 import kotlin.math.abs
 import kotlin.math.min
@@ -67,6 +69,7 @@ class WatchfaceCanvasView(context: Context) : View(context) {
     fun setFlashProgress(pct: Int) {
         if (flashProgressPct != pct) {
             flashProgressPct = pct
+            contentDescription = if (pct in 0..100) "Watch face preview. Sending, $pct percent" else "Watch face preview"
             invalidate()
         }
     }
@@ -132,6 +135,27 @@ class WatchfaceCanvasView(context: Context) : View(context) {
             val sweep = 360f * (flashProgressPct / 100f)
             canvas.drawArc(ringRect, -90f, sweep, false, ringFillPaint)
         }
+    }
+
+    init {
+        contentDescription = "Watch face preview"
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (onCanvasTapped != null) {
+            info.isClickable = true
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "show another example"))
+        }
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        val tapped = onCanvasTapped
+        if (action == AccessibilityNodeInfo.ACTION_CLICK && tapped != null) {
+            tapped()
+            return true
+        }
+        return super.performAccessibilityAction(action, arguments)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

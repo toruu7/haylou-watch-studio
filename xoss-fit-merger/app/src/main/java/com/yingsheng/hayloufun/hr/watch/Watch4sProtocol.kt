@@ -374,6 +374,20 @@ object Watch4sProtocol {
         return (body[0].toInt() and 0xFF) == 0
     }
 
+    /** What the watch itself says about a watchface that was just sent to it. */
+    enum class InstallVerdict { SHOWING, ON_WATCH_NOT_SHOWING, UNCONFIRMED }
+
+    /**
+     * Judge an install from the watch's own answers. Pass null for a question the watch did not answer:
+     * silence is never counted as success.
+     */
+    fun judgeInstall(faceId: Int, displayedFaceId: Int?, faceIdsOnWatch: List<Int>?): InstallVerdict = when {
+        faceId == 0 -> InstallVerdict.UNCONFIRMED
+        displayedFaceId == faceId -> InstallVerdict.SHOWING
+        faceIdsOnWatch?.contains(faceId) == true -> InstallVerdict.ON_WATCH_NOT_SHOWING
+        else -> InstallVerdict.UNCONFIRMED
+    }
+
     /**
      * Parse 0xB4 05 watchface delete completion ACK (bit-exact with com.crrepa.m.a.X0 offset 00fe..0110).
      * Returns true when body[0] == 0 (delete succeeded), false otherwise.
@@ -424,7 +438,23 @@ object Watch4sProtocol {
 
     // Hidden / Device settings
     fun buildQueryBrightness(): ByteArray = encodeFrame(CMD_SET_BRIGHTNESS)
-    fun buildSetBrightness(level: Int): ByteArray = encodeFrame(CMD_SET_BRIGHTNESS, byteArrayOf(level.coerceIn(0, 5).toByte()))
+
+    /** Set one of the levels the watch itself reported; [Brightness.max] is never exceeded. */
+    fun buildSetBrightness(level: Int, reported: Brightness): ByteArray =
+        encodeFrame(CMD_SET_BRIGHTNESS, byteArrayOf(level.coerceIn(reported.min, reported.max).toByte()))
+
+    data class Brightness(val current: Int, val max: Int) {
+        /** Level 0 is offered only if the watch is already using it, so the screen can't be set to black by mistake. */
+        val min: Int get() = minOf(1, current)
+    }
+
+    /** Parse a 0x7F reply (CRPDeviceBrightnessCallback: current level, highest level); null if it isn't one. */
+    fun parseBrightness(payload: ByteArray): Brightness? {
+        if (payload.size < 2) return null
+        val current = payload[0].toInt() and 0xFF
+        val max = payload[1].toInt() and 0xFF
+        return if (max in 1..100 && current <= max) Brightness(current, max) else null
+    }
 
     fun buildQueryDisplayTime(): ByteArray = encodeFrame(CMD_QUERY_DISPLAY_TIME)
     fun buildSetDisplayTime(seconds: Int): ByteArray = encodeFrame(CMD_SET_DISPLAY_TIME, byteArrayOf(seconds.coerceIn(5, 60).toByte()))

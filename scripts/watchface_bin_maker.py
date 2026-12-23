@@ -315,8 +315,13 @@ def get_sideload_dest_path(bin_path=None, device=None):
 
 
 def push_bin_to_phone(bin_path, device=None):
-    adb = find_adb()
+    from watchface_compiler import push_problem  # imported here: that module imports this one
     dest = get_sideload_dest_path(bin_path=bin_path, device=device)
+    problem = push_problem(bin_path, "rs5" if dest == RS5_SIDELOAD_PATH else "watch4s")
+    if problem:
+        print(f"[-] Not sent to the phone. {problem}")
+        return False
+    adb = find_adb()
     remote_dir = dest.rsplit("/", 1)[0]
     is_rs5 = dest == RS5_SIDELOAD_PATH
     subprocess.run([adb, "shell", "mkdir", "-p", remote_dir], capture_output=True, text=True)
@@ -359,5 +364,5 @@ if __name__ == '__main__':
         font_color=args.font_color,
         brightness_pct=args.brightness,
     )
-    if args.push:
-        push_bin_to_phone(out_path)
+    if args.push and not push_bin_to_phone(out_path):
+        sys.exit(1)

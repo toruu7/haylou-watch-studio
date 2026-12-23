@@ -176,7 +176,31 @@ public final class HrSparklineView extends View {
         this.scrubbing = false;
         this.peakHrIndex = findPeakHrIndex(this.points);
         this.peakElevIndex = findPeakElevIndex(this.elevPoints);
+        setContentDescription(describe());
         invalidate();
+    }
+
+    private String describe() {
+        long sum = 0;
+        int n = 0, low = Integer.MAX_VALUE;
+        for (int v : points) {
+            if (!HrAligner.isValidBpm(v)) continue;
+            sum += v;
+            n++;
+            low = Math.min(low, v);
+        }
+        StringBuilder sb = new StringBuilder("Activity chart. ");
+        if (n > 0 && peakHrIndex >= 0) {
+            sb.append("Heart rate average ").append(Math.round((double) sum / n)).append(", lowest ").append(low)
+                    .append(", highest ").append(points[peakHrIndex]).append(" beats per minute.");
+        } else {
+            sb.append("No heart rate.");
+        }
+        if (!Float.isNaN(minElevM) && !Float.isNaN(maxElevM)) {
+            sb.append(" Elevation ").append(Math.round(minElevM)).append(" to ")
+                    .append(Math.round(maxElevM)).append(" metres.");
+        }
+        return sb.toString();
     }
 
     private static int findPeakHrIndex(int[] arr) {

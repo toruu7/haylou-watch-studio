@@ -802,10 +802,10 @@
 
     <div class="segmented" role="tablist">
       <div class="seg-pill" id="segPill"></div>
-      <button class="seg-btn active" role="tab" data-tab="presets" onclick="switchTab('presets')">Gallery</button>
-      <button class="seg-btn" role="tab" data-tab="designer" onclick="switchTab('designer')">Studio</button>
-      <button class="seg-btn" role="tab" data-tab="patcher" onclick="switchTab('patcher')">APK Patcher</button>
-      <button class="seg-btn" role="tab" data-tab="diagnostics" onclick="switchTab('diagnostics')">Diagnostics</button>
+      <button class="seg-btn active" role="tab" data-tab="presets" aria-selected="true" onclick="switchTab('presets')">Gallery</button>
+      <button class="seg-btn" role="tab" data-tab="designer" aria-selected="false" onclick="switchTab('designer')">Studio</button>
+      <button class="seg-btn" role="tab" data-tab="patcher" aria-selected="false" onclick="switchTab('patcher')">APK Patcher</button>
+      <button class="seg-btn" role="tab" data-tab="diagnostics" aria-selected="false" onclick="switchTab('diagnostics')">Diagnostics</button>
     </div>
 
     <div class="title-right">
@@ -926,8 +926,8 @@
       <!-- CENTER: HERO WATCH STAGE (WATCH 4S / HAYLOU RS5) -->
       <section class="canvas-stage">
         <div class="device-switcher" role="group" aria-label="Target watch model">
-          <button type="button" class="dev-btn active" id="devBtnWatch4s" onclick="setActiveDevice('watch4s')">Watch 4S · 466×466 Round</button>
-          <button type="button" class="dev-btn" id="devBtnRs5" onclick="setActiveDevice('rs5')">Haylou RS5 · 410×502 Square</button>
+          <button type="button" class="dev-btn active" aria-pressed="true" id="devBtnWatch4s" onclick="setActiveDevice('watch4s')">Watch 4S · 466×466 Round</button>
+          <button type="button" class="dev-btn" aria-pressed="false" id="devBtnRs5" onclick="setActiveDevice('rs5')">Haylou RS5 · 410×502 Square</button>
         </div>
 
         <div class="watch-chassis" id="watchChassis">
@@ -950,7 +950,7 @@
         </div>
 
         <div class="floating-dock">
-          <input class="dock-input" type="text" id="presetName" placeholder="Watch face name" value="Tactical Weather HUD" />
+          <input class="dock-input" type="text" id="presetName" aria-label="Watch face name" placeholder="Watch face name" value="Tactical Weather HUD" />
           <div class="dock-divider"></div>
           <button class="btn btn-sm" id="checkBinBtn" type="button" title="Compile a test .bin and inspect flash size & opcodes" onclick="checkBinSize()">Check .bin</button>
           <button class="btn" id="saveBtn" type="button" onclick="savePreset(false)">Save</button>
@@ -977,7 +977,7 @@
           <div class="insp-header"><h3>Background</h3><span class="opcode-badge">01 00</span></div>
           <div class="insp-section">
             <div class="prop-row">
-              <label>Source</label>
+              <label for="bgMode">Source</label>
               <select id="bgMode" onchange="syncBgUI(); schedulePreview();">
                 <option value="solid">Solid / Gradient</option>
                 <option value="omnitrix">Ben 10 Omnitrix</option>
@@ -986,7 +986,7 @@
               </select>
             </div>
             <div id="bgImageOpts" style="display:none;">
-              <div class="dropzone" id="dropzone" onclick="document.getElementById('bgFileInput').click()">
+              <div class="dropzone" id="dropzone" role="button" tabindex="0" onclick="document.getElementById('bgFileInput').click()" onkeydown="if (event.target === this &amp;&amp; (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); this.click(); }">
                 Drop PNG, JPG, WEBP, or animated GIF here — or click to browse
                 <input type="file" id="bgFileInput" accept="image/*" style="display:none" />
               </div>
@@ -994,26 +994,26 @@
             <div id="bgAnimOpts" class="sub-box" style="display:none;">
               <div style="font-size:12px; font-weight:600; color:#38bdf8;">Background Animation (01 2e)</div>
               <div class="prop-row">
-                <label>Frames <span class="tabular" id="animFramesVal">8</span></label>
+                <label for="animFrames">Frames <span class="tabular" id="animFramesVal">8</span></label>
                 <input type="range" id="animFrames" min="2" max="16" value="8" oninput="document.getElementById('animFramesVal').textContent=this.value; schedulePreview()" />
               </div>
               <div class="prop-row">
-                <label>Speed <span class="tabular" id="animFpsVal">4 fps</span></label>
+                <label for="animFps">Speed <span class="tabular" id="animFpsVal">4 fps</span></label>
                 <input type="range" id="animFps" min="1" max="12" value="4" oninput="document.getElementById('animFpsVal').textContent=this.value+' fps'; schedulePreview()" />
               </div>
               <div class="prop-row">
-                <label>Diameter <span class="tabular" id="animSizeVal">466px (Full)</span></label>
+                <label for="animSize">Diameter <span class="tabular" id="animSizeVal">466px (Full)</span></label>
                 <input type="range" id="animSize" min="140" max="466" step="2" value="466" oninput="document.getElementById('animSizeVal').textContent=(this.value>=466?'466px (Full)':this.value+'px'); syncBgUI(); schedulePreview()" />
               </div>
               <div style="font-size:11px; color:var(--label-tertiary);">Auto-optimizes frames under the Watch 4S 1.3 MB flash limit.</div>
             </div>
             <div id="bgSolidOpts" class="prop-inline">
-              <div class="prop-row"><label>Top</label><input type="color" id="bgCol1" value="#060c18" oninput="schedulePreview()" /></div>
-              <div class="prop-row"><label>Bottom</label><input type="color" id="bgCol2" value="#132238" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="bgCol1">Top</label><input type="color" id="bgCol1" value="#060c18" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="bgCol2">Bottom</label><input type="color" id="bgCol2" value="#132238" oninput="schedulePreview()" /></div>
             </div>
             <div id="bgOmniOpts" style="display:none; flex-direction:column; gap:11px;">
               <div class="prop-row">
-                <label>Series</label>
+                <label for="omniStyle">Series</label>
                 <select id="omniStyle" onchange="schedulePreview()">
                   <option value="alien_force">Alien Force / UAF</option>
                   <option value="os">Original Series</option>
@@ -1022,7 +1022,7 @@
                 </select>
               </div>
               <div class="prop-row">
-                <label>Operating Mode</label>
+                <label for="omniMode">Operating Mode</label>
                 <select id="omniMode" onchange="onOmniModeSelect(this.value)">
                   <option value="green">Active (Green)</option>
                   <option value="timeout">Recharge / Timeout (Red)</option>
@@ -1047,12 +1047,12 @@
                 </div>
               </div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Custom Color</label><input type="color" id="omniHex" value="#39ff14" oninput="onOmniColorPick(this.value)" /></div>
-                <div class="prop-row"><label>Glow <span class="tabular" id="omniGlowVal">1.0</span></label><input type="range" id="omniGlow" min="0" max="2" step="0.1" value="1.0" oninput="document.getElementById('omniGlowVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="omniHex">Custom Color</label><input type="color" id="omniHex" value="#39ff14" oninput="onOmniColorPick(this.value)" /></div>
+                <div class="prop-row"><label for="omniGlow">Glow <span class="tabular" id="omniGlowVal">1.0</span></label><input type="range" id="omniGlow" min="0" max="2" step="0.1" value="1.0" oninput="document.getElementById('omniGlowVal').textContent=this.value; schedulePreview()" /></div>
               </div>
               <div class="toggle-row">
                 <span>Omnitrix Ticks</span>
-                <label class="switch"><input type="checkbox" id="omniTicks" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
+                <label class="switch"><input type="checkbox" aria-label="Omnitrix Ticks" id="omniTicks" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
               </div>
             </div>
           </div>
@@ -1060,11 +1060,11 @@
           <div class="insp-section">
             <div class="insp-label">AMOLED Output</div>
             <div class="prop-row">
-              <label>Brightness <span class="tabular" id="bgBrightVal">100%</span></label>
+              <label for="bgBright">Brightness <span class="tabular" id="bgBrightVal">100%</span></label>
               <input type="range" id="bgBright" min="15" max="100" step="5" value="100" oninput="document.getElementById('bgBrightVal').textContent=this.value+'%'; schedulePreview()" />
             </div>
             <div class="prop-row">
-              <label>Edge Vignette <span class="tabular" id="bgVigVal">15%</span></label>
+              <label for="bgVig">Edge Vignette <span class="tabular" id="bgVigVal">15%</span></label>
               <input type="range" id="bgVig" min="0" max="80" step="5" value="15" oninput="document.getElementById('bgVigVal').textContent=this.value+'%'; schedulePreview()" />
             </div>
           </div>
@@ -1079,10 +1079,10 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Tap-to-Switch</b></span>
-              <label class="switch"><input type="checkbox" id="tsEnabled" onchange="onBuiltinToggle('tap_switch', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Tap-to-Switch" id="tsEnabled" onchange="onBuiltinToggle('tap_switch', this.checked)" /><span class="switch-track"></span></label>
             </div>
             <div class="prop-row">
-              <label>Scene Mode</label>
+              <label for="tsMode">Scene Mode</label>
               <select id="tsMode" onchange="syncTapUI(); schedulePreview();">
                 <option value="day_night">Day / Night Theme Gradients</option>
                 <option value="omnitrix_themes">Ben 10 Omnitrix Themes</option>
@@ -1101,7 +1101,7 @@
 
             <div id="tsOmniBox" class="sub-box" style="display:none;">
               <div class="prop-row">
-                <label>Omnitrix Series</label>
+                <label for="tsOmniStyle">Omnitrix Series</label>
                 <select id="tsOmniStyle" onchange="schedulePreview()">
                   <option value="alien_force">Alien Force / UAF</option>
                   <option value="os">Original Series</option>
@@ -1116,7 +1116,7 @@
             </div>
 
             <div id="tsCustomBox" class="sub-box" style="display:none;">
-              <div class="dropzone" id="tsDropzone" onclick="document.getElementById('tsFileInput').click()">
+              <div class="dropzone" id="tsDropzone" role="button" tabindex="0" onclick="document.getElementById('tsFileInput').click()" onkeydown="if (event.target === this &amp;&amp; (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); this.click(); }">
                 Add 2–8 scene images (PNG / JPG / WEBP)
                 <input type="file" id="tsFileInput" accept="image/*" multiple style="display:none" onchange="addTapCustomImages(this.files); this.value='';" />
               </div>
@@ -1127,19 +1127,19 @@
           <div class="insp-section">
             <div class="insp-label">Geometry &amp; Placement</div>
             <div class="prop-row">
-              <label>Diameter <span class="tabular" id="tsSizeVal">466px (Full)</span></label>
+              <label for="tsSize">Diameter <span class="tabular" id="tsSizeVal">466px (Full)</span></label>
               <input type="range" id="tsSize" min="120" max="466" step="2" value="466" oninput="document.getElementById('tsSizeVal').textContent=(this.value>=466?'466px (Full)':this.value+'px'); schedulePreview()" />
             </div>
             <div class="toggle-row">
               <span>Circular Mask</span>
-              <label class="switch"><input type="checkbox" id="tsCircular" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Circular Mask" id="tsCircular" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
             </div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Opacity <span class="tabular" id="tsOpVal">100%</span></label><input type="range" id="tsOp" min="15" max="100" step="5" value="100" oninput="document.getElementById('tsOpVal').textContent=this.value+'%'; schedulePreview()" /></div>
-              <div class="prop-row"><label>Bright <span class="tabular" id="tsBrightVal">100%</span></label><input type="range" id="tsBright" min="20" max="100" step="5" value="100" oninput="document.getElementById('tsBrightVal').textContent=this.value+'%'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="tsOp">Opacity <span class="tabular" id="tsOpVal">100%</span></label><input type="range" id="tsOp" min="15" max="100" step="5" value="100" oninput="document.getElementById('tsOpVal').textContent=this.value+'%'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="tsBright">Bright <span class="tabular" id="tsBrightVal">100%</span></label><input type="range" id="tsBright" min="20" max="100" step="5" value="100" oninput="document.getElementById('tsBrightVal').textContent=this.value+'%'; schedulePreview()" /></div>
             </div>
-            <div class="prop-row"><label>Center X <span class="tabular" id="tsXVal">233</span></label><input type="range" id="tsX" min="60" max="406" value="233" oninput="document.getElementById('tsXVal').textContent=this.value; schedulePreview()" /></div>
-            <div class="prop-row"><label>Center Y <span class="tabular" id="tsYVal">233</span></label><input type="range" id="tsY" min="60" max="406" value="233" oninput="document.getElementById('tsYVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="tsX">Center X <span class="tabular" id="tsXVal">233</span></label><input type="range" id="tsX" min="60" max="406" value="233" oninput="document.getElementById('tsXVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="tsY">Center Y <span class="tabular" id="tsYVal">233</span></label><input type="range" id="tsY" min="60" max="406" value="233" oninput="document.getElementById('tsYVal').textContent=this.value; schedulePreview()" /></div>
           </div>
         </div>
 
@@ -1149,10 +1149,10 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Bezel Layer</b></span>
-              <label class="switch"><input type="checkbox" id="bzEnabled" onchange="onBuiltinToggle('bezel', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Bezel Layer" id="bzEnabled" onchange="onBuiltinToggle('bezel', this.checked)" /><span class="switch-track"></span></label>
             </div>
             <div class="prop-row">
-              <label>Bezel Style</label>
+              <label for="bzStyle">Bezel Style</label>
               <select id="bzStyle" onchange="schedulePreview()">
                 <option value="minimal_dots">Minimal Dots</option>
                 <option value="baton_classic">Classic Baton Indices</option>
@@ -1165,17 +1165,17 @@
               </select>
             </div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Primary</label><input type="color" id="bzCol" value="#e2e8f0" oninput="schedulePreview()" /></div>
-              <div class="prop-row"><label>Accent</label><input type="color" id="bzAccent" value="#00e5ff" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="bzCol">Primary</label><input type="color" id="bzCol" value="#e2e8f0" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="bzAccent">Accent</label><input type="color" id="bzAccent" value="#00e5ff" oninput="schedulePreview()" /></div>
             </div>
-            <div class="prop-row"><label>Radius Inset <span class="tabular" id="bzInsetVal">8px</span></label><input type="range" id="bzInset" min="0" max="48" value="8" oninput="document.getElementById('bzInsetVal').textContent=this.value+'px'; schedulePreview()" /></div>
-            <div class="prop-row"><label>Opacity <span class="tabular" id="bzOpVal">90%</span></label><input type="range" id="bzOp" min="10" max="100" step="5" value="90" oninput="document.getElementById('bzOpVal').textContent=this.value+'%'; schedulePreview()" /></div>
-            <div class="prop-row"><label>Outer Glow <span class="tabular" id="bzGlowVal">0px</span></label><input type="range" id="bzGlow" min="0" max="8" value="0" oninput="document.getElementById('bzGlowVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div class="prop-row"><label for="bzInset">Radius Inset <span class="tabular" id="bzInsetVal">8px</span></label><input type="range" id="bzInset" min="0" max="48" value="8" oninput="document.getElementById('bzInsetVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div class="prop-row"><label for="bzOp">Opacity <span class="tabular" id="bzOpVal">90%</span></label><input type="range" id="bzOp" min="10" max="100" step="5" value="90" oninput="document.getElementById('bzOpVal').textContent=this.value+'%'; schedulePreview()" /></div>
+            <div class="prop-row"><label for="bzGlow">Outer Glow <span class="tabular" id="bzGlowVal">0px</span></label><input type="range" id="bzGlow" min="0" max="8" value="0" oninput="document.getElementById('bzGlowVal').textContent=this.value+'px'; schedulePreview()" /></div>
             <div class="toggle-row">
               <span>Minute Sub-Ticks</span>
-              <label class="switch"><input type="checkbox" id="bzMinTicks" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Minute Sub-Ticks" id="bzMinTicks" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
             </div>
-            <div class="prop-row"><label>Numeral Typeface</label><select id="bzFont" onchange="schedulePreview()"></select></div>
+            <div class="prop-row"><label for="bzFont">Numeral Typeface</label><select id="bzFont" onchange="schedulePreview()"></select></div>
           </div>
         </div>
 
@@ -1185,26 +1185,26 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Live Weather</b></span>
-              <label class="switch"><input type="checkbox" id="wEnabled" onchange="onBuiltinToggle('weather', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Live Weather" id="wEnabled" onchange="onBuiltinToggle('weather', this.checked)" /><span class="switch-track"></span></label>
             </div>
             <div class="sub-box">
               <div class="toggle-row">
                 <span style="color:#fff; font-weight:600;">Weather Icon (01 1b · 9 States)</span>
-                <label class="switch"><input type="checkbox" id="wShowIcon" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
+                <label class="switch"><input type="checkbox" aria-label="Weather Icon (01 1b · 9 States)" id="wShowIcon" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
               </div>
               <div class="prop-inline">
                 <div class="prop-row">
-                  <label>Style</label>
+                  <label for="wIconStyle">Style</label>
                   <select id="wIconStyle" onchange="schedulePreview()">
                     <option value="color">Full Color</option>
                     <option value="monochrome">Monochrome</option>
                     <option value="neon">Neon Glow</option>
                   </select>
                 </div>
-                <div class="prop-row"><label>Tint</label><input type="color" id="wIconCol" value="#38bdf8" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="wIconCol">Tint</label><input type="color" id="wIconCol" value="#38bdf8" oninput="schedulePreview()" /></div>
               </div>
               <div class="prop-row">
-                <label>Preview Condition</label>
+                <label for="wPreviewState">Preview Condition</label>
                 <select id="wPreviewState" onchange="schedulePreview()">
                   <option value="5" selected>5 · Sunny / Clear</option>
                   <option value="0">0 · Partly Cloudy</option>
@@ -1217,26 +1217,26 @@
                   <option value="8">8 · Unknown (?)</option>
                 </select>
               </div>
-              <div class="prop-row"><label>Icon Size <span class="tabular" id="wIconSizeVal">36px</span></label><input type="range" id="wIconSize" min="20" max="68" value="36" oninput="document.getElementById('wIconSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="wIconSize">Icon Size <span class="tabular" id="wIconSizeVal">36px</span></label><input type="range" id="wIconSize" min="20" max="68" value="36" oninput="document.getElementById('wIconSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Icon X <span class="tabular" id="wIconXVal">178</span></label><input type="range" id="wIconX" min="40" max="426" value="178" oninput="document.getElementById('wIconXVal').textContent=this.value; schedulePreview()" /></div>
-                <div class="prop-row"><label>Icon Y <span class="tabular" id="wIconYVal">118</span></label><input type="range" id="wIconY" min="40" max="426" value="118" oninput="document.getElementById('wIconYVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="wIconX">Icon X <span class="tabular" id="wIconXVal">178</span></label><input type="range" id="wIconX" min="40" max="426" value="178" oninput="document.getElementById('wIconXVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="wIconY">Icon Y <span class="tabular" id="wIconYVal">118</span></label><input type="range" id="wIconY" min="40" max="426" value="118" oninput="document.getElementById('wIconYVal').textContent=this.value; schedulePreview()" /></div>
               </div>
             </div>
 
             <div class="sub-box">
               <div class="toggle-row">
                 <span style="color:#fff; font-weight:600;">Live Temp (01 1c · °C/°F)</span>
-                <label class="switch"><input type="checkbox" id="wShowTemp" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
+                <label class="switch"><input type="checkbox" aria-label="Live Temp (01 1c · °C/°F)" id="wShowTemp" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
               </div>
-              <div class="prop-row"><label>Typeface</label><select id="wFont" onchange="schedulePreview()"></select></div>
+              <div class="prop-row"><label for="wFont">Typeface</label><select id="wFont" onchange="schedulePreview()"></select></div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Color</label><input type="color" id="wTempCol" value="#f8fafc" oninput="schedulePreview()" /></div>
-                <div class="prop-row"><label>Size <span class="tabular" id="wTempSizeVal">24px</span></label><input type="range" id="wTempSize" min="14" max="48" value="24" oninput="document.getElementById('wTempSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+                <div class="prop-row"><label for="wTempCol">Color</label><input type="color" id="wTempCol" value="#f8fafc" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="wTempSize">Size <span class="tabular" id="wTempSizeVal">24px</span></label><input type="range" id="wTempSize" min="14" max="48" value="24" oninput="document.getElementById('wTempSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
               </div>
               <div class="prop-inline">
                 <div class="prop-row">
-                  <label>Align</label>
+                  <label for="wAlign">Align</label>
                   <select id="wAlign" onchange="schedulePreview()">
                     <option value="0">Left</option>
                     <option value="2" selected>Center</option>
@@ -1244,7 +1244,7 @@
                   </select>
                 </div>
                 <div class="prop-row">
-                  <label>Preview Unit</label>
+                  <label for="wUnitPrev">Preview Unit</label>
                   <select id="wUnitPrev" onchange="schedulePreview()">
                     <option value="C" selected>°C (24°C)</option>
                     <option value="F">°F (72°F)</option>
@@ -1252,8 +1252,8 @@
                 </div>
               </div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Temp X <span class="tabular" id="wTempXVal">244</span></label><input type="range" id="wTempX" min="40" max="426" value="244" oninput="document.getElementById('wTempXVal').textContent=this.value; schedulePreview()" /></div>
-                <div class="prop-row"><label>Temp Y <span class="tabular" id="wTempYVal">118</span></label><input type="range" id="wTempY" min="40" max="426" value="118" oninput="document.getElementById('wTempYVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="wTempX">Temp X <span class="tabular" id="wTempXVal">244</span></label><input type="range" id="wTempX" min="40" max="426" value="244" oninput="document.getElementById('wTempXVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="wTempY">Temp Y <span class="tabular" id="wTempYVal">118</span></label><input type="range" id="wTempY" min="40" max="426" value="118" oninput="document.getElementById('wTempYVal').textContent=this.value; schedulePreview()" /></div>
               </div>
             </div>
           </div>
@@ -1265,10 +1265,10 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Bluetooth Badge</b></span>
-              <label class="switch"><input type="checkbox" id="btEnabled" onchange="onBuiltinToggle('bluetooth', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Bluetooth Badge" id="btEnabled" onchange="onBuiltinToggle('bluetooth', this.checked)" /><span class="switch-track"></span></label>
             </div>
             <div class="prop-row">
-              <label>Badge Style</label>
+              <label for="btStyle">Badge Style</label>
               <select id="btStyle" onchange="schedulePreview()">
                 <option value="bt_rune">Classic Bluetooth Rune</option>
                 <option value="pill_badge">Glowing Pill Badge</option>
@@ -1277,16 +1277,16 @@
               </select>
             </div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Connected</label><input type="color" id="btConnCol" value="#38bdf8" oninput="schedulePreview()" /></div>
-              <div class="prop-row"><label>Disconnected</label><input type="color" id="btDiscCol" value="#ff453a" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="btConnCol">Connected</label><input type="color" id="btConnCol" value="#38bdf8" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="btDiscCol">Disconnected</label><input type="color" id="btDiscCol" value="#ff453a" oninput="schedulePreview()" /></div>
             </div>
-            <div class="prop-row"><label>Size <span class="tabular" id="btSizeVal">24px</span></label><input type="range" id="btSize" min="16" max="56" value="24" oninput="document.getElementById('btSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div class="prop-row"><label for="btSize">Size <span class="tabular" id="btSizeVal">24px</span></label><input type="range" id="btSize" min="16" max="56" value="24" oninput="document.getElementById('btSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
             <div class="toggle-row">
               <span>Preview as Connected</span>
-              <label class="switch"><input type="checkbox" id="btPrevConn" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Preview as Connected" id="btPrevConn" checked onchange="schedulePreview()" /><span class="switch-track"></span></label>
             </div>
-            <div class="prop-row"><label>X <span class="tabular" id="btXVal">306</span></label><input type="range" id="btX" min="40" max="426" value="306" oninput="document.getElementById('btXVal').textContent=this.value; schedulePreview()" /></div>
-            <div class="prop-row"><label>Y <span class="tabular" id="btYVal">118</span></label><input type="range" id="btY" min="40" max="426" value="118" oninput="document.getElementById('btYVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="btX">X <span class="tabular" id="btXVal">306</span></label><input type="range" id="btX" min="40" max="426" value="306" oninput="document.getElementById('btXVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="btY">Y <span class="tabular" id="btYVal">118</span></label><input type="range" id="btY" min="40" max="426" value="118" oninput="document.getElementById('btYVal').textContent=this.value; schedulePreview()" /></div>
           </div>
         </div>
 
@@ -1296,10 +1296,10 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Digital Clock</b></span>
-              <label class="switch"><input type="checkbox" id="clkEnabled" onchange="onBuiltinToggle('clock', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Digital Clock" id="clkEnabled" onchange="onBuiltinToggle('clock', this.checked)" /><span class="switch-track"></span></label>
             </div>
             <div class="prop-row">
-              <label>Layout</label>
+              <label for="clkLayout">Layout</label>
               <select id="clkLayout" onchange="syncClockUI(); schedulePreview();">
                 <option value="horizontal">Horizontal (HH:MM)</option>
                 <option value="stacked">Stacked Vertical (HH / MM)</option>
@@ -1317,27 +1317,27 @@
                 <button type="button" class="btn btn-xs" onclick="applyFluidColorway('inverted_lime')">Inverted</button>
               </div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Dial BG</label><input type="color" id="clkFluidBg" value="#000000" oninput="syncFluidBg(this.value)" /></div>
-                <div class="prop-row"><label>Hours</label><input type="color" id="clkFluidTop" value="#c8f032" oninput="syncFluidColors('top', this.value)" /></div>
-                <div class="prop-row"><label>Minutes</label><input type="color" id="clkFluidBot" value="#c8f032" oninput="syncFluidColors('bot', this.value)" /></div>
+                <div class="prop-row"><label for="clkFluidBg">Dial BG</label><input type="color" id="clkFluidBg" value="#000000" oninput="syncFluidBg(this.value)" /></div>
+                <div class="prop-row"><label for="clkFluidTop">Hours</label><input type="color" id="clkFluidTop" value="#c8f032" oninput="syncFluidColors('top', this.value)" /></div>
+                <div class="prop-row"><label for="clkFluidBot">Minutes</label><input type="color" id="clkFluidBot" value="#c8f032" oninput="syncFluidColors('bot', this.value)" /></div>
               </div>
               <div class="toggle-row">
                 <span>4-Corner Custom Colors</span>
-                <label class="switch"><input type="checkbox" id="clkFluidQuadEnabled" onchange="syncClockUI(); schedulePreview();" /><span class="switch-track"></span></label>
+                <label class="switch"><input type="checkbox" aria-label="4-Corner Custom Colors" id="clkFluidQuadEnabled" onchange="syncClockUI(); schedulePreview();" /><span class="switch-track"></span></label>
               </div>
               <div id="clkFluidQuadRow" class="prop-inline" style="display:none;">
-                <div class="prop-row"><label>H1</label><input type="color" id="clkFluidH1" value="#c8f032" oninput="schedulePreview()" /></div>
-                <div class="prop-row"><label>H0</label><input type="color" id="clkFluidH0" value="#74ecff" oninput="schedulePreview()" /></div>
-                <div class="prop-row"><label>M1</label><input type="color" id="clkFluidM1" value="#ffd166" oninput="schedulePreview()" /></div>
-                <div class="prop-row"><label>M0</label><input type="color" id="clkFluidM0" value="#ff5e3a" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkFluidH1">H1</label><input type="color" id="clkFluidH1" value="#c8f032" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkFluidH0">H0</label><input type="color" id="clkFluidH0" value="#74ecff" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkFluidM1">M1</label><input type="color" id="clkFluidM1" value="#ffd166" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkFluidM0">M0</label><input type="color" id="clkFluidM0" value="#ff5e3a" oninput="schedulePreview()" /></div>
               </div>
-              <div class="prop-row"><label>Curvature <span class="tabular" id="clkFluidWarpVal">28%</span></label><input type="range" id="clkFluidWarp" min="15" max="50" value="28" oninput="document.getElementById('clkFluidWarpVal').textContent=this.value+'%'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="clkFluidWarp">Curvature <span class="tabular" id="clkFluidWarpVal">28%</span></label><input type="range" id="clkFluidWarp" min="15" max="50" value="28" oninput="document.getElementById('clkFluidWarpVal').textContent=this.value+'%'; schedulePreview()" /></div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Rim <span class="tabular" id="clkFluidRadVal">221px</span></label><input type="range" id="clkFluidRad" min="185" max="230" value="221" oninput="document.getElementById('clkFluidRadVal').textContent=this.value+'px'; schedulePreview()" /></div>
-                <div class="prop-row"><label>Bulge <span class="tabular" id="clkFluidBulgeVal">6%</span></label><input type="range" id="clkFluidBulge" min="-10" max="24" value="6" oninput="document.getElementById('clkFluidBulgeVal').textContent=this.value+'%'; schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkFluidRad">Rim <span class="tabular" id="clkFluidRadVal">221px</span></label><input type="range" id="clkFluidRad" min="185" max="230" value="221" oninput="document.getElementById('clkFluidRadVal').textContent=this.value+'px'; schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkFluidBulge">Bulge <span class="tabular" id="clkFluidBulgeVal">6%</span></label><input type="range" id="clkFluidBulge" min="-10" max="24" value="6" oninput="document.getElementById('clkFluidBulgeVal').textContent=this.value+'%'; schedulePreview()" /></div>
               </div>
               <div class="prop-row">
-                <label>Preview Time</label>
+                <label for="clkFluidPrevTime">Preview Time</label>
                 <select id="clkFluidPrevTime" onchange="schedulePreview()">
                   <option value="10:08">10:08 (Classic Watch 6)</option>
                   <option value="07:46">07:46 (0, 7, 4, 6)</option>
@@ -1349,33 +1349,33 @@
             <div class="prop-row">
               <label>Typeface</label>
               <div class="prop-inline">
-                <select id="clkFont" onchange="schedulePreview()"></select>
+                <select id="clkFont" aria-label="Clock font" onchange="schedulePreview()"></select>
                 <button class="btn btn-sm" style="flex:0 0 auto;" type="button" onclick="document.getElementById('fontUploadInput').click()">Upload .ttf</button>
                 <input type="file" id="fontUploadInput" accept=".ttf,.otf,.ttc" style="display:none" onchange="uploadFont(this.files[0])" />
               </div>
             </div>
-            <div class="prop-row" id="clkSizeRow"><label>Size <span class="tabular" id="clkSizeVal">64px</span></label><input type="range" id="clkSize" min="28" max="92" value="64" oninput="document.getElementById('clkSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
-            <div class="prop-row"><label>Spacing <span class="tabular" id="clkGapVal">6px</span></label><input type="range" id="clkGap" min="0" max="24" value="6" oninput="document.getElementById('clkGapVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div class="prop-row" id="clkSizeRow"><label for="clkSize">Size <span class="tabular" id="clkSizeVal">64px</span></label><input type="range" id="clkSize" min="28" max="92" value="64" oninput="document.getElementById('clkSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div class="prop-row"><label for="clkGap">Spacing <span class="tabular" id="clkGapVal">6px</span></label><input type="range" id="clkGap" min="0" max="24" value="6" oninput="document.getElementById('clkGapVal').textContent=this.value+'px'; schedulePreview()" /></div>
             <div id="clkStandardOpts" style="display:flex; flex-direction:column; gap:10px;">
-            <div class="toggle-row"><span>Blinking Colon (Horizontal)</span><label class="switch"><input type="checkbox" id="clkColon" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
-            <div class="toggle-row"><span>Live Seconds (01 18)</span><label class="switch"><input type="checkbox" id="clkSecEnabled" onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
+            <div class="toggle-row"><span>Blinking Colon (Horizontal)</span><label class="switch"><input type="checkbox" aria-label="Blinking Colon (Horizontal)" id="clkColon" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
+            <div class="toggle-row"><span>Live Seconds (01 18)</span><label class="switch"><input type="checkbox" aria-label="Live Seconds (01 18)" id="clkSecEnabled" onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Sec Color</label><input type="color" id="clkSecCol" value="#ff453a" oninput="schedulePreview()" /></div>
-              <div class="prop-row"><label>Sec Size <span class="tabular" id="clkSecSizeVal">28px</span></label><input type="range" id="clkSecSize" min="16" max="64" value="28" oninput="document.getElementById('clkSecSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="clkSecCol">Sec Color</label><input type="color" id="clkSecCol" value="#ff453a" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="clkSecSize">Sec Size <span class="tabular" id="clkSecSizeVal">28px</span></label><input type="range" id="clkSecSize" min="16" max="64" value="28" oninput="document.getElementById('clkSecSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
             </div>
 
             <div class="sub-box">
               <div class="toggle-row">
                 <span style="color:#fff; font-weight:600;">AM / PM Indicator (01 11)</span>
-                <label class="switch"><input type="checkbox" id="clkAmpmEnabled" onchange="syncDragChips(); schedulePreview()" /><span class="switch-track"></span></label>
+                <label class="switch"><input type="checkbox" aria-label="AM / PM Indicator (01 11)" id="clkAmpmEnabled" onchange="syncDragChips(); schedulePreview()" /><span class="switch-track"></span></label>
               </div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Color</label><input type="color" id="clkAmpmCol" value="#38bdf8" oninput="schedulePreview()" /></div>
-                <div class="prop-row"><label>Size <span class="tabular" id="clkAmpmSizeVal">18px</span></label><input type="range" id="clkAmpmSize" min="12" max="40" value="18" oninput="document.getElementById('clkAmpmSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkAmpmCol">Color</label><input type="color" id="clkAmpmCol" value="#38bdf8" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkAmpmSize">Size <span class="tabular" id="clkAmpmSizeVal">18px</span></label><input type="range" id="clkAmpmSize" min="12" max="40" value="18" oninput="document.getElementById('clkAmpmSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
               </div>
               <div class="prop-inline">
-                <div class="prop-row"><label>AM/PM X <span class="tabular" id="clkAmpmXVal">354</span></label><input type="range" id="clkAmpmX" min="40" max="426" value="354" oninput="document.getElementById('clkAmpmXVal').textContent=this.value; schedulePreview()" /></div>
-                <div class="prop-row"><label>AM/PM Y <span class="tabular" id="clkAmpmYVal">188</span></label><input type="range" id="clkAmpmY" min="40" max="426" value="188" oninput="document.getElementById('clkAmpmYVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkAmpmX">AM/PM X <span class="tabular" id="clkAmpmXVal">354</span></label><input type="range" id="clkAmpmX" min="40" max="426" value="354" oninput="document.getElementById('clkAmpmXVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="clkAmpmY">AM/PM Y <span class="tabular" id="clkAmpmYVal">188</span></label><input type="range" id="clkAmpmY" min="40" max="426" value="188" oninput="document.getElementById('clkAmpmYVal').textContent=this.value; schedulePreview()" /></div>
               </div>
             </div>
             </div>
@@ -1388,19 +1388,19 @@
               <button class="btn btn-sm" type="button" onclick="setPos('clk', getDeviceSpec().cx, Math.round(getDeviceSpec().h * 0.48))">Center</button>
               <button class="btn btn-sm" type="button" onclick="setPos('clk', getDeviceSpec().cx, Math.round(getDeviceSpec().h * 0.76))">Bottom</button>
             </div>
-            <div class="prop-row"><label>X <span class="tabular" id="clkXVal">233</span></label><input type="range" id="clkX" min="60" max="406" value="233" oninput="document.getElementById('clkXVal').textContent=this.value; schedulePreview()" /></div>
-            <div class="prop-row"><label>Y <span class="tabular" id="clkYVal">224</span></label><input type="range" id="clkY" min="55" max="410" value="224" oninput="document.getElementById('clkYVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="clkX">X <span class="tabular" id="clkXVal">233</span></label><input type="range" id="clkX" min="60" max="406" value="233" oninput="document.getElementById('clkXVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="clkY">Y <span class="tabular" id="clkYVal">224</span></label><input type="range" id="clkY" min="55" max="410" value="224" oninput="document.getElementById('clkYVal').textContent=this.value; schedulePreview()" /></div>
           </div>
 
           <div class="insp-section" id="clkAppSection">
             <div class="insp-label">Appearance</div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Top</label><input type="color" id="clkCol1" value="#ffffff" oninput="document.getElementById('clkFluidTop').value=this.value; schedulePreview()" /></div>
-              <div class="prop-row"><label>Bottom</label><input type="color" id="clkCol2" value="#38bdf8" oninput="document.getElementById('clkFluidBot').value=this.value; schedulePreview()" /></div>
-              <div class="prop-row"><label>Stroke</label><input type="color" id="clkStrokeCol" value="#000000" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="clkCol1">Top</label><input type="color" id="clkCol1" value="#ffffff" oninput="document.getElementById('clkFluidTop').value=this.value; schedulePreview()" /></div>
+              <div class="prop-row"><label for="clkCol2">Bottom</label><input type="color" id="clkCol2" value="#38bdf8" oninput="document.getElementById('clkFluidBot').value=this.value; schedulePreview()" /></div>
+              <div class="prop-row"><label for="clkStrokeCol">Stroke</label><input type="color" id="clkStrokeCol" value="#000000" oninput="schedulePreview()" /></div>
             </div>
-            <div class="prop-row"><label>Outline <span class="tabular" id="clkStrokeVal">2px</span></label><input type="range" id="clkStroke" min="0" max="6" value="2" oninput="document.getElementById('clkStrokeVal').textContent=this.value+'px'; schedulePreview()" /></div>
-            <div class="prop-row"><label>Glow <span class="tabular" id="clkGlowVal">3px</span></label><input type="range" id="clkGlow" min="0" max="12" value="3" oninput="document.getElementById('clkGlowVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div class="prop-row"><label for="clkStroke">Outline <span class="tabular" id="clkStrokeVal">2px</span></label><input type="range" id="clkStroke" min="0" max="6" value="2" oninput="document.getElementById('clkStrokeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+            <div class="prop-row"><label for="clkGlow">Glow <span class="tabular" id="clkGlowVal">3px</span></label><input type="range" id="clkGlow" min="0" max="12" value="3" oninput="document.getElementById('clkGlowVal').textContent=this.value+'px'; schedulePreview()" /></div>
           </div>
         </div>
 
@@ -1410,10 +1410,10 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Analog Hands</b></span>
-              <label class="switch"><input type="checkbox" id="handEnabled" onchange="onBuiltinToggle('hands', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Analog Hands" id="handEnabled" onchange="onBuiltinToggle('hands', this.checked)" /><span class="switch-track"></span></label>
             </div>
             <div class="prop-row">
-              <label>Style</label>
+              <label for="handStyle">Style</label>
               <select id="handStyle" onchange="syncHandsUI(); schedulePreview();">
                 <option value="omnitrix">Omnitrix (Alien Force)</option>
                 <option value="omnitrix_glass">Omnitrix Silver Glass</option>
@@ -1428,25 +1428,25 @@
             </div>
             <div id="handProceduralOpts" style="display:flex; flex-direction:column; gap:10px;">
               <div class="prop-inline">
-                <div class="prop-row"><label>Primary</label><input type="color" id="handCol1" value="#39ff14" oninput="schedulePreview()" /></div>
-                <div class="prop-row"><label>Accent</label><input type="color" id="handCol2" value="#ebffe6" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="handCol1">Primary</label><input type="color" id="handCol1" value="#39ff14" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="handCol2">Accent</label><input type="color" id="handCol2" value="#ebffe6" oninput="schedulePreview()" /></div>
               </div>
             </div>
 
             <div id="handCustomOpts" class="sub-box" style="display:none;">
               <div style="font-size:11.5px; color:var(--label-secondary);">Upload transparent PNG hands pointing straight up (12 o'clock). Blank slots fall back to classic hands.</div>
               <div id="handSlotsContainer" style="display:flex; flex-direction:column; gap:7px;"></div>
-              <div class="prop-row"><label>Hour Length <span class="tabular" id="handHourLenVal">132px</span></label><input type="range" id="handHourLen" min="60" max="210" value="132" oninput="document.getElementById('handHourLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
-              <div class="prop-row"><label>Minute Length <span class="tabular" id="handMinLenVal">184px</span></label><input type="range" id="handMinLen" min="80" max="260" value="184" oninput="document.getElementById('handMinLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
-              <div class="prop-row"><label>Second Length <span class="tabular" id="handSecLenVal">208px</span></label><input type="range" id="handSecLen" min="80" max="310" value="208" oninput="document.getElementById('handSecLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="handHourLen">Hour Length <span class="tabular" id="handHourLenVal">132px</span></label><input type="range" id="handHourLen" min="60" max="210" value="132" oninput="document.getElementById('handHourLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="handMinLen">Minute Length <span class="tabular" id="handMinLenVal">184px</span></label><input type="range" id="handMinLen" min="80" max="260" value="184" oninput="document.getElementById('handMinLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="handSecLen">Second Length <span class="tabular" id="handSecLenVal">208px</span></label><input type="range" id="handSecLen" min="80" max="310" value="208" oninput="document.getElementById('handSecLenVal').textContent=this.value+'px'; schedulePreview()" /></div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Tail Pivot <span class="tabular" id="handTailVal">14%</span></label><input type="range" id="handTail" min="0" max="40" value="14" oninput="document.getElementById('handTailVal').textContent=this.value+'%'; schedulePreview()" /></div>
-                <div class="prop-row"><label>Cap Size <span class="tabular" id="handCapSzVal">28px</span></label><input type="range" id="handCapSz" min="16" max="60" value="28" oninput="document.getElementById('handCapSzVal').textContent=this.value+'px'; schedulePreview()" /></div>
+                <div class="prop-row"><label for="handTail">Tail Pivot <span class="tabular" id="handTailVal">14%</span></label><input type="range" id="handTail" min="0" max="40" value="14" oninput="document.getElementById('handTailVal').textContent=this.value+'%'; schedulePreview()" /></div>
+                <div class="prop-row"><label for="handCapSz">Cap Size <span class="tabular" id="handCapSzVal">28px</span></label><input type="range" id="handCapSz" min="16" max="60" value="28" oninput="document.getElementById('handCapSzVal').textContent=this.value+'px'; schedulePreview()" /></div>
               </div>
             </div>
 
-            <div class="toggle-row"><span>Second Hand</span><label class="switch"><input type="checkbox" id="handSec" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
-            <div class="toggle-row"><span>Center Cap</span><label class="switch"><input type="checkbox" id="handCap" onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
+            <div class="toggle-row"><span>Second Hand</span><label class="switch"><input type="checkbox" aria-label="Second Hand" id="handSec" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
+            <div class="toggle-row"><span>Center Cap</span><label class="switch"><input type="checkbox" aria-label="Center Cap" id="handCap" onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
           </div>
         </div>
 
@@ -1456,16 +1456,16 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Weekday</b></span>
-              <label class="switch"><input type="checkbox" id="wkEnabled" onchange="onBuiltinToggle('weekday', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Weekday" id="wkEnabled" onchange="onBuiltinToggle('weekday', this.checked)" /><span class="switch-track"></span></label>
             </div>
-            <div class="prop-row"><label>Typeface</label><select id="wkFont" onchange="schedulePreview()"></select></div>
+            <div class="prop-row"><label for="wkFont">Typeface</label><select id="wkFont" onchange="schedulePreview()"></select></div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Color</label><input type="color" id="wkCol" value="#94a3b8" oninput="schedulePreview()" /></div>
-              <div class="prop-row"><label>Size <span class="tabular" id="wkSizeVal">20px</span></label><input type="range" id="wkSize" min="14" max="44" value="20" oninput="document.getElementById('wkSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="wkCol">Color</label><input type="color" id="wkCol" value="#94a3b8" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="wkSize">Size <span class="tabular" id="wkSizeVal">20px</span></label><input type="range" id="wkSize" min="14" max="44" value="20" oninput="document.getElementById('wkSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
             </div>
-            <div class="prop-row"><label>X <span class="tabular" id="wkXVal">172</span></label><input type="range" id="wkX" min="45" max="420" value="172" oninput="document.getElementById('wkXVal').textContent=this.value; schedulePreview()" /></div>
-            <div class="prop-row"><label>Y <span class="tabular" id="wkYVal">162</span></label><input type="range" id="wkY" min="45" max="420" value="162" oninput="document.getElementById('wkYVal').textContent=this.value; schedulePreview()" /></div>
-            <div class="toggle-row"><span>Uppercase (THU vs Thu)</span><label class="switch"><input type="checkbox" id="wkUpper" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
+            <div class="prop-row"><label for="wkX">X <span class="tabular" id="wkXVal">172</span></label><input type="range" id="wkX" min="45" max="420" value="172" oninput="document.getElementById('wkXVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="wkY">Y <span class="tabular" id="wkYVal">162</span></label><input type="range" id="wkY" min="45" max="420" value="162" oninput="document.getElementById('wkYVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="toggle-row"><span>Uppercase (THU vs Thu)</span><label class="switch"><input type="checkbox" aria-label="Uppercase (THU vs Thu)" id="wkUpper" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
           </div>
         </div>
 
@@ -1475,10 +1475,10 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Live Date</b></span>
-              <label class="switch"><input type="checkbox" id="dateEnabled" onchange="onBuiltinToggle('date', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Live Date" id="dateEnabled" onchange="onBuiltinToggle('date', this.checked)" /><span class="switch-track"></span></label>
             </div>
             <div class="prop-row">
-              <label>Format</label>
+              <label for="dateFmt">Format</label>
               <select id="dateFmt" onchange="schedulePreview()">
                 <option value="MON DD">MON DD (NOV 26 · 01 0e)</option>
                 <option value="DD MON">DD MON (26 NOV · 01 0e)</option>
@@ -1490,27 +1490,27 @@
                 <option value="DD">Day Only (26)</option>
               </select>
             </div>
-            <div class="toggle-row"><span>Month Name Uppercase</span><label class="switch"><input type="checkbox" id="dateMonUpper" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
-            <div class="prop-row"><label>Typeface</label><select id="dateFont" onchange="schedulePreview()"></select></div>
+            <div class="toggle-row"><span>Month Name Uppercase</span><label class="switch"><input type="checkbox" aria-label="Month Name Uppercase" id="dateMonUpper" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
+            <div class="prop-row"><label for="dateFont">Typeface</label><select id="dateFont" onchange="schedulePreview()"></select></div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Color</label><input type="color" id="dateCol" value="#e2e8f0" oninput="schedulePreview()" /></div>
-              <div class="prop-row"><label>Size <span class="tabular" id="dateSizeVal">20px</span></label><input type="range" id="dateSize" min="14" max="48" value="20" oninput="document.getElementById('dateSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="dateCol">Color</label><input type="color" id="dateCol" value="#e2e8f0" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="dateSize">Size <span class="tabular" id="dateSizeVal">20px</span></label><input type="range" id="dateSize" min="14" max="48" value="20" oninput="document.getElementById('dateSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
             </div>
-            <div class="prop-row"><label>X <span class="tabular" id="dateXVal">272</span></label><input type="range" id="dateX" min="45" max="420" value="272" oninput="document.getElementById('dateXVal').textContent=this.value; schedulePreview()" /></div>
-            <div class="prop-row"><label>Y <span class="tabular" id="dateYVal">162</span></label><input type="range" id="dateY" min="45" max="420" value="162" oninput="document.getElementById('dateYVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="dateX">X <span class="tabular" id="dateXVal">272</span></label><input type="range" id="dateX" min="45" max="420" value="272" oninput="document.getElementById('dateXVal').textContent=this.value; schedulePreview()" /></div>
+            <div class="prop-row"><label for="dateY">Y <span class="tabular" id="dateYVal">162</span></label><input type="range" id="dateY" min="45" max="420" value="162" oninput="document.getElementById('dateYVal').textContent=this.value; schedulePreview()" /></div>
 
             <div class="sub-box">
               <div class="toggle-row">
                 <span style="color:#fff; font-weight:600;">4-Digit Year (01 10 · YYYY)</span>
-                <label class="switch"><input type="checkbox" id="dateYearEnabled" onchange="syncDragChips(); schedulePreview()" /><span class="switch-track"></span></label>
+                <label class="switch"><input type="checkbox" aria-label="4-Digit Year (01 10 · YYYY)" id="dateYearEnabled" onchange="syncDragChips(); schedulePreview()" /><span class="switch-track"></span></label>
               </div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Year Color</label><input type="color" id="dateYearCol" value="#94a3b8" oninput="schedulePreview()" /></div>
-                <div class="prop-row"><label>Size <span class="tabular" id="dateYearSizeVal">16px</span></label><input type="range" id="dateYearSize" min="12" max="42" value="16" oninput="document.getElementById('dateYearSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+                <div class="prop-row"><label for="dateYearCol">Year Color</label><input type="color" id="dateYearCol" value="#94a3b8" oninput="schedulePreview()" /></div>
+                <div class="prop-row"><label for="dateYearSize">Size <span class="tabular" id="dateYearSizeVal">16px</span></label><input type="range" id="dateYearSize" min="12" max="42" value="16" oninput="document.getElementById('dateYearSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
               </div>
               <div class="prop-inline">
-                <div class="prop-row"><label>Year X <span class="tabular" id="dateYearXVal">233</span></label><input type="range" id="dateYearX" min="45" max="420" value="233" oninput="document.getElementById('dateYearXVal').textContent=this.value; schedulePreview()" /></div>
-                <div class="prop-row"><label>Year Y <span class="tabular" id="dateYearYVal">82</span></label><input type="range" id="dateYearY" min="40" max="426" value="82" oninput="document.getElementById('dateYearYVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="dateYearX">Year X <span class="tabular" id="dateYearXVal">233</span></label><input type="range" id="dateYearX" min="45" max="420" value="233" oninput="document.getElementById('dateYearXVal').textContent=this.value; schedulePreview()" /></div>
+                <div class="prop-row"><label for="dateYearY">Year Y <span class="tabular" id="dateYearYVal">82</span></label><input type="range" id="dateYearY" min="40" max="426" value="82" oninput="document.getElementById('dateYearYVal').textContent=this.value; schedulePreview()" /></div>
               </div>
             </div>
           </div>
@@ -1522,70 +1522,70 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enable Live Telemetry</b></span>
-              <label class="switch"><input type="checkbox" id="telemEnabled" onchange="onBuiltinToggle('telemetry', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enable Live Telemetry" id="telemEnabled" onchange="onBuiltinToggle('telemetry', this.checked)" /><span class="switch-track"></span></label>
             </div>
-            <div class="prop-row"><label>Typeface</label><select id="telemFont" onchange="schedulePreview()"></select></div>
+            <div class="prop-row"><label for="telemFont">Typeface</label><select id="telemFont" onchange="schedulePreview()"></select></div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Color</label><input type="color" id="telemCol" value="#e2e8f0" oninput="schedulePreview()" /></div>
-              <div class="prop-row"><label>Size <span class="tabular" id="telemSizeVal">19px</span></label><input type="range" id="telemSize" min="14" max="36" value="19" oninput="document.getElementById('telemSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
+              <div class="prop-row"><label for="telemCol">Color</label><input type="color" id="telemCol" value="#e2e8f0" oninput="schedulePreview()" /></div>
+              <div class="prop-row"><label for="telemSize">Size <span class="tabular" id="telemSizeVal">19px</span></label><input type="range" id="telemSize" min="14" max="36" value="19" oninput="document.getElementById('telemSizeVal').textContent=this.value+'px'; schedulePreview()" /></div>
             </div>
             <div class="prop-row">
-              <label>Alignment</label>
+              <label for="telemAlign">Alignment</label>
               <select id="telemAlign" onchange="schedulePreview()">
                 <option value="2" selected>Centered (Anchored at X)</option>
                 <option value="0">Left-Aligned</option>
                 <option value="1">Right-Aligned</option>
               </select>
             </div>
-            <div class="toggle-row"><span>Mini Metric Icons</span><label class="switch"><input type="checkbox" id="telemIcons" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
+            <div class="toggle-row"><span>Mini Metric Icons</span><label class="switch"><input type="checkbox" aria-label="Mini Metric Icons" id="telemIcons" checked onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
 
             <div class="sub-box">
               <div style="font-size:11.5px; font-weight:600;">Sensor Widgets (Pick pill under watch to drag)</div>
               <div>
                 <label style="display:flex; justify-content:space-between; font-size:12px;"><span>Steps (01 07)</span><input type="checkbox" id="telemStepsEnabled" checked onchange="syncDragChips(); schedulePreview()" /></label>
                 <div class="prop-inline" style="margin-top:4px;">
-                  <div class="prop-row"><label>X</label><input type="number" id="telemStepsX" value="156" min="0" max="466" onchange="schedulePreview()" /></div>
-                  <div class="prop-row"><label>Y</label><input type="number" id="telemStepsY" value="302" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemStepsX">X</label><input type="number" id="telemStepsX" value="156" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemStepsY">Y</label><input type="number" id="telemStepsY" value="302" min="0" max="466" onchange="schedulePreview()" /></div>
                 </div>
               </div>
               <div>
                 <label style="display:flex; justify-content:space-between; font-size:12px;"><span>Heart Rate BPM (01 06)</span><input type="checkbox" id="telemBpmEnabled" checked onchange="syncDragChips(); schedulePreview()" /></label>
                 <div class="prop-inline" style="margin-top:4px;">
-                  <div class="prop-row"><label>X</label><input type="number" id="telemBpmX" value="310" min="0" max="466" onchange="schedulePreview()" /></div>
-                  <div class="prop-row"><label>Y</label><input type="number" id="telemBpmY" value="302" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemBpmX">X</label><input type="number" id="telemBpmX" value="310" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemBpmY">Y</label><input type="number" id="telemBpmY" value="302" min="0" max="466" onchange="schedulePreview()" /></div>
                 </div>
               </div>
               <div>
                 <label style="display:flex; justify-content:space-between; font-size:12px;"><span>Calories Kcal (01 09)</span><input type="checkbox" id="telemCalEnabled" checked onchange="syncDragChips(); schedulePreview()" /></label>
                 <div class="prop-inline" style="margin-top:4px;">
-                  <div class="prop-row"><label>X</label><input type="number" id="telemCalX" value="156" min="0" max="466" onchange="schedulePreview()" /></div>
-                  <div class="prop-row"><label>Y</label><input type="number" id="telemCalY" value="350" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemCalX">X</label><input type="number" id="telemCalX" value="156" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemCalY">Y</label><input type="number" id="telemCalY" value="350" min="0" max="466" onchange="schedulePreview()" /></div>
                 </div>
               </div>
               <div>
                 <label style="display:flex; justify-content:space-between; font-size:12px;"><span>Distance (01 08)</span><input type="checkbox" id="telemDistEnabled" checked onchange="syncDragChips(); schedulePreview()" /></label>
                 <div class="prop-inline" style="margin-top:4px;">
-                  <div class="prop-row"><label>X</label><input type="number" id="telemDistX" value="295" min="0" max="466" onchange="schedulePreview()" /></div>
-                  <div class="prop-row"><label>Y</label><input type="number" id="telemDistY" value="350" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemDistX">X</label><input type="number" id="telemDistX" value="295" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemDistY">Y</label><input type="number" id="telemDistY" value="350" min="0" max="466" onchange="schedulePreview()" /></div>
                 </div>
               </div>
               <div>
                 <label style="display:flex; justify-content:space-between; font-size:12px;"><span>Dynamic km / mi Unit (01 1f)</span><input type="checkbox" id="telemDistUnitEnabled" checked onchange="syncDragChips(); schedulePreview()" /></label>
                 <div class="prop-inline" style="margin-top:4px;">
-                  <div class="prop-row"><label>X</label><input type="number" id="telemDistUnitX" value="344" min="0" max="466" onchange="schedulePreview()" /></div>
-                  <div class="prop-row"><label>Y</label><input type="number" id="telemDistUnitY" value="358" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemDistUnitX">X</label><input type="number" id="telemDistUnitX" value="344" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemDistUnitY">Y</label><input type="number" id="telemDistUnitY" value="358" min="0" max="466" onchange="schedulePreview()" /></div>
                 </div>
                 <div class="prop-inline" style="margin-top:4px;">
-                  <div class="prop-row"><label>Color</label><input type="color" id="telemDistUnitCol" value="#94a3b8" oninput="schedulePreview()" /></div>
-                  <div class="prop-row"><label>Size</label><input type="number" id="telemDistUnitSize" value="14" min="11" max="32" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemDistUnitCol">Color</label><input type="color" id="telemDistUnitCol" value="#94a3b8" oninput="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemDistUnitSize">Size</label><input type="number" id="telemDistUnitSize" value="14" min="11" max="32" onchange="schedulePreview()" /></div>
                 </div>
-                <div class="toggle-row" style="margin-top:4px;"><span>Uppercase (KM / MI)</span><label class="switch"><input type="checkbox" id="telemDistUnitUpper" onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
+                <div class="toggle-row" style="margin-top:4px;"><span>Uppercase (KM / MI)</span><label class="switch"><input type="checkbox" aria-label="Uppercase (KM / MI)" id="telemDistUnitUpper" onchange="schedulePreview()" /><span class="switch-track"></span></label></div>
               </div>
               <div>
                 <label style="display:flex; justify-content:space-between; font-size:12px;"><span>Battery % Number (01 15)</span><input type="checkbox" id="telemBattPctEnabled" onchange="syncDragChips(); schedulePreview()" /></label>
                 <div class="prop-inline" style="margin-top:4px;">
-                  <div class="prop-row"><label>X</label><input type="number" id="telemBattPctX" value="233" min="0" max="466" onchange="schedulePreview()" /></div>
-                  <div class="prop-row"><label>Y</label><input type="number" id="telemBattPctY" value="54" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemBattPctX">X</label><input type="number" id="telemBattPctX" value="233" min="0" max="466" onchange="schedulePreview()" /></div>
+                  <div class="prop-row"><label for="telemBattPctY">Y</label><input type="number" id="telemBattPctY" value="54" min="0" max="466" onchange="schedulePreview()" /></div>
                 </div>
               </div>
             </div>
@@ -1601,10 +1601,10 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enabled</b></span>
-              <label class="switch"><input type="checkbox" id="gEnabled" onchange="updateActiveGauge('enabled', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enabled" id="gEnabled" onchange="updateActiveGauge('enabled', this.checked)" /><span class="switch-track"></span></label>
             </div>
             <div class="prop-row">
-              <label>Style</label>
+              <label for="gStyle">Style</label>
               <select id="gStyle" onchange="onGaugeStyleChange(this.value)">
                 <option value="ring">Outer 360° Ring (01 12)</option>
                 <option value="ring_mask">Adaptive Color-Match Ring Mask (01 12)</option>
@@ -1624,7 +1624,7 @@
               </select>
             </div>
             <div class="prop-row" id="gMetricRow">
-              <label>Metric</label>
+              <label for="gMetric">Metric</label>
               <select id="gMetric" onchange="updateActiveGauge('metric', this.value)">
                 <option value="battery">Battery Level (4S 0x06 / RS5 0x08)</option>
                 <option value="steps">Steps Goal (4S 0x00 / RS5 0x20)</option>
@@ -1634,18 +1634,18 @@
               </select>
             </div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Fill Color</label><input type="color" id="gCol" value="#38bdf8" oninput="updateActiveGauge('color', this.value)" /></div>
-              <div class="prop-row" id="gBorderColRow" style="display:none;"><label>Shell Border</label><input type="color" id="gBorderCol" value="#e2e8f0" oninput="updateActiveGauge('border_color', this.value)" /></div>
+              <div class="prop-row"><label for="gCol">Fill Color</label><input type="color" id="gCol" value="#38bdf8" oninput="updateActiveGauge('color', this.value)" /></div>
+              <div class="prop-row" id="gBorderColRow" style="display:none;"><label for="gBorderCol">Shell Border</label><input type="color" id="gBorderCol" value="#e2e8f0" oninput="updateActiveGauge('border_color', this.value)" /></div>
             </div>
-            <div class="prop-row" id="gThickRow"><label>Thickness <span class="tabular" id="gThickVal">7px</span></label><input type="range" id="gThick" min="3" max="16" value="7" oninput="document.getElementById('gThickVal').textContent=this.value+'px'; updateActiveGauge('thickness', parseInt(this.value))" /></div>
-            <div class="prop-row" id="gInsetRow"><label>Radius Inset <span class="tabular" id="gInsetVal">6px</span></label><input type="range" id="gInset" min="4" max="110" value="6" oninput="document.getElementById('gInsetVal').textContent=this.value+'px'; updateActiveGauge('radius_inset', parseInt(this.value))" /></div>
+            <div class="prop-row" id="gThickRow"><label for="gThick">Thickness <span class="tabular" id="gThickVal">7px</span></label><input type="range" id="gThick" min="3" max="16" value="7" oninput="document.getElementById('gThickVal').textContent=this.value+'px'; updateActiveGauge('thickness', parseInt(this.value))" /></div>
+            <div class="prop-row" id="gInsetRow"><label for="gInset">Radius Inset <span class="tabular" id="gInsetVal">6px</span></label><input type="range" id="gInset" min="4" max="110" value="6" oninput="document.getElementById('gInsetVal').textContent=this.value+'px'; updateActiveGauge('radius_inset', parseInt(this.value))" /></div>
             <div class="prop-inline" id="gDimRow" style="display:none;">
-              <div class="prop-row"><label>Width <span class="tabular" id="gWVal">56px</span></label><input type="range" id="gW" min="24" max="320" value="56" oninput="document.getElementById('gWVal').textContent=this.value+'px'; updateActiveGauge('width', parseInt(this.value))" /></div>
-              <div class="prop-row"><label>Height <span class="tabular" id="gHVal">24px</span></label><input type="range" id="gH" min="8" max="50" value="24" oninput="document.getElementById('gHVal').textContent=this.value+'px'; updateActiveGauge('height', parseInt(this.value))" /></div>
+              <div class="prop-row"><label for="gW">Width <span class="tabular" id="gWVal">56px</span></label><input type="range" id="gW" min="24" max="320" value="56" oninput="document.getElementById('gWVal').textContent=this.value+'px'; updateActiveGauge('width', parseInt(this.value))" /></div>
+              <div class="prop-row"><label for="gH">Height <span class="tabular" id="gHVal">24px</span></label><input type="range" id="gH" min="8" max="50" value="24" oninput="document.getElementById('gHVal').textContent=this.value+'px'; updateActiveGauge('height', parseInt(this.value))" /></div>
             </div>
             <div id="gPosBox" style="display:none; flex-direction:column; gap:10px;">
-              <div class="prop-row"><label>X <span class="tabular" id="gXVal">233</span></label><input type="range" id="gX" min="40" max="426" value="233" oninput="document.getElementById('gXVal').textContent=this.value; updateActiveGauge('x', parseInt(this.value))" /></div>
-              <div class="prop-row"><label>Y <span class="tabular" id="gYVal">398</span></label><input type="range" id="gY" min="40" max="426" value="398" oninput="document.getElementById('gYVal').textContent=this.value; updateActiveGauge('y', parseInt(this.value))" /></div>
+              <div class="prop-row"><label for="gX">X <span class="tabular" id="gXVal">233</span></label><input type="range" id="gX" min="40" max="426" value="233" oninput="document.getElementById('gXVal').textContent=this.value; updateActiveGauge('x', parseInt(this.value))" /></div>
+              <div class="prop-row"><label for="gY">Y <span class="tabular" id="gYVal">398</span></label><input type="range" id="gY" min="40" max="426" value="398" oninput="document.getElementById('gYVal').textContent=this.value; updateActiveGauge('y', parseInt(this.value))" /></div>
             </div>
             <button type="button" class="btn btn-danger btn-sm" onclick="removeActiveDynamic()">Remove This Gauge</button>
           </div>
@@ -1657,21 +1657,21 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enabled</b></span>
-              <label class="switch"><input type="checkbox" id="ovEnabled" onchange="updateActiveOverlay('enabled', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enabled" id="ovEnabled" onchange="updateActiveOverlay('enabled', this.checked)" /><span class="switch-track"></span></label>
             </div>
-            <div class="prop-row"><label>Layer Name</label><input type="text" id="ovName" value="PNG Sticker" oninput="updateActiveOverlay('name', this.value, false)" /></div>
-            <div class="dropzone" onclick="document.getElementById('ovFileInput').click()">
+            <div class="prop-row"><label for="ovName">Layer Name</label><input type="text" id="ovName" value="PNG Sticker" oninput="updateActiveOverlay('name', this.value, false)" /></div>
+            <div class="dropzone" role="button" tabindex="0" onclick="document.getElementById('ovFileInput').click()" onkeydown="if (event.target === this &amp;&amp; (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); this.click(); }">
               <span id="ovDropLabel">Upload transparent PNG / WEBP sticker or HUD frame</span>
               <input type="file" id="ovFileInput" accept="image/*" style="display:none" onchange="uploadOverlayImage(this.files[0]); this.value='';" />
             </div>
             <div id="ovPreviewWrap" style="display:none; text-align:center;">
               <img id="ovThumb" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" style="max-width:96px; max-height:96px; border-radius:8px; border:1px solid var(--hairline); background:#09090b;" alt="Sticker preview" />
             </div>
-            <div class="prop-row"><label>Size <span class="tabular" id="ovSizeVal">120px</span></label><input type="range" id="ovSize" min="20" max="466" value="120" oninput="document.getElementById('ovSizeVal').textContent=this.value+'px'; updateActiveOverlay('size', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>Rotation <span class="tabular" id="ovRotVal">0°</span></label><input type="range" id="ovRot" min="-180" max="180" value="0" oninput="document.getElementById('ovRotVal').textContent=this.value+'°'; updateActiveOverlay('rotation', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>Opacity <span class="tabular" id="ovOpVal">100%</span></label><input type="range" id="ovOp" min="10" max="100" step="5" value="100" oninput="document.getElementById('ovOpVal').textContent=this.value+'%'; updateActiveOverlay('opacity', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>X <span class="tabular" id="ovXVal">233</span></label><input type="range" id="ovX" min="20" max="446" value="233" oninput="document.getElementById('ovXVal').textContent=this.value; updateActiveOverlay('x', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>Y <span class="tabular" id="ovYVal">233</span></label><input type="range" id="ovY" min="20" max="446" value="233" oninput="document.getElementById('ovYVal').textContent=this.value; updateActiveOverlay('y', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="ovSize">Size <span class="tabular" id="ovSizeVal">120px</span></label><input type="range" id="ovSize" min="20" max="466" value="120" oninput="document.getElementById('ovSizeVal').textContent=this.value+'px'; updateActiveOverlay('size', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="ovRot">Rotation <span class="tabular" id="ovRotVal">0°</span></label><input type="range" id="ovRot" min="-180" max="180" value="0" oninput="document.getElementById('ovRotVal').textContent=this.value+'°'; updateActiveOverlay('rotation', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="ovOp">Opacity <span class="tabular" id="ovOpVal">100%</span></label><input type="range" id="ovOp" min="10" max="100" step="5" value="100" oninput="document.getElementById('ovOpVal').textContent=this.value+'%'; updateActiveOverlay('opacity', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="ovX">X <span class="tabular" id="ovXVal">233</span></label><input type="range" id="ovX" min="20" max="446" value="233" oninput="document.getElementById('ovXVal').textContent=this.value; updateActiveOverlay('x', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="ovY">Y <span class="tabular" id="ovYVal">233</span></label><input type="range" id="ovY" min="20" max="446" value="233" oninput="document.getElementById('ovYVal').textContent=this.value; updateActiveOverlay('y', parseInt(this.value))" /></div>
             <button type="button" class="btn btn-danger btn-sm" onclick="removeActiveDynamic()">Remove Sticker</button>
           </div>
         </div>
@@ -1682,24 +1682,24 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enabled</b></span>
-              <label class="switch"><input type="checkbox" id="txEnabled" onchange="updateActiveText('enabled', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enabled" id="txEnabled" onchange="updateActiveText('enabled', this.checked)" /><span class="switch-track"></span></label>
             </div>
-            <div class="prop-row"><label>Text (Max 40 chars)</label><input type="text" id="txText" maxlength="40" value="WATCH 4S PRO" oninput="updateActiveText('text', this.value)" /></div>
-            <div class="toggle-row"><span>Uppercase</span><label class="switch"><input type="checkbox" id="txUpper" checked onchange="updateActiveText('uppercase', this.checked)" /><span class="switch-track"></span></label></div>
-            <div class="prop-row"><label>Typeface</label><select id="txFont" onchange="updateActiveText('font_path', this.value)"></select></div>
-            <div class="prop-row"><label>Size <span class="tabular" id="txSizeVal">16px</span></label><input type="range" id="txSize" min="12" max="64" value="16" oninput="document.getElementById('txSizeVal').textContent=this.value+'px'; updateActiveText('font_size', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="txText">Text (Max 40 chars)</label><input type="text" id="txText" maxlength="40" value="WATCH 4S PRO" oninput="updateActiveText('text', this.value)" /></div>
+            <div class="toggle-row"><span>Uppercase</span><label class="switch"><input type="checkbox" aria-label="Uppercase" id="txUpper" checked onchange="updateActiveText('uppercase', this.checked)" /><span class="switch-track"></span></label></div>
+            <div class="prop-row"><label for="txFont">Typeface</label><select id="txFont" onchange="updateActiveText('font_path', this.value)"></select></div>
+            <div class="prop-row"><label for="txSize">Size <span class="tabular" id="txSizeVal">16px</span></label><input type="range" id="txSize" min="12" max="64" value="16" oninput="document.getElementById('txSizeVal').textContent=this.value+'px'; updateActiveText('font_size', parseInt(this.value))" /></div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Top</label><input type="color" id="txCol1" value="#00e5ff" oninput="updateActiveText('color', this.value)" /></div>
-              <div class="prop-row"><label>Bottom</label><input type="color" id="txCol2" value="#38bdf8" oninput="updateActiveText('color2', this.value)" /></div>
-              <div class="prop-row"><label>Stroke</label><input type="color" id="txStrokeCol" value="#000000" oninput="updateActiveText('stroke_color', this.value)" /></div>
+              <div class="prop-row"><label for="txCol1">Top</label><input type="color" id="txCol1" value="#00e5ff" oninput="updateActiveText('color', this.value)" /></div>
+              <div class="prop-row"><label for="txCol2">Bottom</label><input type="color" id="txCol2" value="#38bdf8" oninput="updateActiveText('color2', this.value)" /></div>
+              <div class="prop-row"><label for="txStrokeCol">Stroke</label><input type="color" id="txStrokeCol" value="#000000" oninput="updateActiveText('stroke_color', this.value)" /></div>
             </div>
             <div class="prop-inline">
-              <div class="prop-row"><label>Outline <span class="tabular" id="txStrokeVal">1px</span></label><input type="range" id="txStroke" min="0" max="6" value="1" oninput="document.getElementById('txStrokeVal').textContent=this.value+'px'; updateActiveText('stroke_width', parseInt(this.value))" /></div>
-              <div class="prop-row"><label>Glow <span class="tabular" id="txGlowVal">2px</span></label><input type="range" id="txGlow" min="0" max="10" value="2" oninput="document.getElementById('txGlowVal').textContent=this.value+'px'; updateActiveText('glow_radius', parseInt(this.value))" /></div>
+              <div class="prop-row"><label for="txStroke">Outline <span class="tabular" id="txStrokeVal">1px</span></label><input type="range" id="txStroke" min="0" max="6" value="1" oninput="document.getElementById('txStrokeVal').textContent=this.value+'px'; updateActiveText('stroke_width', parseInt(this.value))" /></div>
+              <div class="prop-row"><label for="txGlow">Glow <span class="tabular" id="txGlowVal">2px</span></label><input type="range" id="txGlow" min="0" max="10" value="2" oninput="document.getElementById('txGlowVal').textContent=this.value+'px'; updateActiveText('glow_radius', parseInt(this.value))" /></div>
             </div>
-            <div class="prop-row"><label>Opacity <span class="tabular" id="txOpVal">100%</span></label><input type="range" id="txOp" min="10" max="100" step="5" value="100" oninput="document.getElementById('txOpVal').textContent=this.value+'%'; updateActiveText('opacity', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>X <span class="tabular" id="txXVal">233</span></label><input type="range" id="txX" min="30" max="436" value="233" oninput="document.getElementById('txXVal').textContent=this.value; updateActiveText('x', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>Y <span class="tabular" id="txYVal">422</span></label><input type="range" id="txY" min="30" max="436" value="422" oninput="document.getElementById('txYVal').textContent=this.value; updateActiveText('y', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="txOp">Opacity <span class="tabular" id="txOpVal">100%</span></label><input type="range" id="txOp" min="10" max="100" step="5" value="100" oninput="document.getElementById('txOpVal').textContent=this.value+'%'; updateActiveText('opacity', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="txX">X <span class="tabular" id="txXVal">233</span></label><input type="range" id="txX" min="30" max="436" value="233" oninput="document.getElementById('txXVal').textContent=this.value; updateActiveText('x', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="txY">Y <span class="tabular" id="txYVal">422</span></label><input type="range" id="txY" min="30" max="436" value="422" oninput="document.getElementById('txYVal').textContent=this.value; updateActiveText('y', parseInt(this.value))" /></div>
             <button type="button" class="btn btn-danger btn-sm" onclick="removeActiveDynamic()">Remove Text Label</button>
           </div>
         </div>
@@ -1710,20 +1710,20 @@
           <div class="insp-section">
             <div class="toggle-row">
               <span><b>Enabled</b></span>
-              <label class="switch"><input type="checkbox" id="anEnabled" onchange="updateActiveAnim('enabled', this.checked)" /><span class="switch-track"></span></label>
+              <label class="switch"><input type="checkbox" aria-label="Enabled" id="anEnabled" onchange="updateActiveAnim('enabled', this.checked)" /><span class="switch-track"></span></label>
             </div>
-            <div class="prop-row"><label>Zone Name</label><input type="text" id="anName" value="GIF Zone" oninput="updateActiveAnim('name', this.value, false)" /></div>
-            <div class="dropzone" onclick="document.getElementById('anFileInput').click()">
+            <div class="prop-row"><label for="anName">Zone Name</label><input type="text" id="anName" value="GIF Zone" oninput="updateActiveAnim('name', this.value, false)" /></div>
+            <div class="dropzone" role="button" tabindex="0" onclick="document.getElementById('anFileInput').click()" onkeydown="if (event.target === this &amp;&amp; (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); this.click(); }">
               <span id="anDropLabel">Upload animated GIF or WebP loop (max 3 zones)</span>
               <input type="file" id="anFileInput" accept="image/gif,image/webp,image/*" style="display:none" onchange="uploadAnimFile(this.files[0]); this.value='';" />
             </div>
-            <div class="prop-row"><label>Frames <span class="tabular" id="anFramesVal">6</span></label><input type="range" id="anFrames" min="2" max="16" value="6" oninput="document.getElementById('anFramesVal').textContent=this.value; updateActiveAnim('frames', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>Speed <span class="tabular" id="anFpsVal">5 fps</span></label><input type="range" id="anFps" min="1" max="12" value="5" oninput="document.getElementById('anFpsVal').textContent=this.value+' fps'; updateActiveAnim('fps', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>Diameter <span class="tabular" id="anSizeVal">120px</span></label><input type="range" id="anSize" min="80" max="466" step="2" value="120" oninput="document.getElementById('anSizeVal').textContent=this.value+'px'; updateActiveAnim('size', parseInt(this.value))" /></div>
-            <div class="toggle-row"><span>Circular Mask</span><label class="switch"><input type="checkbox" id="anCirc" checked onchange="updateActiveAnim('circular', this.checked)" /><span class="switch-track"></span></label></div>
-            <div class="prop-row"><label>Brightness <span class="tabular" id="anBrightVal">100%</span></label><input type="range" id="anBright" min="20" max="100" step="5" value="100" oninput="document.getElementById('anBrightVal').textContent=this.value+'%'; updateActiveAnim('brightness', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>X <span class="tabular" id="anXVal">233</span></label><input type="range" id="anX" min="40" max="426" value="233" oninput="document.getElementById('anXVal').textContent=this.value; updateActiveAnim('x', parseInt(this.value))" /></div>
-            <div class="prop-row"><label>Y <span class="tabular" id="anYVal">233</span></label><input type="range" id="anY" min="40" max="426" value="233" oninput="document.getElementById('anYVal').textContent=this.value; updateActiveAnim('y', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="anFrames">Frames <span class="tabular" id="anFramesVal">6</span></label><input type="range" id="anFrames" min="2" max="16" value="6" oninput="document.getElementById('anFramesVal').textContent=this.value; updateActiveAnim('frames', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="anFps">Speed <span class="tabular" id="anFpsVal">5 fps</span></label><input type="range" id="anFps" min="1" max="12" value="5" oninput="document.getElementById('anFpsVal').textContent=this.value+' fps'; updateActiveAnim('fps', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="anSize">Diameter <span class="tabular" id="anSizeVal">120px</span></label><input type="range" id="anSize" min="80" max="466" step="2" value="120" oninput="document.getElementById('anSizeVal').textContent=this.value+'px'; updateActiveAnim('size', parseInt(this.value))" /></div>
+            <div class="toggle-row"><span>Circular Mask</span><label class="switch"><input type="checkbox" aria-label="Circular Mask" id="anCirc" checked onchange="updateActiveAnim('circular', this.checked)" /><span class="switch-track"></span></label></div>
+            <div class="prop-row"><label for="anBright">Brightness <span class="tabular" id="anBrightVal">100%</span></label><input type="range" id="anBright" min="20" max="100" step="5" value="100" oninput="document.getElementById('anBrightVal').textContent=this.value+'%'; updateActiveAnim('brightness', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="anX">X <span class="tabular" id="anXVal">233</span></label><input type="range" id="anX" min="40" max="426" value="233" oninput="document.getElementById('anXVal').textContent=this.value; updateActiveAnim('x', parseInt(this.value))" /></div>
+            <div class="prop-row"><label for="anY">Y <span class="tabular" id="anYVal">233</span></label><input type="range" id="anY" min="40" max="426" value="233" oninput="document.getElementById('anYVal').textContent=this.value; updateActiveAnim('y', parseInt(this.value))" /></div>
             <button type="button" class="btn btn-danger btn-sm" onclick="removeActiveDynamic()">Remove GIF Zone</button>
           </div>
         </div>
@@ -1749,12 +1749,12 @@
               <h3>1 · Source APK &amp; Patch Modules</h3>
               <p>Select your official <code>haylou-fun-v4-0-8.apk</code>, choose the modules to include, and build a signed APK locally.</p>
             </div>
-            <div class="dropzone" id="apkDropzone" onclick="document.getElementById('apkFileInput').click()">
+            <div class="dropzone" id="apkDropzone" role="button" tabindex="0" onclick="document.getElementById('apkFileInput').click()" onkeydown="if (event.target === this &amp;&amp; (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); this.click(); }">
               <span id="apkSrcStatus">Click to upload official haylou-fun-v4-0-8.apk (or auto-detect from Downloads)</span>
               <input type="file" id="apkFileInput" accept=".apk" style="display:none" onchange="uploadSrcApk(this.files[0]); this.value='';" />
             </div>
             <div class="prop-row">
-              <label>Source APK Path (optional override)</label>
+              <label for="apkSrcPathInput">Source APK Path (optional override)</label>
               <input type="text" id="apkSrcPathInput" placeholder="Auto-detected from ~/Downloads/haylou-fun-v4-0-8.apk" />
             </div>
 
@@ -1774,7 +1774,7 @@
 
             <div class="prop-inline">
               <div class="prop-row">
-                <label>Night Raise-to-Wake Off Window</label>
+                <label for="apkNightHours">Night Raise-to-Wake Off Window</label>
                 <input type="text" id="apkNightHours" value="23:00-07:00" placeholder="23:00-07:00" />
               </div>
               <div class="prop-row" style="justify-content:flex-end;">
@@ -2126,6 +2126,8 @@
       document.getElementById("watchChassis")?.classList.toggle("rs5", isRs5);
       document.getElementById("devBtnWatch4s")?.classList.toggle("active", !isRs5);
       document.getElementById("devBtnRs5")?.classList.toggle("active", isRs5);
+      document.getElementById("devBtnWatch4s")?.setAttribute("aria-pressed", String(!isRs5));
+      document.getElementById("devBtnRs5")?.setAttribute("aria-pressed", String(isRs5));
       const subEl = document.getElementById("appSub");
       if (subEl) subEl.textContent = newSpec.sub;
       const noteEl = document.getElementById("rs5StageNote");
@@ -2303,7 +2305,10 @@
     }
 
     function switchTab(name) {
-      document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll(".seg-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.tab === name);
+        b.setAttribute("aria-selected", String(b.dataset.tab === name));
+      });
       document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
       updateSegPill();
       if (name === "presets") loadPresets();
@@ -2416,17 +2421,24 @@
             <span class="layer-item-left">
               <span class="layer-drag-grip" title="Drag to reorder Z-index">${isBg ? "·" : "⋮⋮"}</span>
               <span style="width:15px; text-align:center; font-size:11.5px; opacity:0.85;">${info.icon}</span>
-              <span class="layer-item-label">${escapeHtml(info.label)}</span>
+              <span class="layer-item-label" role="button" tabindex="0" aria-pressed="${tok === currentLayer}" onkeydown="onLayerKey(event, '${safeTok}')">${escapeHtml(info.label)}</span>
             </span>
             <span class="layer-item-right" onclick="event.stopPropagation()">
-              ${!isBg ? `<button type="button" class="layer-z-btn" title="Move Up (Closer to Front)" onclick="moveLayerZ('${safeTok}', 1)">↑</button>` : ""}
-              ${!isBg ? `<button type="button" class="layer-z-btn" title="Move Down (Closer to Back)" onclick="moveLayerZ('${safeTok}', -1)">↓</button>` : ""}
-              ${info.removable ? `<button type="button" class="layer-z-btn del" title="Remove layer" onclick="removeLayerToken('${safeTok}')">×</button>` : ""}
-              ${!isBg ? `<label class="switch"><input type="checkbox" ${info.enabled ? "checked" : ""} onchange="toggleLayerFromStack('${safeTok}', this.checked)" /><span class="switch-track"></span></label>` : ""}
+              ${!isBg ? `<button type="button" class="layer-z-btn" aria-label="Move ${escapeHtml(info.label)} forward" title="Move Up (Closer to Front)" onclick="moveLayerZ('${safeTok}', 1)">↑</button>` : ""}
+              ${!isBg ? `<button type="button" class="layer-z-btn" aria-label="Move ${escapeHtml(info.label)} back" title="Move Down (Closer to Back)" onclick="moveLayerZ('${safeTok}', -1)">↓</button>` : ""}
+              ${info.removable ? `<button type="button" class="layer-z-btn del" aria-label="Remove ${escapeHtml(info.label)}" title="Remove layer" onclick="removeLayerToken('${safeTok}')">×</button>` : ""}
+              ${!isBg ? `<label class="switch"><input type="checkbox" aria-label="Show ${escapeHtml(info.label)}" ${info.enabled ? "checked" : ""} onchange="toggleLayerFromStack('${safeTok}', this.checked)" /><span class="switch-track"></span></label>` : ""}
             </span>
           </div>`;
       }).join("");
       syncTapTestButton();
+    }
+
+    function onLayerKey(event, tok) {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      selectLayer(tok);
+      document.querySelector(`.layer-item[data-token="${CSS.escape(tok)}"] .layer-item-label`)?.focus();
     }
 
     function moveLayerZ(tok, delta) {
@@ -2861,10 +2873,10 @@
       const box = document.getElementById("tsThemesList");
       box.innerHTML = tapDayNightThemes.map((th, i) => `
         <div class="theme-row">
-          <input type="color" value="${escapeHtml(th.c1)}" oninput="tapDayNightThemes[${i}].c1=this.value; schedulePreview()" />
-          <input type="color" value="${escapeHtml(th.c2)}" oninput="tapDayNightThemes[${i}].c2=this.value; schedulePreview()" />
-          <input type="text" value="${escapeHtml(th.label || ('Scene ' + (i+1)))}" oninput="tapDayNightThemes[${i}].label=this.value" />
-          ${tapDayNightThemes.length > 2 ? `<button type="button" class="btn btn-danger btn-xs" onclick="tapDayNightThemes.splice(${i},1); syncTapUI(); schedulePreview()">×</button>` : ""}
+          <input type="color" aria-label="Scene ${i+1} top color" value="${escapeHtml(th.c1)}" oninput="tapDayNightThemes[${i}].c1=this.value; schedulePreview()" />
+          <input type="color" aria-label="Scene ${i+1} bottom color" value="${escapeHtml(th.c2)}" oninput="tapDayNightThemes[${i}].c2=this.value; schedulePreview()" />
+          <input type="text" aria-label="Scene ${i+1} name" value="${escapeHtml(th.label || ('Scene ' + (i+1)))}" oninput="tapDayNightThemes[${i}].label=this.value" />
+          ${tapDayNightThemes.length > 2 ? `<button type="button" class="btn btn-danger btn-xs" aria-label="Remove scene ${i+1}" onclick="tapDayNightThemes.splice(${i},1); syncTapUI(); schedulePreview()">×</button>` : ""}
         </div>`).join("");
     }
 
@@ -2927,7 +2939,7 @@
         <div class="asset-card" title="${escapeHtml(f.label || ('Scene ' + (i+1)))}">
           <img src="${escapeHtml(f.image_data || f.thumb_url || '')}" alt="${escapeHtml(f.label || ('Scene ' + (i+1)))}" />
           <span class="asset-idx">#${i+1}</span>
-          <button type="button" class="asset-rm" onclick="tapCustomFrames.splice(${i},1); renderTapCustomGrid(); syncTapTestButton(); schedulePreview(0)">×</button>
+          <button type="button" class="asset-rm" aria-label="Remove scene ${i+1}" onclick="tapCustomFrames.splice(${i},1); renderTapCustomGrid(); syncTapTestButton(); schedulePreview(0)">×</button>
         </div>`).join("");
     }
 
@@ -2956,8 +2968,8 @@
           <div class="hand-slot">
             <div class="hand-thumb">${previewSrc ? `<img src="${previewSrc}" alt="${title}" />` : '<span style="font-size:11px; color:var(--label-tertiary);">PNG</span>'}</div>
             <div class="hand-meta"><b>${title}</b><span>${data ? "Custom PNG loaded" : (bpath ? "Built-in horological PNG" : sub)}</span></div>
-            <button type="button" class="btn btn-xs" onclick="document.getElementById('handUpload_${role}').click()">${hasAsset ? "Replace" : "Upload"}</button>
-            ${hasAsset ? `<button type="button" class="btn btn-danger btn-xs" onclick="customHandsData.${role}=''; customHandsPaths.${role}=''; renderCustomHandSlots(); schedulePreview(0)">×</button>` : ""}
+            <button type="button" class="btn btn-xs" aria-label="${hasAsset ? "Replace" : "Upload"} ${title}" onclick="document.getElementById('handUpload_${role}').click()">${hasAsset ? "Replace" : "Upload"}</button>
+            ${hasAsset ? `<button type="button" class="btn btn-danger btn-xs" aria-label="Remove ${title}" onclick="customHandsData.${role}=''; customHandsPaths.${role}=''; renderCustomHandSlots(); schedulePreview(0)">×</button>` : ""}
             <input type="file" id="handUpload_${role}" accept="image/png,image/webp,image/*" style="display:none" onchange="uploadHandPng('${role}', this.files[0]); this.value='';" />
           </div>`;
       }).join("");
@@ -3031,7 +3043,7 @@
       }
       if (autoPick || !opts.some(o => o.id === dragTarget)) dragTarget = opts[0].id;
       bar.innerHTML = `<span class="drag-target-label">Drag:</span>` + opts.map(o =>
-        `<button type="button" class="drag-chip ${o.id === dragTarget ? "active" : ""}" onclick="setDragTarget('${escapeHtml(o.id)}')">${escapeHtml(o.label)}</button>`
+        `<button type="button" class="drag-chip ${o.id === dragTarget ? "active" : ""}" aria-pressed="${o.id === dragTarget}" onclick="setDragTarget('${escapeHtml(o.id)}')">${escapeHtml(o.label)}</button>`
       ).join("");
     }
 
@@ -4674,7 +4686,7 @@
           const pushTitle = isRs5
             ? "Push to cache/dial/rect_410x502/ls19plate.bin"
             : "Push to cache/ls25plate.bin";
-          const primaryBtn = `<button class="btn btn-primary" type="button" title="${pushTitle}" onclick="pushPreset('${id}', this)">Push to Watch</button>`;
+          const primaryBtn = `<button class="btn btn-primary" type="button" title="${pushTitle}" aria-label="Push ${name} to watch" onclick="pushPreset('${id}', this)">Push to Watch</button>`;
           return `
           <article class="face-tile">
             <div class="tile-watch ${isRs5 ? "rs5" : ""}"><img src="${escapeHtml(p.preview_url)}" alt="${name}" loading="lazy" /></div>
@@ -4688,11 +4700,11 @@
             </div>
             <div class="tile-actions">
               ${primaryBtn}
-              <button class="btn btn-sm" type="button" onclick="editPreset('${id}')">${p.editable ? "Edit" : "Open"}</button>
-              <button class="btn btn-sm" type="button" onclick="duplicatePreset('${id}')">Copy</button>
-              <button class="btn btn-sm" type="button" onclick="downloadPresetBin('${id}')">.bin</button>
-              <button class="btn btn-sm" type="button" onclick="exportPreset('${id}')">Export</button>
-              <button class="btn btn-sm btn-danger" type="button" onclick="deletePreset('${id}')">Delete</button>
+              <button class="btn btn-sm" type="button" aria-label="${p.editable ? "Edit" : "Open"} ${name}" onclick="editPreset('${id}')">${p.editable ? "Edit" : "Open"}</button>
+              <button class="btn btn-sm" type="button" aria-label="Copy ${name}" onclick="duplicatePreset('${id}')">Copy</button>
+              <button class="btn btn-sm" type="button" aria-label="Download .bin of ${name}" onclick="downloadPresetBin('${id}')">.bin</button>
+              <button class="btn btn-sm" type="button" aria-label="Export ${name}" onclick="exportPreset('${id}')">Export</button>
+              <button class="btn btn-sm btn-danger" type="button" aria-label="Delete ${name}" onclick="deletePreset('${id}')">Delete</button>
             </div>
             <div class="tile-quick-custom">
               <button class="btn-chip" type="button" onclick="customizePresetLayer('${id}', 'clock')">Clock</button>

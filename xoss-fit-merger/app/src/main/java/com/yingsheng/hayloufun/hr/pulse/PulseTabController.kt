@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import com.yingsheng.hayloufun.hr.A11y
 import com.yingsheng.hayloufun.hr.LiquidGlass
 import com.yingsheng.hayloufun.hr.PullRefreshScrollView
 import com.yingsheng.hayloufun.hr.XossHomeWidgetProvider
@@ -443,6 +444,7 @@ class PulseTabController(
         subTabButtons.forEachIndexed { i, btn ->
             val active = (i == idx)
             btn.setTextColor(if (active) Color.WHITE else LiquidGlass.C_TERTIARY)
+            btn.isSelected = active
             btn.background = if (active) LiquidGlass.activeChip(activity, 12f) else null
         }
         subPageContainers.forEachIndexed { i, cont ->
@@ -1308,6 +1310,8 @@ class PulseTabController(
                     textSize = 11.5f
                     gravity = Gravity.CENTER
                     setTextColor(if (isOn) Color.WHITE else LiquidGlass.C_SECONDARY)
+                    contentDescription = tag.label
+                    isSelected = isOn
                     background = if (isOn) LiquidGlass.activeChip(activity, 14f) else LiquidGlass.well(activity, 14f)
                     setPadding(dp(6), dp(9), dp(6), dp(9))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
@@ -1522,10 +1526,12 @@ class PulseTabController(
         textSize = 12f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         letterSpacing = 0.03f
+        A11y.heading(this)
     }
 
     private fun makeExplainPill(guideKey: String): TextView = TextView(activity).apply {
         text = "?"
+        contentDescription = "What does this mean?"
         setTextColor(LiquidGlass.C_ALPINE)
         textSize = 12f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)

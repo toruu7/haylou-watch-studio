@@ -28,6 +28,8 @@ import android.widget.TextView;
  */
 public final class GlassBottomSheet {
 
+    private static final String OVERLAY_TAG = "velopulse_sheet";
+
     private final Activity activity;
     private final FrameLayout hostRoot;
     private final View blurTarget;
@@ -63,10 +65,14 @@ public final class GlassBottomSheet {
         overlay = new FrameLayout(activity);
         overlay.setClickable(true);
         overlay.setFocusable(true);
+        overlay.setTag(OVERLAY_TAG);
+        A11y.plainContainer(overlay);
+        if (Build.VERSION.SDK_INT >= 28) overlay.setAccessibilityPaneTitle(title);
 
         scrim = new View(activity);
         scrim.setBackgroundColor(Color.parseColor("#A0020307"));
         scrim.setAlpha(0f);
+        scrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // "Done" closes the sheet
         scrim.setOnClickListener(v -> dismiss());
         overlay.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -85,6 +91,7 @@ public final class GlassBottomSheet {
         sheetContainer.setOrientation(LinearLayout.VERTICAL);
         sheetContainer.setBackground(LiquidGlass.bottomSheetSurface(activity, 28f));
         sheetContainer.setClickable(true);
+        A11y.plainContainer(sheetContainer);
 
         int maxH = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.84f);
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(
@@ -119,6 +126,7 @@ public final class GlassBottomSheet {
         tvTitle.setTextSize(20f);
         tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvTitle.setLetterSpacing(-0.02f);
+        A11y.heading(tvTitle);
         titleCol.addView(tvTitle);
 
         if (subtitle != null && !subtitle.isEmpty()) {
@@ -190,6 +198,8 @@ public final class GlassBottomSheet {
         hostRoot.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        syncBackgroundForScreenReaders();
+
         // Subtle live backdrop blur on underlying content (API 31+ GPU RenderEffect)
         if (Build.VERSION.SDK_INT >= 31 && blurTarget != null && !reducedMotion) {
             float r = LiquidGlass.dpf(activity, 10f);
@@ -208,6 +218,14 @@ public final class GlassBottomSheet {
                 startSpring(0f, false);
             }
         });
+    }
+
+    /** Keep screen readers inside the sheet while any sheet is open. */
+    private void syncBackgroundForScreenReaders() {
+        if (blurTarget == null) return;
+        blurTarget.setImportantForAccessibility(hostRoot.findViewWithTag(OVERLAY_TAG) != null
+                ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
     public void dismiss() {
@@ -232,6 +250,7 @@ public final class GlassBottomSheet {
         if (overlay.getParent() instanceof ViewGroup) {
             ((ViewGroup) overlay.getParent()).removeView(overlay);
         }
+        syncBackgroundForScreenReaders();
         if (onDismissListener != null) {
             onDismissListener.run();
         }

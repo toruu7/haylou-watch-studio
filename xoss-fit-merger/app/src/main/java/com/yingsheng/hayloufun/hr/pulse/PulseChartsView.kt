@@ -59,6 +59,9 @@ class PulseRingsView(context: Context) : View(context) {
         this.recoveryPct = recovery
         this.strainPct = strainTargetPct.coerceIn(0, 160)
         this.strain21 = strainScore21
+        contentDescription = "Sleep ${sleep?.let { "$it percent" } ?: "not available"}, " +
+            "recovery ${recovery?.let { "$it percent" } ?: "not available"}, " +
+            "strain ${String.format(java.util.Locale.US, "%.1f", strainScore21)}, $strainPct percent of target"
         invalidate()
     }
 
@@ -176,6 +179,10 @@ class PulseIntradayHrChartView(context: Context) : View(context) {
     fun setData(hourlyAvg: List<Int?>, rhrBpm: Int?) {
         hourly = hourlyAvg
         rhr = rhrBpm
+        val seen = hourlyAvg.filterNotNull()
+        contentDescription = if (seen.isEmpty()) "Heart rate by hour: no readings for this day" else
+            "Heart rate by hour: ${seen.min()} to ${seen.max()} beats per minute" +
+                (rhrBpm?.let { ", resting $it" } ?: "")
         scrubHour = -1
         invalidate()
     }
@@ -319,6 +326,7 @@ class PulseStrainTargetBarView(context: Context) : View(context) {
         pct = currentPct.coerceIn(0, 150)
         lowPct = low
         highPct = high
+        contentDescription = "Strain $pct percent. Target $low to $high percent"
         invalidate()
     }
 
@@ -383,6 +391,8 @@ class PulseSleepStagesView(context: Context) : View(context) {
         remMin = rem ?: 0
         awakeMin = awake ?: 0
         lightMin = max(0, tot - deepMin - remMin)
+        contentDescription = if (tot <= 0) "No sleep stages for this night" else
+            "Sleep stages in minutes: deep $deepMin, REM $remMin, light $lightMin, awake $awakeMin"
         invalidate()
     }
 
@@ -481,6 +491,11 @@ class PulseBandChartView(context: Context) : View(context) {
         bandHigh = usualHigh
         unit = unitLabel
         accentColor = color
+        val seen = values.filterNotNull()
+        contentDescription = if (seen.isEmpty()) "No $unitLabel data yet" else
+            "Last ${dates.size} days, $unitLabel: latest ${seen.last().roundToInt()}, " +
+                "${seen.min().roundToInt()} to ${seen.max().roundToInt()}" +
+                (if (usualLow != null && usualHigh != null) ", usual range ${usualLow.roundToInt()} to ${usualHigh.roundToInt()}" else "")
         scrubIdx = -1
         invalidate()
     }
@@ -621,6 +636,10 @@ class PulseTrendChartView(context: Context) : View(context) {
 
     fun setScores(recent: List<PulseDailyScore>) {
         scores = recent.takeLast(14)
+        contentDescription = scores.lastOrNull()?.let { s ->
+            "Recovery and strain, last ${scores.size} days. Latest: recovery " +
+                "${s.recoveryScore?.let { "$it percent" } ?: "not available"}, strain ${String.format(java.util.Locale.US, "%.1f", s.strainScore21)}"
+        } ?: "Recovery and strain: no data yet"
         scrubIdx = -1
         invalidate()
     }
@@ -728,6 +747,8 @@ class PulseHrZonesView(context: Context) : View(context) {
 
     fun setZones(zonePcts: List<Int>) {
         pcts = if (zonePcts.size == 5) zonePcts else listOf(0, 0, 0, 0, 0)
+        contentDescription = "Time in heart rate zones: " +
+            pcts.withIndex().joinToString(", ") { (i, p) -> "zone ${i + 1} $p percent" }
         invalidate()
     }
 
@@ -799,6 +820,8 @@ class PulseEnergyCurveView(context: Context) : View(context) {
 
     fun setCurve(hourlyEnergy: List<Int>) {
         curve = hourlyEnergy
+        contentDescription = if (curve.isEmpty()) "Energy by hour: no data" else
+            "Energy by hour: ${curve.min()} to ${curve.max()} out of 100, now ${curve.last()}"
         invalidate()
     }
 
@@ -869,6 +892,10 @@ class PulseCorrelationBarsView(context: Context) : View(context) {
 
     fun setCorrelations(corrs: List<JournalCorrelation>) {
         items = corrs.take(6)
+        contentDescription = if (items.isEmpty()) "Log any habit for 3 or more days to see its effect on recovery" else
+            "Effect on next-day recovery: " + items.joinToString(", ") {
+                "${it.label} ${if (it.deltaPct >= 0) "plus" else "minus"} ${kotlin.math.abs(it.deltaPct)} percent"
+            }
         requestLayout()
         invalidate()
     }

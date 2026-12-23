@@ -51,10 +51,9 @@ public final class StravaClient {
     }
 
     public static void saveCredentials(Context ctx, String clientId, String clientSecret) {
-        prefs(ctx).edit()
-                .putString(K_CLIENT_ID, clientId != null ? clientId.trim() : "")
-                .putString(K_CLIENT_SECRET, clientSecret != null ? clientSecret.trim() : "")
-                .apply();
+        SharedPreferences.Editor ed = prefs(ctx).edit()
+                .putString(K_CLIENT_ID, clientId != null ? clientId.trim() : "");
+        SecretStore.put(ed, K_CLIENT_SECRET, clientSecret != null ? clientSecret.trim() : "").apply();
     }
 
     public static String getClientId(Context ctx) {
@@ -62,7 +61,7 @@ public final class StravaClient {
     }
 
     public static String getClientSecret(Context ctx) {
-        return prefs(ctx).getString(K_CLIENT_SECRET, "");
+        return SecretStore.read(prefs(ctx), K_CLIENT_SECRET);
     }
 
     public static String getAthleteName(Context ctx) {
@@ -71,9 +70,9 @@ public final class StravaClient {
 
     public static boolean isConnected(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return !p.getString(K_REFRESH_TOKEN, "").isEmpty()
+        return !SecretStore.read(p, K_REFRESH_TOKEN).isEmpty()
                 && !p.getString(K_CLIENT_ID, "").isEmpty()
-                && !p.getString(K_CLIENT_SECRET, "").isEmpty();
+                && !SecretStore.read(p, K_CLIENT_SECRET).isEmpty();
     }
 
     public static void disconnect(Context ctx) {
@@ -112,13 +111,13 @@ public final class StravaClient {
 
     public static String ensureValidAccessToken(Context ctx) throws Exception {
         SharedPreferences p = prefs(ctx);
-        String token = p.getString(K_ACCESS_TOKEN, "");
+        String token = SecretStore.read(p, K_ACCESS_TOKEN);
         long expiresAt = p.getLong(K_EXPIRES_AT, 0L);
         long nowSec = System.currentTimeMillis() / 1000L;
         if (!token.isEmpty() && expiresAt > nowSec + 120L) {
             return token;
         }
-        String refresh = p.getString(K_REFRESH_TOKEN, "");
+        String refresh = SecretStore.read(p, K_REFRESH_TOKEN);
         String cid = getClientId(ctx);
         String csec = getClientSecret(ctx);
         if (refresh.isEmpty() || cid.isEmpty() || csec.isEmpty()) {
@@ -130,17 +129,16 @@ public final class StravaClient {
                 + "&grant_type=refresh_token";
         JSONObject obj = postForm("https://www.strava.com/oauth/token", form);
         saveTokenResponse(ctx, obj);
-        return prefs(ctx).getString(K_ACCESS_TOKEN, "");
+        return SecretStore.read(prefs(ctx), K_ACCESS_TOKEN);
     }
 
     private static void saveTokenResponse(Context ctx, JSONObject obj) throws Exception {
         String access = obj.getString("access_token");
         String refresh = obj.getString("refresh_token");
         long expiresAt = obj.getLong("expires_at");
-        SharedPreferences.Editor ed = prefs(ctx).edit()
-                .putString(K_ACCESS_TOKEN, access)
-                .putString(K_REFRESH_TOKEN, refresh)
-                .putLong(K_EXPIRES_AT, expiresAt);
+        SharedPreferences.Editor ed = prefs(ctx).edit().putLong(K_EXPIRES_AT, expiresAt);
+        SecretStore.put(ed, K_ACCESS_TOKEN, access);
+        SecretStore.put(ed, K_REFRESH_TOKEN, refresh);
         JSONObject athlete = obj.optJSONObject("athlete");
         if (athlete != null) {
             String first = athlete.optString("firstname", "");

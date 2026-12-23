@@ -66,11 +66,11 @@ public final class IntervalsClient {
     }
 
     public static void saveApiKey(Context ctx, String apiKey) {
-        prefs(ctx).edit().putString(K_API_KEY, apiKey == null ? "" : apiKey.trim()).apply();
+        SecretStore.put(prefs(ctx).edit(), K_API_KEY, apiKey == null ? "" : apiKey.trim()).apply();
     }
 
     public static String getApiKey(Context ctx) {
-        return prefs(ctx).getString(K_API_KEY, "");
+        return SecretStore.read(prefs(ctx), K_API_KEY);
     }
 
     public static boolean isConfigured(Context ctx) {
@@ -199,8 +199,7 @@ public final class IntervalsClient {
         }
 
         IntervalsProtocol.AthleteProfile profile = IntervalsProtocol.parseAthleteProfile(body);
-        SharedPreferences.Editor ed = prefs(ctx).edit()
-                .putString(K_API_KEY, key)
+        SharedPreferences.Editor ed = SecretStore.put(prefs(ctx).edit(), K_API_KEY, key)
                 .putString(K_ATHLETE_ID, profile.id)
                 .putString(K_ATHLETE_NAME, profile.name);
         if (profile.maxHr > 0) ed.putInt(K_MAX_HR, profile.maxHr);

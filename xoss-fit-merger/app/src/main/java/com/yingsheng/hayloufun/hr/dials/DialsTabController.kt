@@ -25,6 +25,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import com.yingsheng.hayloufun.hr.A11y
 import com.yingsheng.hayloufun.hr.LiquidGlass
 import com.yingsheng.hayloufun.hr.watch.Watch4sBleService
 import com.yingsheng.hayloufun.hr.watch.Watch4sProtocol
@@ -138,6 +139,9 @@ class DialsTabController(
     private var slotsListWrap: LinearLayout? = null
     private var tvOnWatchMeta: TextView? = null
     private var btnDisconnectSlots: TextView? = null
+    private var tvBrightness: TextView? = null
+    private var btnDimmer: TextView? = null
+    private var btnBrighter: TextView? = null
 
     private fun dp(v: Int): Int = (v * dp).roundToInt()
 
@@ -562,6 +566,7 @@ class DialsTabController(
         onWatchContainer?.visibility = if (mode == 3) View.VISIBLE else View.GONE
         modeButtons.forEachIndexed { i, b ->
             val active = (i == mode)
+            b.isSelected = active
             b.background = if (active) LiquidGlass.activeChip(context, 12f) else null
             b.setTextColor(if (active) Color.WHITE else LiquidGlass.C_TERTIARY)
         }
@@ -610,6 +615,7 @@ class DialsTabController(
                 textSize = 12f
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(if (active) Color.WHITE else LiquidGlass.C_SECONDARY)
+                isSelected = active
                 background = if (active) LiquidGlass.activeChip(context, 14f) else LiquidGlass.frostedPill(context, 14f)
                 setPadding(dp(12), dp(7), dp(12), dp(7))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -729,6 +735,7 @@ class DialsTabController(
         if (isSaved) {
             val del = TextView(context).apply {
                 text = "Delete saved preset"
+                A11y.button(this)
                 setTextColor(LiquidGlass.C_RED)
                 textSize = 11.5f
                 setPadding(0, dp(8), 0, 0)
@@ -976,6 +983,7 @@ class DialsTabController(
     private fun syncFluidTargetUi() {
         for ((tid, b) in fluidTargetButtons) {
             val active = (tid == fluidTarget)
+            b.isSelected = active
             b.background = if (active) LiquidGlass.activeChip(context, 10f) else LiquidGlass.well(context, 10f)
             b.setTextColor(if (active) Color.WHITE else LiquidGlass.C_TERTIARY)
         }
@@ -1070,6 +1078,8 @@ class DialsTabController(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { showRenameDialog() }
+            A11y.button(this)
+            tooltipText = "Rename"
         }
         val btnTemplates = makeFrostedPill("Templates") { showTemplatePickerSheet() }
         topRow.addView(tvEditorName)
@@ -1211,6 +1221,8 @@ class DialsTabController(
                 textSize = 12f
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(if (sel) Color.WHITE else if (activeOn) LiquidGlass.C_GREEN else LiquidGlass.C_TERTIARY)
+                contentDescription = "$lbl layer, ${if (activeOn) "on" else "off"}"
+                isSelected = sel
                 background = if (sel) LiquidGlass.activeChip(context, 14f) else LiquidGlass.well(context, 14f)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -1288,11 +1300,14 @@ class DialsTabController(
             val sb = SeekBar(context).apply {
                 max = maxV - minV
                 progress = (curV - minV).coerceIn(0, maxV - minV)
+                contentDescription = label
+                if (Build.VERSION.SDK_INT >= 30) stateDescription = "$curV$unit"
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                         if (!fromUser) return
                         val v = minV + p
                         tv.text = "$label: $v$unit"
+                        if (Build.VERSION.SDK_INT >= 30) s?.stateDescription = "$v$unit"
                         onVal(v)
                         refreshEditorPreview()
                     }
@@ -1315,6 +1330,7 @@ class DialsTabController(
                 val c = TextView(context).apply {
                     text = lbl; textSize = 12f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(if (active) Color.WHITE else LiquidGlass.C_SECONDARY)
+                    isSelected = active
                     background = if (active) LiquidGlass.activeChip(context, 12f) else LiquidGlass.well(context, 12f)
                     setPadding(dp(12), dp(7), dp(12), dp(7))
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -1741,12 +1757,75 @@ class DialsTabController(
         hdr.addView(slotBtnRow)
         wrap.addView(hdr)
 
+        wrap.addView(buildWatchControlsCard())
+
         slotsListWrap = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         wrap.addView(slotsListWrap)
         return wrap
     }
 
+    private fun buildWatchControlsCard(): LinearLayout {
+        val card = makeGlassCard()
+        card.addView(makeCardTitle("Watch Controls"))
+        card.addView(makeFrostedPill("Find My Watch") {
+            onShowStatus("Reaching your watch…", LiquidGlass.C_ALPINE)
+            Watch4sBleService.connectAndFindWatch(context) { ok, msg ->
+                mainHandler.post { onShowStatus(msg, if (ok) LiquidGlass.C_GREEN else LiquidGlass.C_AMBER) }
+            }
+        }.apply {
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        })
+        val row = makeRow().apply { setPadding(0, dp(10), 0, 0) }
+        tvBrightness = TextView(context).apply {
+            setTextColor(LiquidGlass.C_SECONDARY)
+            textSize = 12.5f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        row.addView(tvBrightness)
+        btnDimmer = makeFrostedPill("−") { stepBrightness(-1) }.apply {
+            contentDescription = "Dimmer"
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) }
+        }
+        btnBrighter = makeFrostedPill("+") { stepBrightness(1) }.apply {
+            contentDescription = "Brighter"
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        }
+        row.addView(btnDimmer)
+        row.addView(btnBrighter)
+        card.addView(row)
+        renderBrightness(Watch4sBleService.currentState)
+        return card
+    }
+
+    private fun stepBrightness(delta: Int) {
+        val b = Watch4sBleService.currentState.brightness
+        val sent = b != null && Watch4sBleService.setBrightnessIfConnected(b.current + delta) { ok, msg ->
+            mainHandler.post { onShowStatus(msg, if (ok) LiquidGlass.C_GREEN else LiquidGlass.C_AMBER) }
+        }
+        if (!sent) onShowStatus("Watch not ready. Tap Refresh Slots, then try again.", LiquidGlass.C_AMBER)
+    }
+
+    private fun renderBrightness(state: Watch4sBleService.LiveState) {
+        val b = state.brightness
+        val connected = state.connState == Watch4sBleService.ConnState.CONNECTED
+        tvBrightness?.text = when {
+            b != null -> "Brightness: ${b.current} of ${b.max}"
+            connected && state.brightnessChecked -> "Brightness: this watch doesn't report it"
+            connected -> "Brightness: asking the watch…"
+            else -> "Brightness: tap Refresh Slots to see if your watch supports it"
+        }
+        for ((btn, usable) in listOf(btnDimmer to (b != null && b.current > b.min), btnBrighter to (b != null && b.current < b.max))) {
+            btn?.visibility = if (b != null) View.VISIBLE else View.GONE
+            btn?.isEnabled = usable
+            btn?.alpha = if (usable) 1f else 0.34f
+        }
+    }
+
     private fun renderOnWatchSlots(state: Watch4sBleService.LiveState) {
+        renderBrightness(state)
         val wrap = slotsListWrap ?: return
         wrap.removeAllViews()
         val connected = state.connState == Watch4sBleService.ConnState.CONNECTED
@@ -1765,7 +1844,9 @@ class DialsTabController(
                     append("Free watchface flash: ${freeKb} KB")
                     append("  ·  Active ID: #${support.displayWatchFace.toString(16).uppercase()}")
                 } else {
-                    append("Active dial: ${watchStore.activeDialTitle}")
+                    append("Active dial: not reported by the watch")
+                    val last = watchStore.activeDialTitle
+                    if (last.isNotEmpty()) append(" (last confirmed: $last)")
                 }
                 append("  ·  Cloud dials: ${downloaded.size}")
             }
@@ -1793,11 +1874,14 @@ class DialsTabController(
                 r.addView(c)
                 if (!isActive) {
                     r.addView(makeFrostedPill("Activate") {
-                        Watch4sBleService.sendCommandIfConnected(
-                            Watch4sProtocol.buildRegisterJieliWatchFaceId(fid, activate = true)
-                        )
-                        onShowStatus("Activated Cloud Dial #${fid.toString(16).uppercase()}", LiquidGlass.C_GREEN)
-                        mainHandler.postDelayed({ Watch4sBleService.querySlotsIfConnected() }, 700L)
+                        val sent = Watch4sBleService.activateFaceIfConnected(fid) { ok, msg ->
+                            mainHandler.post { onShowStatus(msg, if (ok) LiquidGlass.C_GREEN else LiquidGlass.C_AMBER) }
+                        }
+                        if (sent) {
+                            onShowStatus("Asking the watch to switch to #${fid.toString(16).uppercase()}…", LiquidGlass.C_ALPINE)
+                        } else {
+                            onShowStatus("Watch not ready. Tap Refresh Slots, then try again.", LiquidGlass.C_AMBER)
+                        }
                     }.apply {
                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                             marginEnd = dp(6)
@@ -1805,8 +1889,11 @@ class DialsTabController(
                     })
                 }
                 r.addView(makeFrostedPill("Delete") {
-                    Watch4sBleService.sendCommandIfConnected(Watch4sProtocol.buildDeleteJieliWatchFaces(intArrayOf(fid)))
-                    onShowStatus("Deleting Cloud Dial #${fid.toString(16).uppercase()}…", LiquidGlass.C_AMBER)
+                    if (Watch4sBleService.sendCommandIfConnected(Watch4sProtocol.buildDeleteJieliWatchFaces(intArrayOf(fid)))) {
+                        onShowStatus("Asking the watch to delete #${fid.toString(16).uppercase()}…", LiquidGlass.C_AMBER)
+                    } else {
+                        onShowStatus("Watch not connected. Tap Refresh Slots, then try again.", LiquidGlass.C_AMBER)
+                    }
                 }.apply { setTextColor(LiquidGlass.C_RED) })
                 card.addView(r)
                 wrap.addView(card)
@@ -1905,6 +1992,7 @@ class DialsTabController(
         textSize = 12f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         letterSpacing = 0.03f
+        A11y.heading(this)
     }
 
     private fun makeSectionLabel(title: String) = TextView(context).apply {
@@ -1913,6 +2001,7 @@ class DialsTabController(
         textSize = 16.5f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         letterSpacing = -0.02f
+        A11y.heading(this)
         setPadding(dp(4), dp(16), 0, dp(2))
     }
 

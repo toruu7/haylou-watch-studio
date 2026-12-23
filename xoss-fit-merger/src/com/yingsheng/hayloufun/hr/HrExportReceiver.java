@@ -3,6 +3,7 @@ package com.yingsheng.hayloufun.hr;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.util.Log;
 
 /**
@@ -17,6 +18,7 @@ public final class HrExportReceiver extends BroadcastReceiver {
 
     public static final String ACTION_HR_EXPORT = "com.yingsheng.hayloufun.hr.sport";
     public static final String ACTION_SESSIONS_UPDATED = "com.yingsheng.hayloufun.hr.SESSIONS_UPDATED";
+    private static final String HAYLOU_FUN_PACKAGE = "com.yingsheng.hayloufun";
     private static final String TAG = "XossFitMerger";
     private static final long BLE_TRIGGER_COOLDOWN_MS = 60_000L;
 
@@ -25,6 +27,14 @@ public final class HrExportReceiver extends BroadcastReceiver {
         if (intent == null || !ACTION_HR_EXPORT.equals(intent.getAction())) {
             return;
         }
+        // Android 14+ can name the sender, but only if the sender agrees to it: refuse a known wrong one.
+        if (Build.VERSION.SDK_INT >= 34) {
+            String sender = getSentFromPackage();
+            if (sender != null && !HAYLOU_FUN_PACKAGE.equals(sender)) {
+                Log.w(TAG, "Ignoring HR broadcast from " + sender);
+                return;
+            }
+        }
         long startTime = intent.getLongExtra("startTime", 0L);
         long endTime = intent.getLongExtra("endTime", 0L);
         int duration = intent.getIntExtra("duration", 0);
@@ -32,20 +42,20 @@ public final class HrExportReceiver extends BroadcastReceiver {
         int hrInterval = intent.getIntExtra("hearrateInterval", 0);
         String hrStr = intent.getStringExtra("heartrate");
 
-        int[] hr = HrAligner.parseIntListString(hrStr);
-        if (startTime <= 0L || hr.length == 0) {
-            Log.w(TAG, "Ignoring empty HR broadcast (start=" + startTime + ", len=" + hr.length + ")");
+        HrAligner.HrSession session;
+        try {
+            session = HrExportGuard.accept(
+                    startTime, endTime, duration, sportType, hrInterval, hrStr, System.currentTimeMillis());
+        } catch (IllegalArgumentException e) {
+            Log.w(TAG, "Ignoring HR broadcast: " + e.getMessage());
             return;
         }
-
-        HrAligner.HrSession session = new HrAligner.HrSession(
-                startTime, endTime, duration, sportType, hrInterval, hr, System.currentTimeMillis());
         boolean changed = HrSessionStore.save(context, session);
         if (!changed) {
             return;
         }
 
-        Log.i(TAG, "Saved Watch 4S HR session: type=" + sportType + ", samples=" + hr.length + ", start=" + startTime);
+        Log.i(TAG, "Saved Watch 4S HR session: type=" + sportType + ", samples=" + session.heartrate.length + ", start=" + startTime);
         Intent uiNotify = new Intent(ACTION_SESSIONS_UPDATED);
         uiNotify.setPackage(context.getPackageName());
         context.sendBroadcast(uiNotify);

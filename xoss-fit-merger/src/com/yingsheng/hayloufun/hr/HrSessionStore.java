@@ -44,8 +44,8 @@ public final class HrSessionStore {
     }
 
     /**
-     * Saves or updates a session keyed by startTimeMs. Returns true if new or updated,
-     * false if an identical session (same sample count and endTime) already exists.
+     * Saves a session received by broadcast, keyed by startTimeMs. A stored session is only replaced by one with
+     * more readings. Returns true if new or updated.
      */
     public static synchronized boolean save(Context ctx, HrAligner.HrSession session) {
         return saveInternal(ctx, session, true);
@@ -68,6 +68,9 @@ public final class HrSessionStore {
                     && existing.sportType == session.sportType
                     && existing.heartrate.length == session.heartrate.length
                     && Arrays.equals(existing.heartrate, session.heartrate)) {
+                return false;
+            }
+            if (writeBackup && !HrExportGuard.mayReplace(existing, session)) {
                 return false;
             }
         }

@@ -85,8 +85,9 @@ class Watch4sStore(context: Context) {
         get() = prefs.getLong("watch_last_sync", 0L)
         set(v) = prefs.edit().putLong("watch_last_sync", v).apply()
 
+    /** Last face the watch confirmed showing after VeloPulse sent it; empty when there is none. */
     var activeDialTitle: String
-        get() = prefs.getString("active_dial_title", "Fluid Acid Lime") ?: "Fluid Acid Lime"
+        get() = prefs.getString("active_dial_title", "") ?: ""
         set(v) = prefs.edit().putString("active_dial_title", v).apply()
 
     var autoReconnect: Boolean

@@ -42,6 +42,7 @@ import java.util.concurrent.CopyOnWriteArraySet
  *      1. Direct Zero-Brick Watchface Flash (`connectAndFlashDial` -> 0xBA 01 / 0x74 / 0xFEE6 / CRC16 0xFEEA)
  *         -> Automatically disconnects, removes notification, and stops itself ~1.4s after commit.
  *      2. Watchface 3-Slot Inspection & Management (`connectAndQuerySlots` -> 0xB4 10 / 12 / 13 / 0x19)
+ *         -> Also shows brightness (0x7F) if the watch reports it, and can ask the watch to ring (0x61).
  *         -> Automatically disconnects and stops itself after 45s of inactivity (or instant Disconnect tap).
  *      3. User-Toggled Live HR (`startLiveHr` / `stopLiveHr` -> 0x2A37 CCCD enable/disable)
  *         -> OFF by default; turning it OFF unsubscribes 0x2A37, disconnects BLE, removes notification, and stops itself.
@@ -63,7 +64,11 @@ class Watch4sBleService : Service() {
         val flashProgressPct: Int = 0,
         val flashLabel: String = "",
         val jieliSupport: Watch4sProtocol.JieliSupportInfo? = null,
-        val downloadedFaceIds: List<Int> = emptyList()
+        val downloadedFaceIds: List<Int> = emptyList(),
+        /** Null until the watch reports it; stays null on watches without this setting. */
+        val brightness: Watch4sProtocol.Brightness? = null,
+        /** True once the watch has had time to answer the brightness question. */
+        val brightnessChecked: Boolean = false
     )
 
     interface Listener {
@@ -98,6 +103,9 @@ class Watch4sBleService : Service() {
 
         @Volatile
         private var pendingOneShotFlash: PendingFlash? = null
+
+        @Volatile
+        private var pendingFind: ((ok: Boolean, msg: String) -> Unit)? = null
 
         fun addListener(l: Listener) {
             listeners.add(l)
@@ -163,12 +171,45 @@ class Watch4sBleService : Service() {
             if (!ensureBlePermissions(context)) return
             val svc = instance
             if (svc != null && currentState.connState == ConnState.CONNECTED) {
-                svc.querySlotsInternal()
+                svc.queryForInspection()
                 svc.resetIdleReleaseTimer()
                 return
             }
             val i = Intent(context, Watch4sBleService::class.java).setAction(ACTION_QUERY_SLOTS)
             startFg(context, i)
+        }
+
+        /**
+         * Ask the watch to ring, connecting first if needed. The watch sends no answer to this command, so
+         * success only means the request was sent.
+         */
+        fun connectAndFindWatch(context: Context, onDone: (ok: Boolean, msg: String) -> Unit) {
+            if (!ensureBlePermissions(context)) {
+                onDone(false, "Allow Nearby Devices permission, then tap Find My Watch again")
+                return
+            }
+            val svc = instance
+            if (svc != null && svc.flashPhase != FlashPhase.IDLE) {
+                onDone(false, "Busy sending a watch face. Try again when it's done.")
+                return
+            }
+            pendingFind = onDone
+            if (svc != null && currentState.connState == ConnState.CONNECTED) {
+                svc.sendPendingFind()
+                svc.resetIdleReleaseTimer()
+                return
+            }
+            startFg(context, Intent(context, Watch4sBleService::class.java).setAction(ACTION_QUERY_SLOTS))
+        }
+
+        /** Returns false (without calling [onDone]) when the watch isn't connected or never reported a brightness. */
+        fun setBrightnessIfConnected(level: Int, onDone: (ok: Boolean, msg: String) -> Unit): Boolean {
+            val svc = instance ?: return false
+            val reported = currentState.brightness ?: return false
+            if (currentState.connState != ConnState.CONNECTED || svc.flashPhase != FlashPhase.IDLE) return false
+            svc.startBrightnessChange(level.coerceIn(reported.min, reported.max), reported, onDone)
+            svc.resetIdleReleaseTimer()
+            return true
         }
 
         /** Explicitly turn Live HR streaming ON. */
@@ -220,10 +261,23 @@ class Watch4sBleService : Service() {
             return true
         }
 
+        /**
+         * Switch the watch to a face it already holds. [onDone] reports true only once the watch confirms it.
+         * Returns false (without calling [onDone]) when the watch is not connected or is busy.
+         */
+        fun activateFaceIfConnected(faceId: Int, onDone: (ok: Boolean, msg: String) -> Unit): Boolean {
+            val svc = instance ?: return false
+            if (currentState.connState != ConnState.CONNECTED || svc.flashPhase != FlashPhase.IDLE) return false
+            svc.startActivation(faceId, onDone)
+            svc.resetIdleReleaseTimer()
+            return true
+        }
+
         fun querySlotsIfConnected(): Boolean {
             val svc = instance ?: return false
             if (currentState.connState != ConnState.CONNECTED) return false
-            svc.querySlotsInternal()
+            if (svc.flashPhase != FlashPhase.IDLE) return false
+            svc.queryForInspection()
             svc.resetIdleReleaseTimer()
             return true
         }
@@ -251,8 +305,12 @@ class Watch4sBleService : Service() {
         AWAITING_PKG_LEN,
         STREAMING,
         COMMITTING_CRC,
-        ACTIVATING_ID
+        ACTIVATING_ID,
+        VERIFYING
     }
+
+    private class PendingBrightness(val level: Int, val onDone: (Boolean, String) -> Unit)
+    private class PendingActivation(val faceId: Int, val onDone: (Boolean, String) -> Unit)
 
     private lateinit var store: Watch4sStore
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -280,6 +338,9 @@ class Watch4sBleService : Service() {
     private var flashMaxByteSent = 0
     private var flashLocalCrc = 0
     private var flashAllocatedFaceId = 0
+    private var verifyAttemptsLeft = 0
+    private var pendingActivation: PendingActivation? = null
+    private var pendingBrightness: PendingBrightness? = null
     private var gotDownloadedIdsThisQuery = false
     private var gotSupportInfoThisQuery = false
     private var pendingPhaseTimer: Runnable? = null
@@ -288,6 +349,18 @@ class Watch4sBleService : Service() {
         if (flashPhase != FlashPhase.IDLE) {
             abortDialFlash("Watchface transfer timed out — safe abort sent")
         }
+    }
+
+    private val activationTimeoutRunnable = Runnable {
+        finishActivation(false, "The watch didn't confirm the switch. Check which face it shows.")
+    }
+
+    private val brightnessCheckedRunnable = Runnable {
+        if (currentState.connState == ConnState.CONNECTED) updateState(currentState.copy(brightnessChecked = true))
+    }
+
+    private val brightnessTimeoutRunnable = Runnable {
+        finishBrightness(false, "The watch didn't confirm the change. It last reported level ${currentState.brightness?.current ?: "unknown"}.")
     }
 
     private val idleReleaseRunnable = Runnable {
@@ -354,7 +427,8 @@ class Watch4sBleService : Service() {
             ACTION_QUERY_SLOTS -> {
                 wantSlotInspect = true
                 if (currentState.connState == ConnState.CONNECTED) {
-                    querySlotsInternal()
+                    queryForInspection()
+                    sendPendingFind()
                     resetIdleReleaseTimer()
                 } else {
                     connectOrScan()
@@ -426,6 +500,10 @@ class Watch4sBleService : Service() {
         pendingOneShotFlash?.let { p ->
             pendingOneShotFlash = null
             p.onDone(false, reason)
+        }
+        pendingFind?.let { done ->
+            pendingFind = null
+            done(false, reason)
         }
         foregroundActive = false
         disconnectInternal(reason)
@@ -562,11 +640,22 @@ class Watch4sBleService : Service() {
         cancelPhaseTimer()
         if (flashPhase != FlashPhase.IDLE || flashBin != null) {
             val cb = flashCallback
+            val fileWasSent = flashPhase == FlashPhase.COMMITTING_CRC ||
+                flashPhase == FlashPhase.ACTIVATING_ID || flashPhase == FlashPhase.VERIFYING
             flashPhase = FlashPhase.IDLE
             flashBin = null
             flashCallback = null
-            cb?.invoke(false, "Disconnected during watchface transfer")
+            cb?.invoke(
+                false,
+                if (fileWasSent) {
+                    "$flashTitle was sent, but the watch disconnected before confirming it. Check the watch."
+                } else {
+                    "Disconnected during watchface transfer"
+                }
+            )
         }
+        finishActivation(false, "The watch disconnected before confirming the switch.")
+        finishBrightness(false, "The watch disconnected before confirming the change.")
         opQueue.clear()
         opInFlight = false
         try {
@@ -582,6 +671,8 @@ class Watch4sBleService : Service() {
                 flashingDial = false,
                 flashProgressPct = 0,
                 flashLabel = "",
+                brightness = null,
+                brightnessChecked = false,
                 statusText = reason
             )
         )
@@ -636,7 +727,8 @@ class Watch4sBleService : Service() {
                     // Enqueues 0xB4 12 + 0xB4 10 strictly AFTER EnableNotify(FEE1/FEE3) completes via opQueue
                     startDirectDialFlash(pending.binBytes, pending.title, pending.onDone)
                 } else if (wantSlotInspect) {
-                    querySlotsInternal()
+                    queryForInspection()
+                    sendPendingFind()
                     resetIdleReleaseTimer()
                 } else if (!wantLiveHr) {
                     // Nothing active — never linger!
@@ -686,6 +778,50 @@ class Watch4sBleService : Service() {
         // Exact order from com.crrepa.h.a.querySupportWatchFace: 0xB4 12 (downloaded IDs) then 0xB4 10 (free flash + active ID)
         enqueueFee2Command(Watch4sProtocol.buildQueryJieliWatchFaceSlots())
         enqueueFee2Command(Watch4sProtocol.buildQueryWatchFaceList())
+    }
+
+    private fun queryForInspection() {
+        querySlotsInternal()
+        enqueueFee2Command(Watch4sProtocol.buildQueryBrightness())
+        mainHandler.removeCallbacks(brightnessCheckedRunnable)
+        mainHandler.postDelayed(brightnessCheckedRunnable, 2500L)
+    }
+
+    private fun sendPendingFind() {
+        val done = pendingFind ?: return
+        pendingFind = null
+        if (findChar(Watch4sProtocol.UUID_CHAR_FEE2_TX) == null) {
+            done(false, "This watch doesn't accept the request to ring")
+            return
+        }
+        enqueueFee2Command(Watch4sProtocol.buildFindWatch())
+        done(true, "Asked the watch to ring. Listen for it nearby.")
+    }
+
+    private fun startBrightnessChange(
+        level: Int,
+        reported: Watch4sProtocol.Brightness,
+        onDone: (Boolean, String) -> Unit
+    ) {
+        mainHandler.removeCallbacks(brightnessTimeoutRunnable)
+        pendingBrightness = PendingBrightness(level, onDone) // a newer tap simply replaces an older one
+        enqueueFee2Command(Watch4sProtocol.buildSetBrightness(level, reported))
+        // Read it back: only the watch's own answer counts as done.
+        for (delay in longArrayOf(400L, 1500L)) {
+            mainHandler.postDelayed({
+                if (pendingBrightness != null && currentState.connState == ConnState.CONNECTED) {
+                    enqueueFee2Command(Watch4sProtocol.buildQueryBrightness())
+                }
+            }, delay)
+        }
+        mainHandler.postDelayed(brightnessTimeoutRunnable, 3000L)
+    }
+
+    private fun finishBrightness(ok: Boolean, msg: String) {
+        val p = pendingBrightness ?: return
+        pendingBrightness = null
+        mainHandler.removeCallbacks(brightnessTimeoutRunnable)
+        p.onDone(ok, msg)
     }
 
     // ── Serialized GATT Operation Queue ──
@@ -869,6 +1005,12 @@ class Watch4sBleService : Service() {
                     }
                 }
             }
+            Watch4sProtocol.CMD_SET_BRIGHTNESS -> {
+                Watch4sProtocol.parseBrightness(frame.payload)?.let { b ->
+                    updateState(currentState.copy(brightness = b, brightnessChecked = true))
+                    if (pendingBrightness?.level == b.current) finishBrightness(true, "Brightness is now ${b.current} of ${b.max}")
+                }
+            }
             Watch4sProtocol.CMD_WATCHFACE_TRANS -> {
                 handleWatchFaceTransFrame(frame.payload)
             }
@@ -887,12 +1029,24 @@ class Watch4sBleService : Service() {
                                 cancelPhaseTimer()
                                 evaluateSpaceOrProceed()
                             }
+                        } else if (flashPhase == FlashPhase.VERIFYING) {
+                            gotDownloadedIdsThisQuery = true
+                            if (gotSupportInfoThisQuery) concludeVerification()
                         }
                     }
                     0x10 -> {
                         // 0xB4 10 -> CRPJieliSupportWatchFaceInfo: displayWatchFace + remaining free bytes (com.crrepa.j.w0.e)
                         Watch4sProtocol.parseJieliSupportInfo(body)?.let { info ->
                             updateState(currentState.copy(jieliSupport = info))
+                            if (pendingActivation?.faceId == info.displayWatchFace) {
+                                finishActivation(true, "The watch is now showing this face")
+                            }
+                            if (flashPhase == FlashPhase.VERIFYING) {
+                                gotSupportInfoThisQuery = true
+                                if (gotDownloadedIdsThisQuery || info.displayWatchFace == flashAllocatedFaceId) {
+                                    concludeVerification()
+                                }
+                            }
                             if (flashPhase == FlashPhase.QUERYING_SLOTS) {
                                 gotSupportInfoThisQuery = true
                                 if (gotDownloadedIdsThisQuery) {
@@ -937,8 +1091,11 @@ class Watch4sBleService : Service() {
                     }
                     0x02 -> {
                         // 0xB4 02 -> Watchface install/activation state (com.crrepa.m.a.X0 offset 0111..0121)
-                        val ok = Watch4sProtocol.parseJieliInstallState(body) == true
-                        if (flashPhase == FlashPhase.ACTIVATING_ID) {
+                        val ok = Watch4sProtocol.parseJieliInstallState(body) ?: return
+                        if (flashPhase == FlashPhase.IDLE && pendingActivation != null) {
+                            finishActivation(ok, if (ok) "The watch switched to this face" else "The watch refused to switch to this face")
+                        }
+                        if (flashPhase == FlashPhase.ACTIVATING_ID || flashPhase == FlashPhase.VERIFYING) {
                             cancelPhaseTimer()
                             if (ok) {
                                 finishDialFlashSuccess()
@@ -1172,12 +1329,76 @@ class Watch4sBleService : Service() {
             )
         )
         resetFlashTimeout()
-        // Wait for Watch 4S 0xB4 02 00 install confirmation, or complete cleanly after 2.8s flush window
+        // Normally the watch answers 0xB4 02 00. If it stays silent, ask it what it is showing instead of assuming.
+        verifyAttemptsLeft = 2
         schedulePhaseTimer(2800L) {
             if (flashPhase == FlashPhase.ACTIVATING_ID) {
-                finishDialFlashSuccess()
+                verifyInstall()
             }
         }
+    }
+
+    private fun verifyInstall() {
+        verifyAttemptsLeft--
+        flashPhase = FlashPhase.VERIFYING
+        gotDownloadedIdsThisQuery = false
+        gotSupportInfoThisQuery = false
+        updateState(
+            currentState.copy(
+                flashLabel = "Asking the watch about $flashTitle…",
+                statusText = "Waiting for the watch to confirm…"
+            )
+        )
+        querySlotsInternal()
+        resetFlashTimeout()
+        schedulePhaseTimer(3000L) {
+            if (flashPhase == FlashPhase.VERIFYING) concludeVerification()
+        }
+    }
+
+    private fun concludeVerification() {
+        cancelPhaseTimer()
+        val verdict = Watch4sProtocol.judgeInstall(
+            faceId = flashAllocatedFaceId,
+            displayedFaceId = if (gotSupportInfoThisQuery) currentState.jieliSupport?.displayWatchFace else null,
+            faceIdsOnWatch = if (gotDownloadedIdsThisQuery) currentState.downloadedFaceIds else null
+        )
+        if (verdict == Watch4sProtocol.InstallVerdict.SHOWING) {
+            finishDialFlashSuccess()
+            return
+        }
+        if (verifyAttemptsLeft > 0) {
+            // The watch may still be registering the face: ask once more.
+            schedulePhaseTimer(1500L) {
+                if (flashPhase == FlashPhase.VERIFYING) verifyInstall()
+            }
+            return
+        }
+        failDialFlash(
+            if (verdict == Watch4sProtocol.InstallVerdict.ON_WATCH_NOT_SHOWING) {
+                "$flashTitle is on the watch, but the watch hasn't switched to it. Choose it on the watch."
+            } else {
+                "$flashTitle was sent, but the watch didn't confirm it. Check the watch before trying again."
+            },
+            sendAbort0x74 = false
+        )
+    }
+
+    private fun startActivation(faceId: Int, onDone: (Boolean, String) -> Unit) {
+        finishActivation(false, "Replaced by a newer request")
+        pendingActivation = PendingActivation(faceId, onDone)
+        enqueueFee2Command(Watch4sProtocol.buildRegisterJieliWatchFaceId(faceId, activate = true))
+        mainHandler.postDelayed({
+            if (currentState.connState == ConnState.CONNECTED && flashPhase == FlashPhase.IDLE) querySlotsInternal()
+        }, 900L)
+        mainHandler.postDelayed(activationTimeoutRunnable, 5000L)
+    }
+
+    private fun finishActivation(ok: Boolean, msg: String) {
+        val p = pendingActivation ?: return
+        pendingActivation = null
+        mainHandler.removeCallbacks(activationTimeoutRunnable)
+        p.onDone(ok, msg)
     }
 
     private fun allocateUniqueJieliFaceId(title: String, crc16: Int, existingIds: List<Int>): Int {

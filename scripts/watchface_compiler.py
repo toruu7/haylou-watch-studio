@@ -53,6 +53,7 @@ from omnitrix_watchface_maker import (
 
 W, H = WATCH_W, WATCH_H
 CX, CY = W // 2, H // 2
+WATCH_BIN_HARD_LIMIT = 1_310_720  # Never send more than this; a few official dials exceed the budget below
 MAX_WATCH_BIN_BYTES = 960_000  # Reliable Watch 4S BLE transfer & flash budget (~937.5 KB; 206/211 official dials <= 940 KB)
 
 PROGRESS_METRIC_SUB = {
@@ -3498,6 +3499,78 @@ def compile_config_to_bin(config, out_bin_path, save_preview_path=None):
 # Binary Validator & Preview Decoder
 # --------------------------------------------------------------------------- #
 
+# Layout opcodes with a fixed size: op -> (size, first sprite reference, sprite count, digit table index bytes)
+_NO_DIGITS = range(0)
+_FIXED_ELEMENTS = {
+    0x00: (14, 6, 1, _NO_DIGITS),
+    0x02: (34, 26, 1, range(2, 6)),
+    0x05: (19, 6, 1, _NO_DIGITS),
+    0x06: (26, 0, 0, range(2, 3)),
+    0x07: (26, 0, 0, range(2, 3)),
+    0x08: (42, 32, 1, range(2, 3)),
+    0x09: (17, 0, 0, range(2, 3)),
+    0x0A: (19, 7, 1, _NO_DIGITS),
+    0x0D: (12, 0, 0, range(2, 4)),
+    0x0E: (198, 6, 24, _NO_DIGITS),
+    0x0F: (12, 0, 0, range(2, 4)),
+    0x11: (27, 11, 2, _NO_DIGITS),
+    0x14: (23, 7, 2, _NO_DIGITS),
+    0x15: (8, 0, 0, range(2, 3)),
+    0x18: (12, 0, 0, range(2, 4)),
+    0x1C: (32, 8, 3, range(2, 3)),
+    0x1D: (3, 0, 0, _NO_DIGITS),
+    0x1F: (22, 6, 2, _NO_DIGITS),
+    0x23: (10, 2, 1, _NO_DIGITS),
+    0x25: (26, 0, 0, range(2, 3)),
+}
+
+
+def _layout_element(op, head):
+    """Return (size, first sprite reference, sprite count, digit table index bytes); size 0 = unknown."""
+    if op == 0x04:
+        n = 14 if head[2] == 0x02 else 7
+        return 7 + n * 8, 7, n, _NO_DIGITS
+    if op == 0x10:
+        return 3 + head[2] * 5, 0, 0, range(3, 3 + head[2])
+    if op in (0x12, 0x1A):
+        return 8 + head[3] * 8, 8, head[3], _NO_DIGITS
+    if op == 0x1B:
+        return 7 + head[2] * 8, 7, head[2], _NO_DIGITS
+    if op == 0x2E:
+        return 15 + head[3] * 4, 15, head[3], _NO_DIGITS
+    return _FIXED_ELEMENTS.get(op, (0, 0, 0, _NO_DIGITS))
+
+
+def _sprite_ref(raw, at):
+    return struct.unpack_from("<IHH", raw, at)
+
+
+def _rle_problem(raw, off, w, h):
+    """Walk every row of an ARGB565-RLE image; return what is wrong with it, or None."""
+    if not (0 < w <= W and 0 < h <= H):
+        return f"invalid size {w}x{h}"
+    table = h * 4
+    if off < 16 or off + table > len(raw):
+        return f"offset 0x{off:x} is outside the {len(raw)}-byte file"
+    for y, (entry,) in enumerate(struct.iter_unpack("<I", raw[off : off + table])):
+        row_off, row_len = entry & 0x1FFFFF, entry >> 21
+        p = off + row_off
+        end = p + row_len
+        if row_off < table or end > len(raw):
+            return f"row {y} points outside the image data"
+        x = 0
+        while p < end:
+            c = raw[p]
+            n = c & 0x7F
+            p += 4 if c & 0x80 else 1 + n * 3
+            if n == 0 or p > end:
+                return f"row {y} is damaged"
+            x += n
+        if x != w:
+            return f"row {y} has {x} pixels instead of {w}"
+    return None
+
+
 def inspect_watchface_bin(raw_or_path):
     """
     Parse and validate any Haylou Watch 4S (LS26, 466x466) or Haylou RS5 (LS19, 410x502) `.bin`.
@@ -3510,12 +3583,14 @@ def inspect_watchface_bin(raw_or_path):
             raw = f.read()
 
     from rs5_compiler import inspect_rs5_bin, is_rs5_bin
-    if is_rs5_bin(raw):
+    # The size check also catches a cut-off RS5 file, whose header no longer matches its length
+    if is_rs5_bin(raw) or (raw[12:16] == struct.pack("<HH", 410, 502) and raw[21:24] == b"\xff\xff\xff"):
         return inspect_rs5_bin(raw)
 
     errors = []
     if len(raw) < 16:
-        return {"valid": False, "device": "watch4s", "errors": ["File smaller than 16-byte header"], "size_bytes": len(raw)}
+        return {"valid": False, "device": "watch4s", "errors": ["File smaller than 16-byte header"],
+                "size_bytes": len(raw), "within_flash_budget": False}
 
     flags, magic, prev_off, pw, ph, dt_off, lo_off = struct.unpack_from("<HHIHHHH", raw, 0)
     if magic != 0xFFFF:
@@ -3532,11 +3607,11 @@ def inspect_watchface_bin(raw_or_path):
         if raw[tp : tp + 8] == ANIM_RESOURCE_PREFIX:
             has_anim_header = True
             tp += 8
-        while tp + 2 <= lo_off:
+        while tp + 2 <= min(lo_off, len(raw)):
             if raw[tp : tp + 2] == b"\x00\x00":
                 tp += 2
                 break
-            if raw[tp : tp + 2] == b"\x01\x01":
+            if raw[tp : tp + 2] == b"\x01\x01" and tp + 83 <= min(lo_off, len(raw)):
                 dt_count += 1
                 tp += 83
             else:
@@ -3544,6 +3619,12 @@ def inspect_watchface_bin(raw_or_path):
                 break
 
     opcodes = []
+    sprites = [("preview", prev_off, pw, ph)]
+    if dt_off:
+        first = dt_off + (len(ANIM_RESOURCE_PREFIX) if has_anim_header else 0)
+        for t in range(dt_count):
+            for d in range(10):
+                sprites.append((f"digit table {t} digit {d}", *_sprite_ref(raw, first + t * 83 + 3 + d * 8)))
     p = lo_off
     end = min(prev_off, len(raw))
     terminated = False
@@ -3555,62 +3636,34 @@ def inspect_watchface_bin(raw_or_path):
             errors.append(f"Non-0x01 opcode byte at 0x{p:x}: {raw[p:p+16].hex(' ')}")
             break
         op = raw[p + 1]
-        if op == 0x00:
-            p += 14
-        elif op == 0x02:
-            p += 34
-        elif op == 0x04:
-            sub = raw[p + 2]
-            p += 7 + (14 if sub == 0x02 else 7) * 8
-        elif op == 0x05:
-            p += 19
-        elif op in (0x06, 0x07):
-            p += 26
-        elif op == 0x08:
-            p += 42
-        elif op == 0x09:
-            p += 17
-        elif op == 0x0A:
-            p += 19
-        elif op in (0x0D, 0x0F, 0x18):
-            p += 12
-        elif op == 0x0E:
-            p += 6 + 24 * 8
-        elif op == 0x10:
-            n = raw[p + 2]
-            p += 3 + n + n * 4
-        elif op == 0x11:
-            p += 27
-        elif op == 0x12:
-            cnt = raw[p + 3]
-            p += 8 + cnt * 8
-        elif op == 0x14:
-            p += 23
-        elif op == 0x15:
-            p += 8
-        elif op == 0x1A:
-            cnt = raw[p + 3]
-            p += 8 + cnt * 8
-        elif op == 0x1B:
-            cnt = raw[p + 2]
-            p += 7 + cnt * 8
-        elif op == 0x1C:
-            p += 32
-        elif op == 0x1D:
-            p += 3
-        elif op == 0x1F:
-            p += 22
-        elif op == 0x23:
-            p += 10
-        elif op == 0x25:
-            p += 26
-        elif op == 0x2E:
-            cnt = raw[p + 3]
-            p += 15 + cnt * 4
-        else:
+        size, sprite_at, sprite_count, digit_refs = _layout_element(op, raw[p : p + 4].ljust(4, b"\0"))
+        if not size:
             errors.append(f"Unknown opcode 01 {op:02x} at 0x{p:x}")
             break
+        if p + size > end:
+            errors.append(f"Opcode 01 {op:02x} at 0x{p:x} runs past the layout")
+            break
+        label = f"element {len(opcodes) + 1} (01 {op:02x})"
+        if op == 0x2E:  # frames share one size and are listed as bare offsets
+            w, h = struct.unpack_from("<HH", raw, p + 11)
+            refs = [(struct.unpack_from("<I", raw, p + 15 + i * 4)[0], w, h) for i in range(sprite_count)]
+        else:
+            refs = [_sprite_ref(raw, p + sprite_at + i * 8) for i in range(sprite_count)]
+        sprites += [(f"{label} image {i + 1}", *ref) for i, ref in enumerate(refs)]
+        for dt in raw[p + digit_refs.start : p + digit_refs.stop]:
+            if dt >= dt_count and dt != 0xFF:
+                errors.append(f"{label} uses digit table {dt}, but the file has {dt_count}")
         opcodes.append(f"01 {op:02x}")
+        p += size
+
+    checked = set()
+    for label, off, w, h in sprites:
+        if (off, w, h) in checked or (label != "preview" and (off == 0 or w == 0 or h == 0)):
+            continue  # already checked, or an empty slot
+        checked.add((off, w, h))
+        problem = _rle_problem(raw, off, w, h)
+        if problem:
+            errors.append(f"{label}: {problem}")
 
     if has_anim_header and dt_count == 0:
         errors.append("Animation header present at 0x10 with 0 digit tables (Watch 4S requires dt_cnt >= 1)")
@@ -3635,6 +3688,22 @@ def inspect_watchface_bin(raw_or_path):
         "within_flash_budget": len(raw) <= MAX_WATCH_BIN_BYTES,
         "errors": errors,
     }
+
+
+def push_problem(bin_path, device=None):
+    """Why this file must not be sent to a watch, or None if it is safe to send."""
+    try:
+        info = inspect_watchface_bin(bin_path)
+    except (OSError, struct.error, IndexError, ValueError) as exc:
+        return f"The file could not be read as a watch face ({exc})."
+    names = {"watch4s": "Haylou Watch 4S", "rs5": "Haylou RS5"}
+    if info["errors"]:
+        return f"This watch face file is damaged or not supported: {info['errors'][0]}."
+    if device and device != info["device"]:
+        return f"This watch face is for the {names[info['device']]}, not the {names.get(device, device)}."
+    if info["size_bytes"] > WATCH_BIN_HARD_LIMIT:
+        return f"This watch face is too big for the watch ({info['size_bytes'] / 1024:,.0f} KB)."
+    return None
 
 
 def decode_bin_preview(bin_path):

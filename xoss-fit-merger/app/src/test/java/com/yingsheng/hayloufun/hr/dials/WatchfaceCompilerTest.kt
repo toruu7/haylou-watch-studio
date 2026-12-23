@@ -43,6 +43,29 @@ class WatchfaceCompilerTest {
     }
 
     @Test
+    fun validatorChecksEveryImageOfBundledDials() {
+        val dials = File("src/main/assets/dials").listFiles { f -> f.extension == "bin" }!!
+        assertTrue(dials.isNotEmpty())
+        for (f in dials) {
+            val good = f.readBytes()
+            val res = WatchfaceValidator.validate(good)
+            assertTrue("${f.name}: ${res.reason}", res.valid)
+
+            // The first image of the first element points past the end of the file
+            val layout = (good[14].toInt() and 0xFF) or ((good[15].toInt() and 0xFF) shl 8)
+            if (good[layout + 1].toInt() == 0x00) {
+                val bad = good.copyOf()
+                for (i in 0 until 4) bad[layout + 6 + i] = 0x7F
+                assertFalse("${f.name}: bad image offset accepted", WatchfaceValidator.validate(bad).valid)
+            }
+            // A preview offset near Int.MAX_VALUE is refused instead of crashing
+            val far = good.copyOf()
+            for (i in 0 until 4) far[4 + i] = if (i == 3) 0x7F else 0xFF.toByte()
+            assertFalse(WatchfaceValidator.validate(far).valid)
+        }
+    }
+
+    @Test
     fun validatorRejectsTruncatedAndCorruptBinaries() {
         val bg = IntArray(WatchfaceValidator.WATCH_W * WatchfaceValidator.WATCH_H) { 0xFF102030.toInt() }
         val prev = IntArray(WatchfaceValidator.PREV_W * WatchfaceValidator.PREV_H) { 0xFF102030.toInt() }

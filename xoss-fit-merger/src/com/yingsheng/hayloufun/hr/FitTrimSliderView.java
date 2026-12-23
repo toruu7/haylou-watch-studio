@@ -9,8 +9,10 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.HapticFeedbackConstants;
+import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 /**
  * Interactive Liquid Glass dual-handle visual trim slider for slicing .fit start/end tails
@@ -70,6 +72,7 @@ public final class FitTrimSliderView extends View {
         this.totalRecords = Math.max(10, totalRecordCount);
         this.startIdx = Math.max(0, Math.min(initialStartIdx, totalRecords - 6));
         this.endIdx = Math.max(this.startIdx + 5, Math.min(initialEndIdx, totalRecords - 1));
+        describe();
         invalidate();
     }
 
@@ -219,16 +222,50 @@ public final class FitTrimSliderView extends View {
         float frac = Math.max(0f, Math.min(1f, (x - padX) / cw));
         int idx = Math.round(frac * (totalRecords - 1));
         int minGap = Math.max(5, totalRecords / 25);
+        moveThumb(activeThumb, idx, minGap);
+    }
+
+    private void moveThumb(int thumb, int idx, int minGap) {
         int prevS = startIdx, prevE = endIdx;
-        if (activeThumb == 1) {
+        if (thumb == 1) {
             startIdx = Math.max(0, Math.min(idx, endIdx - minGap));
-        } else if (activeThumb == 2) {
+        } else if (thumb == 2) {
             endIdx = Math.min(totalRecords - 1, Math.max(idx, startIdx + minGap));
         }
         if (startIdx != prevS || endIdx != prevE) {
+            describe();
             invalidate();
             if (listener != null) listener.onRangeChanged(startIdx, endIdx);
         }
+    }
+
+    // Screen readers can't drag the two handles, so they get "start later / earlier" style actions instead.
+
+    private void describe() {
+        int last = Math.max(1, totalRecords - 1);
+        setContentDescription("Trim. Keeping from " + Math.round(100f * startIdx / last) + " to "
+                + Math.round(100f * endIdx / last) + " percent of the activity");
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.a11y_start_later, "Start later"));
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.a11y_start_earlier, "Start earlier"));
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.a11y_end_earlier, "End earlier"));
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.a11y_end_later, "End later"));
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle args) {
+        int step = Math.max(1, totalRecords / 50);
+        int minGap = Math.max(5, totalRecords / 25);
+        if (action == R.id.a11y_start_later) moveThumb(1, startIdx + step, minGap);
+        else if (action == R.id.a11y_start_earlier) moveThumb(1, startIdx - step, minGap);
+        else if (action == R.id.a11y_end_earlier) moveThumb(2, endIdx - step, minGap);
+        else if (action == R.id.a11y_end_later) moveThumb(2, endIdx + step, minGap);
+        else return super.performAccessibilityAction(action, args);
+        return true;
     }
 
     private float dp(float v) {

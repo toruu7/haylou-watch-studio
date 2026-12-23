@@ -165,6 +165,41 @@ class Watch4sProtocolTest {
     }
 
     @Test
+    fun installIsOnlySuccessfulWhenTheWatchSaysSo() {
+        val id = 0x0112_3456
+        val v = Watch4sProtocol.InstallVerdict.UNCONFIRMED
+        // The watch answered nothing: this used to be reported as installed.
+        assertEquals(v, Watch4sProtocol.judgeInstall(id, null, null))
+        // It answered, but knows nothing about the new face.
+        assertEquals(v, Watch4sProtocol.judgeInstall(id, 7, listOf(7, 8)))
+        assertEquals(v, Watch4sProtocol.judgeInstall(id, 7, emptyList()))
+        assertEquals(v, Watch4sProtocol.judgeInstall(0, 0, listOf(0)))
+        assertEquals(
+            Watch4sProtocol.InstallVerdict.ON_WATCH_NOT_SHOWING,
+            Watch4sProtocol.judgeInstall(id, 7, listOf(7, id))
+        )
+        assertEquals(Watch4sProtocol.InstallVerdict.SHOWING, Watch4sProtocol.judgeInstall(id, id, null))
+    }
+
+    @Test
+    fun findWatchMatchesHaylouFun() {
+        // com.crrepa.h.a.findDevice sends 0x61 with no payload
+        assertArrayEquals(byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x20, 0x05, 0x61), Watch4sProtocol.buildFindWatch())
+    }
+
+    @Test
+    fun brightnessStaysWithinWhatTheWatchReports() {
+        val b = Watch4sProtocol.parseBrightness(byteArrayOf(3, 5))!!
+        assertEquals(Watch4sProtocol.Brightness(3, 5), b)
+        assertEquals(5, Watch4sProtocol.buildSetBrightness(9, b).last().toInt())
+        assertEquals(1, Watch4sProtocol.buildSetBrightness(0, b).last().toInt())
+        assertEquals(0, Watch4sProtocol.buildSetBrightness(-1, Watch4sProtocol.Brightness(0, 5)).last().toInt())
+        for (bad in listOf(byteArrayOf(), byteArrayOf(3), byteArrayOf(0, 0), byteArrayOf(6, 5), byteArrayOf(1, -1))) {
+            assertEquals(null, Watch4sProtocol.parseBrightness(bad))
+        }
+    }
+
+    @Test
     fun zeroBrickSafetyNoFirmwareOtaUuidOrOpcodeDefined() {
         // Verify VeloPulse Watch4sProtocol NEVER defines 0xFEE5 firmware OTA UUID or 0x63 OTA command!
         val fields = Watch4sProtocol::class.java.declaredFields

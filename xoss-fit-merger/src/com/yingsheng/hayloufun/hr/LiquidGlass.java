@@ -160,6 +160,7 @@ public final class LiquidGlass {
     public static void attachPressPhysics(final View view, final boolean heavy, final boolean reducedMotion) {
         view.setClickable(true);
         view.setFocusable(true);
+        A11y.button(view);
         view.setOnTouchListener((v, ev) -> {
             if (!v.isEnabled()) return false;
             int action = ev.getActionMasked();

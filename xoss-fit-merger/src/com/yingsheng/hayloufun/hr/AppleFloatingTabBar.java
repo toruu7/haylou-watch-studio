@@ -12,6 +12,7 @@ import android.graphics.Typeface;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.LinearLayout;
 
 /**
  * Luma iOS / Apple Liquid Glass floating bottom capsule tab bar:
@@ -27,8 +28,10 @@ public final class AppleFloatingTabBar extends View {
         void onTabSelected(int index);
     }
 
-    private static final String[] LABELS = {"Pulse", "Ride", "Studio"};
+    static final String[] LABELS = {"Pulse", "Ride", "Studio"};
     private static final int TAB_COUNT = 3;
+    private static final int BADGE_TAB = 1;
+    private final View[] hotspots = new View[TAB_COUNT];
 
     private static final int C_BAR_FILL_TOP = Color.parseColor("#F2171C28");
     private static final int C_BAR_FILL_BOT = Color.parseColor("#EC0D1018");
@@ -102,10 +105,38 @@ public final class AppleFloatingTabBar extends View {
         this.listener = listener;
     }
 
+    /** The bar is one drawing, so give screen readers one spot per tab, in a row laid over it. */
+    LinearLayout createScreenReaderRow() {
+        LinearLayout row = new LinearLayout(getContext());
+        int padX = Math.round(16f * getResources().getDisplayMetrics().density);
+        row.setPadding(padX, 0, padX, 0);
+        for (int i = 0; i < TAB_COUNT; i++) {
+            final int idx = i;
+            hotspots[i] = new View(getContext());
+            A11y.hotspot(hotspots[i], LABELS[i], () -> {
+                if (listener != null) listener.onTabSelected(idx);
+            });
+            row.addView(hotspots[i], new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        }
+        syncHotspots();
+        return row;
+    }
+
+    private void syncHotspots() {
+        int current = Math.round(scrollProgress);
+        for (int i = 0; i < TAB_COUNT; i++) {
+            if (hotspots[i] == null) continue;
+            if (hotspots[i].isSelected() != (i == current)) hotspots[i].setSelected(i == current);
+            String label = LABELS[i] + " tab" + (i == BADGE_TAB && showSyncBadge ? ", ride waiting" : "");
+            if (!label.contentEquals(hotspots[i].getContentDescription())) hotspots[i].setContentDescription(label);
+        }
+    }
+
     public void setScrollProgress(float progress) {
         float clamped = Math.max(-0.22f, Math.min(TAB_COUNT - 1 + 0.22f, progress));
         if (Math.abs(clamped - this.scrollProgress) > 0.0005f) {
             this.scrollProgress = clamped;
+            syncHotspots();
             invalidate();
         }
     }
@@ -113,6 +144,7 @@ public final class AppleFloatingTabBar extends View {
     public void setShowSyncBadge(boolean show) {
         if (this.showSyncBadge != show) {
             this.showSyncBadge = show;
+            syncHotspots();
             invalidate();
         }
     }

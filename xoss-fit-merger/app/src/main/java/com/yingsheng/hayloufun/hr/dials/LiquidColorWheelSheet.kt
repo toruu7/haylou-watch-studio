@@ -50,6 +50,12 @@ object LiquidColorWheelSheet {
         Color.parseColor("#0F172A")  // Deep Obsidian
     )
 
+    /** What a screen reader calls each swatch, in QUICK_SWATCHES order. */
+    private val SWATCH_NAMES = listOf(
+        "White", "Black", "Acid lime", "Alpine cyan", "Sunset coral", "Emerald",
+        "Warm gold", "Neon rose", "Violet", "Warm cream", "Bright green", "Deep obsidian"
+    )
+
     fun show(
         context: Context,
         title: String,
@@ -75,12 +81,13 @@ object LiquidColorWheelSheet {
                 textSize = 15f
                 typeface = Typeface.MONOSPACE
                 isSingleLine = true
+                hint = "Color code, like #FF5A1F"
                 background = LiquidGlass.well(context, 14f)
                 setPadding(d(14), d(10), d(14), d(10))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(8) }
             }
             val wheel = HsvColorWheelView(context)
-            val valSeek = SeekBar(context).apply { max = 100 }
+            val valSeek = SeekBar(context).apply { max = 100; contentDescription = "Brightness" }
             val tvVal = TextView(context).apply {
                 setTextColor(LiquidGlass.C_SECONDARY)
                 textSize = 12f
@@ -179,6 +186,7 @@ object LiquidColorWheelSheet {
                 }
                 for (col in rowChunk) {
                     val sw = View(context).apply {
+                        contentDescription = SWATCH_NAMES.getOrNull(QUICK_SWATCHES.indexOf(col)) ?: "Color"
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.OVAL
                             setColor(col)
@@ -249,6 +257,7 @@ object LiquidColorWheelSheet {
         fun setHueSat(h: Float, s: Float) {
             hue = h.coerceIn(0f, 360f)
             sat = s.coerceIn(0f, 1f)
+            contentDescription = "Color wheel. You can type a color code or choose a swatch below instead."
             invalidate()
         }
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Screen reader actions on the trim slider -->
+    <item name="a11y_start_later" type="id" />
+    <item name="a11y_start_earlier" type="id" />
+    <item name="a11y_end_earlier" type="id" />
+    <item name="a11y_end_later" type="id" />
+</resources>

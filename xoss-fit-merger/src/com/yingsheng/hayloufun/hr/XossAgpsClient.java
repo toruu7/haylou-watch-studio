@@ -41,19 +41,19 @@ public final class XossAgpsClient {
     }
 
     public static String getUbloxToken(Context ctx) {
-        return prefs(ctx).getString(K_UBLOX_TOKEN, "").trim();
+        return SecretStore.read(prefs(ctx), K_UBLOX_TOKEN).trim();
     }
 
     public static void setUbloxToken(Context ctx, String token) {
-        prefs(ctx).edit().putString(K_UBLOX_TOKEN, token == null ? "" : token.trim()).apply();
+        SecretStore.put(prefs(ctx).edit(), K_UBLOX_TOKEN, token == null ? "" : token.trim()).apply();
     }
 
     public static String getXossToken(Context ctx) {
-        return prefs(ctx).getString(K_XOSS_TOKEN, "").trim();
+        return SecretStore.read(prefs(ctx), K_XOSS_TOKEN).trim();
     }
 
     public static void setXossToken(Context ctx, String token) {
-        prefs(ctx).edit().putString(K_XOSS_TOKEN, token == null ? "" : token.trim()).apply();
+        SecretStore.put(prefs(ctx).edit(), K_XOSS_TOKEN, token == null ? "" : token.trim()).apply();
     }
 
     public static String getProvider(Context ctx) {

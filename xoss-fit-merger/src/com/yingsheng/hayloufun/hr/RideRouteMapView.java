@@ -77,6 +77,7 @@ public final class RideRouteMapView extends View {
         this.speedKmh = spdKmh != null ? spdKmh : new float[0];
         this.hrBpm = hr != null ? hr : new int[0];
         this.maxHr = Math.max(130, maxHrUsed);
+        setContentDescription(hasRoute() ? "Map of the route, coloured by speed or heart rate" : "No route to show");
         invalidate();
     }
 

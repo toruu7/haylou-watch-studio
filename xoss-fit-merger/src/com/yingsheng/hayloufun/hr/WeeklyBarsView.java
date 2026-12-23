@@ -52,6 +52,14 @@ public final class WeeklyBarsView extends View {
         } else {
             this.dailyKm = new float[7];
         }
+        String[] names = new java.text.DateFormatSymbols(java.util.Locale.US).getWeekdays(); // 1=Sunday
+        int today = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1;
+        StringBuilder sb = new StringBuilder("Last 7 days:");
+        for (int i = 0; i < 7; i++) {
+            sb.append(i == 0 ? " " : ", ").append(names[(today - (6 - i) + 7) % 7 + 1])
+                    .append(String.format(java.util.Locale.US, " %.0f km", this.dailyKm[i]));
+        }
+        setContentDescription(sb);
         invalidate();
     }
 

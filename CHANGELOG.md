@@ -5,8 +5,16 @@
 ### Added
 - `--workout-analytics` now covers every activity with a GPS track, not just cycling: a 10-second speed stream, plus a matching pace stream (seconds per km) for runs, walks, hikes and any other activity with a pace chart in Haylou Fun, are filled in before the Haylou Cloud upload when the watch leaves them blank, aimed at the blocky per-kilometre Strava pace graph on runs (#1). Activities already on Strava do not change.
 - Tests that execute the patcher's generated workout bytecode without needing the Haylou Fun APK.
+- **Find My Watch and brightness in VeloPulse** (**Studio → On Watch**). Find My Watch sends the same request as Haylou Fun. Brightness appears only if the watch reports it, stays within the range the watch gives, and is read back after each change. Neither has been tried on a real watch yet.
+- **Screen reader support:** VeloPulse's tabs, buttons, switches, sliders and charts now have spoken names or summaries, open sheets keep the reader inside them, and the trim slider can be adjusted without dragging. Settings, layers and gallery buttons in the desktop Studio are labelled too, and its drop areas and layers work from the keyboard.
+
+### Security
+- **Saved logins are encrypted.** VeloPulse keeps the Strava, Intervals.icu, u-blox and XOSS secrets encrypted with a key held by Android Keystore. Existing logins are converted automatically. They, and the Strava web session, are also left out of phone backups, so sign in again after moving to a new phone.
+- **Heart rate received from other apps is checked.** VeloPulse refuses data that can't be a real workout and never lets a broadcast replace a saved workout with one that has less data. Another installed app could still send believable fake data, because Haylou Fun is signed with a different key on each computer that patches it.
 
 ### Fixed
+- **Damaged watch faces are stopped before they reach the watch.** Studio and the command-line tools now check every image, digit table and layout element in a `.bin`, and refuse to import or push a file that is cut off, damaged, oversized or made for the other watch. Previously only the layout was read, and pushing did no check at all. VeloPulse applies the same full check to every design, not only simple two-element ones.
+- **VeloPulse no longer claims an install worked when the watch stayed silent.** It asks the watch which face it is showing, and says so if the watch doesn't confirm. The same goes for **Activate** under **On Watch**.
 - **Signing key safety:** the whole `keystore/` folder is now git-ignored (the unencrypted `debug_key.pem` was not), and a missing `debug.keystore` is restored from its backup instead of being replaced by a new key that could not update an installed app.
 - **APK builds fail safely:** wrong, damaged or incomplete source APKs and unusable signing keys are rejected up front with a clear message. The finished APK is fully read back before it replaces the previous build, and the source APK can never be overwritten.
 - Studio's **APK Patcher** shows the actual reason when a build fails, blocks overlapping builds, and installs or shares the newest build.

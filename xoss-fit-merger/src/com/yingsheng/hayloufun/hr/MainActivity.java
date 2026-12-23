@@ -443,6 +443,7 @@ public final class MainActivity extends Activity {
         tv.setTextSize(17.5f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setLetterSpacing(-0.02f);
+        A11y.heading(tv);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(first ? 2 : 22);
@@ -720,6 +721,7 @@ public final class MainActivity extends Activity {
         // 5. Floating transient Liquid Glass status capsule
         tvStatusPill = new TextView(this);
         tvStatusPill.setBackground(LiquidGlass.statusCapsule(this));
+        tvStatusPill.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         tvStatusPill.setTextColor(LiquidGlass.C_TEXT);
         tvStatusPill.setTextSize(12.5f);
         tvStatusPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -741,7 +743,12 @@ public final class MainActivity extends Activity {
         tabBarLp.leftMargin = dp(12);
         tabBarLp.rightMargin = dp(12);
         tabBarLp.bottomMargin = dp(12);
-        mainContentLayer.addView(floatingTabBar, tabBarLp);
+        final FrameLayout tabBarHost = new FrameLayout(this);
+        tabBarHost.addView(floatingTabBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tabBarHost.addView(floatingTabBar.createScreenReaderRow(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(66)));
+        mainContentLayer.addView(tabBarHost, tabBarLp);
 
         // Single source of truth: pager scroll drives both floating glass tab bar & ambient gradient parallax
         tabPager.setOnProgressListener(new FluidTabPager.OnProgressListener() {
@@ -789,7 +796,7 @@ public final class MainActivity extends Activity {
                 bottomEdgeScrim.setLayoutParams(botScrimLp);
 
                 tabBarLp.bottomMargin = sys.bottom + dp(12);
-                floatingTabBar.setLayoutParams(tabBarLp);
+                tabBarHost.setLayoutParams(tabBarLp);
 
                 statusLp.bottomMargin = sys.bottom + dp(86);
                 tvStatusPill.setLayoutParams(statusLp);
@@ -856,6 +863,7 @@ public final class MainActivity extends Activity {
             }
             if (rideSubButtons[i] != null) {
                 boolean active = (i == subIdx);
+                rideSubButtons[i].setSelected(active);
                 rideSubButtons[i].setBackground(active ? LiquidGlass.activeChip(this, 12f) : null);
                 rideSubButtons[i].setTextColor(active ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
             }
@@ -1096,6 +1104,7 @@ public final class MainActivity extends Activity {
         autoRow.addView(autoCol);
 
         swAutoBle = new Switch(this);
+        swAutoBle.setContentDescription(tvAutoTitle.getText());
         swAutoBle.setChecked(XossSyncStore.isAutoBleEnabled(this));
         swAutoBle.setOnCheckedChangeListener((buttonView, isChecked) -> {
             buttonView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -1625,6 +1634,7 @@ public final class MainActivity extends Activity {
         tv.setTextSize(12.5f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setPadding(dp(14), dp(6), dp(14), dp(6));
+        tv.setSelected(active);
         if (active) tv.setBackground(LiquidGlass.activeChip(this, 9f));
         LiquidGlass.attachPressPhysics(tv, false, reducedMotion);
         return tv;
@@ -1636,6 +1646,8 @@ public final class MainActivity extends Activity {
         if (routeMapView != null) routeMapView.setVisibility(showRoute ? View.VISIBLE : View.GONE);
         if (btnRouteColorMode != null) btnRouteColorMode.setVisibility(showRoute ? View.VISIBLE : View.GONE);
         if (segChartTab != null && segRouteTab != null) {
+            segChartTab.setSelected(!showRoute);
+            segRouteTab.setSelected(showRoute);
             segChartTab.setBackground(showRoute ? null : LiquidGlass.activeChip(this, 9f));
             segChartTab.setTextColor(showRoute ? LiquidGlass.C_TERTIARY : LiquidGlass.C_TEXT);
             segRouteTab.setBackground(showRoute ? LiquidGlass.activeChip(this, 9f) : null);
@@ -1831,6 +1843,7 @@ public final class MainActivity extends Activity {
         autoUpRow.addView(autoUpCol);
 
         Switch swAutoUpload = new Switch(this);
+        swAutoUpload.setContentDescription(tvAuTitle.getText());
         swAutoUpload.setChecked(isAutoUploadEnabled());
         swAutoUpload.setOnCheckedChangeListener((buttonView, isChecked) -> {
             buttonView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -2077,6 +2090,8 @@ public final class MainActivity extends Activity {
 
     private void updateTrainingPeriodTabs() {
         if (segTrain7d == null || segTrain30d == null) return;
+        segTrain7d.setSelected(!trainingMonthMode);
+        segTrain30d.setSelected(trainingMonthMode);
         segTrain7d.setBackground(trainingMonthMode ? null : LiquidGlass.activeChip(this, 9f));
         segTrain7d.setTextColor(trainingMonthMode ? LiquidGlass.C_TERTIARY : LiquidGlass.C_TEXT);
         segTrain30d.setBackground(trainingMonthMode ? LiquidGlass.activeChip(this, 9f) : null);
@@ -2298,6 +2313,7 @@ public final class MainActivity extends Activity {
         toggleRow.addView(tvEn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         final Switch sw = new Switch(this);
+        sw.setContentDescription(tvEn.getText());
         sw.setChecked(PrivacyCropStore.isEnabled(this));
         sw.setOnCheckedChangeListener((b, c) -> {
             b.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -2390,6 +2406,7 @@ public final class MainActivity extends Activity {
                 PrivacyCropStore.setRadiusMeters(MainActivity.this, rv);
                 for (int j = 0; j < radViews.length; j++) {
                     boolean sel = (radOptions[j] == rv);
+                    radViews[j].setSelected(sel);
                     radViews[j].setBackground(sel ? LiquidGlass.activeChip(MainActivity.this, 9f) : null);
                     radViews[j].setTextColor(sel ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
                 }
@@ -2433,6 +2450,7 @@ public final class MainActivity extends Activity {
                 PrivacyCropStore.setTrimSeconds(MainActivity.this, tvSec);
                 for (int j = 0; j < trimViews.length; j++) {
                     boolean sel = (trimOptions[j] == tvSec);
+                    trimViews[j].setSelected(sel);
                     trimViews[j].setBackground(sel ? LiquidGlass.activeChip(MainActivity.this, 9f) : null);
                     trimViews[j].setTextColor(sel ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
                 }
@@ -2490,6 +2508,7 @@ public final class MainActivity extends Activity {
         tvAu.setTextSize(14f);
         autoRow.addView(tvAu, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         final Switch swAuto = new Switch(this);
+        swAuto.setContentDescription(tvAu.getText());
         swAuto.setChecked(IntervalsClient.isAutoUploadEnabled(this));
         autoRow.addView(swAuto);
         box.addView(autoRow);
@@ -2857,6 +2876,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < segOffsetButtons.length; i++) {
             TextView seg = segOffsetButtons[i];
             if (seg == null) continue;
+            seg.setSelected(i == 2 && manualOffsetSec == 0L);
             if (i == 2 && manualOffsetSec == 0L) {
                 seg.setBackground(LiquidGlass.activeChip(this, 9f));
                 seg.setTextColor(LiquidGlass.C_TEXT);
@@ -4262,6 +4282,7 @@ public final class MainActivity extends Activity {
         t2.setTextColor(LiquidGlass.C_TERTIARY);
         t2.setTextSize(11.5f);
         col.addView(t2);
+        sw.setContentDescription(title + ". " + sub);
         row.addView(col);
         row.addView(sw);
         return row;
@@ -4306,6 +4327,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < chips.length; i++) {
             if (chips[i] == null) continue;
             boolean sel = (i == activeIdx);
+            chips[i].setSelected(sel);
             chips[i].setBackground(sel ? LiquidGlass.activeChip(this, 9f) : null);
             chips[i].setTextColor(sel ? LiquidGlass.C_TEXT : LiquidGlass.C_TERTIARY);
         }
@@ -5141,9 +5163,9 @@ public final class MainActivity extends Activity {
     private void showStatus(String msg, int color) {
         if (tvStatusPill == null || msg == null || msg.isEmpty()) return;
         mainHandler.removeCallbacks(hideStatusRunnable);
+        tvStatusPill.setVisibility(View.VISIBLE); // before the text, or screen readers miss the change
         tvStatusPill.setText(msg);
         tvStatusPill.setTextColor(color);
-        tvStatusPill.setVisibility(View.VISIBLE);
         tvStatusPill.animate().cancel();
         if (reducedMotion) {
             tvStatusPill.setAlpha(1f);
@@ -5154,7 +5176,16 @@ public final class MainActivity extends Activity {
             tvStatusPill.animate().alpha(1f).translationY(0f)
                     .setDuration(200).setInterpolator(easeOut).start();
         }
-        mainHandler.postDelayed(hideStatusRunnable, 3800L);
+        long showMs = 3800L;
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.view.accessibility.AccessibilityManager am =
+                    getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if (am != null) {
+                showMs = am.getRecommendedTimeoutMillis(
+                        3800, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT);
+            }
+        }
+        mainHandler.postDelayed(hideStatusRunnable, showMs);
     }
 
     private String queryDisplayName(Uri uri) {

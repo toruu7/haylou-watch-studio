@@ -72,6 +72,7 @@ except Exception:
     collect_watch_diagnostics = None
 from watchface_compiler import (
     MAX_WATCH_BIN_BYTES,
+    push_problem,
     compile_config_to_bin,
     decode_bin_preview,
     inspect_watchface_bin,
@@ -1270,7 +1271,10 @@ class StudioHandler(BaseHTTPRequestHandler):
                 budget_note = "" if info["within_flash_budget"] else f" (Warning: >{int(max_kb)} KB flash budget)"
                 message = f"Saved '{name}' ({size_kb} KB) to Presets.{budget_note}"
                 if auto_push:
-                    if not check_adb()["connected"]:
+                    problem = push_problem(bin_path, dev_id)
+                    if problem:
+                        message = f"Saved '{name}', but it was not sent to the phone. {problem}"
+                    elif not check_adb()["connected"]:
                         message = f"Saved '{name}' ({size_kb} KB), but no phone is connected — push skipped."
                     else:
                         pushed = push_bin_to_phone(bin_path, device=dev_id)
@@ -1398,6 +1402,10 @@ class StudioHandler(BaseHTTPRequestHandler):
                 if not valid_bin(raw):
                     self.send_json({"ok": False, "error": "Not a valid Watch 4S or Haylou RS5 .bin (bad header or too large)."}, 400)
                     return
+                problems = inspect_watchface_bin(raw)["errors"]
+                if problems:
+                    self.send_json({"ok": False, "error": f"This watch face file is damaged or not supported: {problems[0]}."}, 400)
+                    return
                 dev_id = detect_bin_device(raw)
                 pid = slugify(name)
                 pdir = safe_preset_dir(pid)
@@ -1441,6 +1449,10 @@ class StudioHandler(BaseHTTPRequestHandler):
                     bin_raw = zf.read("watchface.bin")
                     if not valid_bin(bin_raw):
                         self.send_json({"ok": False, "error": "Bundle contains an invalid .bin."}, 400)
+                        return
+                    problems = inspect_watchface_bin(bin_raw)["errors"]
+                    if problems:
+                        self.send_json({"ok": False, "error": f"The watch face in this bundle is damaged or not supported: {problems[0]}."}, 400)
                         return
                     meta = {}
                     if "meta.json" in names:
@@ -1489,7 +1501,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                                 json.dump(rebased, f, indent=2)
                         except Exception:
                             pass
-                    dev_id = meta.get("device") or detect_bin_device(bin_raw)
+                    dev_id = detect_bin_device(bin_raw)
                     with open(os.path.join(pdir, "meta.json"), "w", encoding="utf-8") as f:
                         json.dump({"name": name, "subtitle": meta.get("subtitle", "Shared Haylou dial"),
                                    "device": dev_id, "created_at": int(time.time())}, f, indent=2)
@@ -1532,6 +1544,10 @@ class StudioHandler(BaseHTTPRequestHandler):
                 raw_bin = bf.read()
             dev_id = "rs5" if is_rs5_bin(raw_bin) else "watch4s"
             dest_path = get_sideload_dest_path(bin_path=bin_path, device=dev_id)
+            problem = push_problem(bin_path, dev_id)
+            if problem:
+                self.send_json({"ok": False, "error": f"Not sent to the phone. {problem}"}, 400)
+                return
             if not check_adb()["connected"]:
                 self.send_json({"ok": False, "error": "No phone connected — check USB and USB debugging."}, 400)
                 return
