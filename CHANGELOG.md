@@ -7,6 +7,9 @@
 - Tests that execute the patcher's generated workout bytecode without needing the Haylou Fun APK.
 
 ### Fixed
+- **Signing key safety:** the whole `keystore/` folder is now git-ignored (the unencrypted `debug_key.pem` was not), and a missing `debug.keystore` is restored from its backup instead of being replaced by a new key that could not update an installed app.
+- **APK builds fail safely:** wrong, damaged or incomplete source APKs and unusable signing keys are rejected up front with a clear message. The finished APK is fully read back before it replaces the previous build, and the source APK can never be overwritten.
+- Studio's **APK Patcher** shows the actual reason when a build fails, blocks overlapping builds, and installs or shares the newest build.
 - Studio's **APK Patcher** tab now offers the XOSS G+ Gen2 Companion module (`--xoss-companion`). Previously, APKs built in the Studio left it out even with every box ticked, so VeloPulse never received Watch 4S heart rate for ride merging.
 
 ## 3.0.0 (VeloPulse 5.0.0, `versionCode 11`)

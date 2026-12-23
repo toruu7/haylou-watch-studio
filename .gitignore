@@ -2,8 +2,9 @@
 *.apk
 *.apk.unaligned
 *.idsig
-keystore/*.keystore
-keystore/*.jks
+keystore/
+debug_key.pem
+debug_cert.der
 
 # Personal watchface presets & captured official cloud dials
 presets/

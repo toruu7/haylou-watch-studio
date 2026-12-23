@@ -28,6 +28,11 @@ PADDING_ID = 0x42726577
 ALG_RSA_PKCS1_V1_5_SHA256 = 0x0103
 
 
+def _read_file(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def _len_prefixed(b: bytes) -> bytes:
     return struct.pack("<I", len(b)) + b
 
@@ -77,6 +82,17 @@ def _generate_rsa2048_self_signed():
 
 
 def load_or_create_signing_key(keystore_path: str, ks_pass: str = "android"):
+    """Load or create the signing key, and refuse a key that would yield an uninstallable APK."""
+    priv, cert_der = _load_or_create_signing_key(keystore_path, ks_pass)
+    if not isinstance(priv, rsa.RSAPrivateKey):
+        raise ValueError(f"The signing key in {keystore_path} is not an RSA key; only RSA keys are supported.")
+    cert_key = x509.load_der_x509_certificate(cert_der).public_key()
+    if not isinstance(cert_key, rsa.RSAPublicKey) or cert_key.public_numbers() != priv.public_key().public_numbers():
+        raise ValueError(f"The signing key and certificate in {keystore_path} do not belong together.")
+    return priv, cert_der
+
+
+def _load_or_create_signing_key(keystore_path: str, ks_pass: str = "android"):
     """
     Load (private_key, cert_der) from either:
       1. A directory containing `debug_key.pem` + `debug_cert.der` (auto-created if missing), OR
@@ -90,8 +106,8 @@ def load_or_create_signing_key(keystore_path: str, ks_pass: str = "android"):
         key_path = os.path.join(keystore_path, "debug_key.pem")
         cert_path = os.path.join(keystore_path, "debug_cert.der")
         if os.path.isfile(key_path) and os.path.isfile(cert_path):
-            priv = serialization.load_pem_private_key(open(key_path, "rb").read(), password=None)
-            cert_der = open(cert_path, "rb").read()
+            priv = serialization.load_pem_private_key(_read_file(key_path), password=None)
+            cert_der = _read_file(cert_path)
             return priv, cert_der
         print(f"[*] Generating fresh RSA-2048 debug key in {keystore_path}...")
         priv, cert = _generate_rsa2048_self_signed()
@@ -115,12 +131,12 @@ def load_or_create_signing_key(keystore_path: str, ks_pass: str = "android"):
     if keystore_path.lower().endswith(".pem"):
         cert_path = os.path.join(parent_dir, "debug_cert.der")
         if os.path.isfile(keystore_path) and os.path.isfile(cert_path):
-            priv = serialization.load_pem_private_key(open(keystore_path, "rb").read(), password=None)
-            return priv, open(cert_path, "rb").read()
+            priv = serialization.load_pem_private_key(_read_file(keystore_path), password=None)
+            return priv, _read_file(cert_path)
         raise FileNotFoundError(f"Expected PEM key ({keystore_path}) and sibling debug_cert.der ({cert_path})")
 
     if os.path.isfile(keystore_path):
-        raw = open(keystore_path, "rb").read()
+        raw = _read_file(keystore_path)
         # Try PKCS#12 directly (standard format produced by modern keytool & this script)
         try:
             pwd = ks_pass.encode("utf-8") if ks_pass is not None else None
@@ -133,16 +149,28 @@ def load_or_create_signing_key(keystore_path: str, ks_pass: str = "android"):
         sib_key = os.path.join(parent_dir, "debug_key.pem")
         sib_cert = os.path.join(parent_dir, "debug_cert.der")
         if os.path.isfile(sib_key) and os.path.isfile(sib_cert):
-            priv = serialization.load_pem_private_key(open(sib_key, "rb").read(), password=None)
-            return priv, open(sib_cert, "rb").read()
+            priv = serialization.load_pem_private_key(_read_file(sib_key), password=None)
+            return priv, _read_file(sib_cert)
         raise ValueError(
             f"Could not parse {keystore_path} as PKCS#12 (wrong password or legacy JKS format). "
             f"Convert with `keytool -importkeystore -deststoretype pkcs12` or point --keystore at a directory."
         )
 
-    # Create a fresh PKCS#12 debug.keystore + PEM/DER pair in pure Python (no Java needed!)
-    print(f"[*] Generating pure-Python PKCS#12 RSA-2048 keystore at {keystore_path}...")
-    priv, cert = _generate_rsa2048_self_signed()
+    sib_key = os.path.join(parent_dir, "debug_key.pem")
+    sib_cert = os.path.join(parent_dir, "debug_cert.der")
+    if os.path.isfile(sib_key) or os.path.isfile(sib_cert):
+        # Never replace the surviving copy: a new key cannot update an app signed with the old one
+        if not (os.path.isfile(sib_key) and os.path.isfile(sib_cert)):
+            raise ValueError(f"{keystore_path} is missing and only half of its backup is left in {parent_dir}.")
+        print(f"[*] Restoring {keystore_path} from debug_key.pem + debug_cert.der...")
+        with open(sib_key, "rb") as f:
+            priv = serialization.load_pem_private_key(f.read(), password=None)
+        with open(sib_cert, "rb") as f:
+            cert = x509.load_der_x509_certificate(f.read())
+    else:
+        # Create a fresh PKCS#12 debug.keystore + PEM/DER pair in pure Python (no Java needed!)
+        print(f"[*] Generating pure-Python PKCS#12 RSA-2048 keystore at {keystore_path}...")
+        priv, cert = _generate_rsa2048_self_signed()
     cert_der = cert.public_bytes(serialization.Encoding.DER)
     enc = serialization.BestAvailableEncryption(ks_pass.encode("utf-8")) if ks_pass else serialization.NoEncryption()
     p12_bytes = pkcs12.serialize_key_and_certificates(
@@ -154,6 +182,8 @@ def load_or_create_signing_key(keystore_path: str, ks_pass: str = "android"):
     )
     with open(keystore_path, "wb") as f:
         f.write(p12_bytes)
+    if os.path.isfile(sib_key):
+        return priv, cert_der
     # Also save PEM/DER copies alongside for easy inspection/reuse
     with open(os.path.join(parent_dir, "debug_key.pem"), "wb") as f:
         f.write(
@@ -217,7 +247,7 @@ def repack_align_and_sign_apk(
                 compress_type = info.compress_type
             entries.append((info, compress_type, crc, uncomp_size, comp_data))
 
-    src_bytes = open(src_apk, "rb").read()
+    src_bytes = _read_file(src_apk)
     body = bytearray()
     cd_records = bytearray()
 
@@ -386,7 +416,7 @@ def repack_align_and_sign_apk(
 
 def verify_apk_signatures(apk_path: str) -> dict:
     """Verify APK Signature Scheme v2 & v3 SHA-256 content digests and RSA signatures."""
-    data = open(apk_path, "rb").read()
+    data = _read_file(apk_path)
     eocd_off = data.rfind(b"PK\x05\x06")
     if eocd_off < 0:
         raise ValueError("Not a valid ZIP/APK (missing EOCD)")

@@ -56,17 +56,24 @@ Modular patch flags (default: --all):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import struct
 import sys
 import zipfile
+import zlib
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from apk_signer import repack_align_and_sign_apk, verify_apk_signatures
+try:
+    from apk_signer import load_or_create_signing_key, repack_align_and_sign_apk, verify_apk_signatures
+except ModuleNotFoundError as exc:
+    if (exc.name or "").split(".")[0] != "cryptography":
+        raise
+    sys.exit("[-] The 'cryptography' package is missing. Run: python -m pip install -r requirements.txt")
 from dex_patcher_lib import (
     DalvikAssembler,
     DexFile,
@@ -7627,6 +7634,70 @@ def parse_night_hours(spec: str) -> tuple[tuple[int, int], tuple[int, int]]:
     return out[0], out[1]
 
 
+class BuildError(RuntimeError):
+    """A build problem the user can act on; the message is shown without a traceback."""
+
+
+REQUIRED_DEX = ("classes.dex", "classes3.dex", "classes5.dex", "classes6.dex", "classes7.dex")
+
+
+def check_source_apk(src_apk: str) -> None:
+    """Reject anything that is not a complete Haylou Fun 4.0.8 APK before patching starts."""
+    if not os.path.isfile(src_apk):
+        raise BuildError(f"Source APK not found: {src_apk}\n    Pass --src <path/to/haylou-fun-v4-0-8.apk>")
+    try:
+        with zipfile.ZipFile(src_apk, "r") as zf:
+            names = set(zf.namelist())
+            damaged = zf.testzip()
+            manifest = zf.read("AndroidManifest.xml") if "AndroidManifest.xml" in names else b""
+    except (zipfile.BadZipFile, zlib.error, EOFError, OSError) as exc:
+        raise BuildError(f"{src_apk} is damaged or is not an APK ({exc}). Download it again.") from exc
+    if damaged:
+        raise BuildError(f"{src_apk} is damaged ({damaged} is corrupt). Download it again.")
+
+    def in_manifest(text: str) -> bool:
+        return text.encode("utf-16-le") in manifest or text.encode("utf-8") in manifest
+
+    if not in_manifest("com.yingsheng.hayloufun"):
+        raise BuildError(
+            f"{src_apk} is not a Haylou Fun APK. If you downloaded an .xapk or .apkm bundle, get the single .apk instead."
+        )
+    if not in_manifest("V4.0.8"):
+        raise BuildError(f"{src_apk} is a different Haylou Fun version. The patches only fit version 4.0.8.")
+    missing = [n for n in REQUIRED_DEX if n not in names]
+    if missing:
+        raise BuildError(f"{src_apk} is incomplete (missing {', '.join(missing)}). Use the full 4.0.8 APK.")
+
+
+def check_built_apk(src_apk: str, built_apk: str, replacements: dict) -> dict:
+    """Read the finished APK back: signatures, every entry, and the patched DEX headers."""
+    ver = verify_apk_signatures(built_apk)
+    if not (ver["v2"] and ver["v3"] and ver["cd_aligned_4k"]):
+        raise BuildError(f"The new APK failed its signature check: {ver}")
+    with zipfile.ZipFile(src_apk, "r") as src, zipfile.ZipFile(built_apk, "r") as out:
+        damaged = out.testzip()
+        if damaged:
+            raise BuildError(f"The new APK is damaged at {damaged}.")
+        built = {i.filename: i.CRC for i in out.infolist()}
+        for info in src.infolist():
+            fn = info.filename
+            if fn in replacements or fn.startswith("META-INF/"):
+                continue
+            if built.get(fn) != info.CRC:
+                raise BuildError(f"The new APK lost or changed {fn}.")
+        for fn, data in replacements.items():
+            dex = out.read(fn)
+            if (
+                dex != data
+                or dex[:4] != b"dex\n"
+                or struct.unpack_from("<I", dex, 32)[0] != len(dex)
+                or struct.unpack_from("<I", dex, 8)[0] != zlib.adler32(dex[12:]) & 0xFFFFFFFF
+                or dex[12:32] != hashlib.sha1(dex[32:]).digest()
+            ):
+                raise BuildError(f"The patched {fn} is not a valid DEX file.")
+    return ver
+
+
 def build_modded_apk(
     src_apk: str,
     out_apk: str,
@@ -7646,10 +7717,19 @@ def build_modded_apk(
     hrv_active: bool = True,
     hourly_charts: bool = True,
 ) -> str:
-    if not os.path.isfile(src_apk):
-        print(f"[-] Source APK not found: {src_apk}")
-        print("    Pass --src <path/to/haylou-fun-v4-0-8.apk>")
-        sys.exit(1)
+    check_source_apk(src_apk)
+    if os.path.normcase(os.path.realpath(src_apk)) == os.path.normcase(os.path.realpath(out_apk)):
+        raise BuildError("The output path is the source APK itself. Choose another --out so the original is kept.")
+    # Load the key first, so a wrong password fails now instead of after all the patching
+    key_files = (keystore_path, os.path.join(os.path.dirname(os.path.abspath(keystore_path)), "debug_key.pem"))
+    new_key = not any(os.path.exists(p) for p in key_files)
+    try:
+        load_or_create_signing_key(keystore_path, ks_pass=ks_pass)
+    except (ValueError, TypeError, OSError) as exc:
+        raise BuildError(f"Cannot use the signing key: {exc}") from exc
+    if new_key:
+        print("[!] Created a new signing key. Back it up: only APKs signed with it can update this install.")
+        print("    A Haylou Fun signed with another key must be uninstalled first (sync your data before that).")
 
     replacements = {}
     print(f"[*] Reading source APK: {src_apk}")
@@ -7714,17 +7794,42 @@ def build_modded_apk(
             replacements["classes7.dex"] = c7
 
     print(f"[*] Repackaging, 4B/4KB-aligning, and v2/v3 signing -> {out_apk} (100% pure Python)...")
-    repack_align_and_sign_apk(src_apk, out_apk, replacements, keystore_path, ks_pass=ks_pass)
-
-    ver = verify_apk_signatures(out_apk)
-    assert ver["v2"] and ver["v3"] and ver["cd_aligned_4k"], f"APK signature self-check failed: {ver}"
+    # Build beside the target and move it into place only once it passes, so a failed or
+    # interrupted build never leaves a broken APK behind or replaces the last good one
+    partial = f"{os.path.splitext(out_apk)[0]}.{os.getpid()}.partial.apk"
+    try:
+        repack_align_and_sign_apk(src_apk, partial, replacements, keystore_path, ks_pass=ks_pass)
+        ver = check_built_apk(src_apk, partial, replacements)
+        os.replace(partial, out_apk)
+    except OSError as exc:
+        raise BuildError(f"Could not write {out_apk}: {exc}") from exc
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
     size_mb = os.path.getsize(out_apk) / (1024 * 1024)
     print(f"[+] Verified APK Signature Scheme v2 + v3 (4KB CD aligned, SHA-256: {ver['digest_sha256'][:16]}...)")
     print(f"\n[SUCCESS] Built signed APK: {out_apk} ({size_mb:.2f} MB)")
     return out_apk
 
 
+def _build_or_exit(**options) -> None:
+    """Run the build; report problems in plain words with exit code 1 instead of a traceback."""
+    try:
+        build_modded_apk(**options)
+    except BuildError as exc:
+        sys.exit(f"[-] {exc}\n    No APK was written.")
+    except (AssertionError, KeyError, IndexError, RuntimeError, ValueError, struct.error) as exc:
+        detail = str(exc) or type(exc).__name__
+        sys.exit(
+            "[-] This APK's code does not match the official Haylou Fun 4.0.8, so it cannot be patched safely.\n"
+            f"    Use an unmodified 4.0.8 APK. Detail: {type(exc).__name__}: {detail}\n    No APK was written."
+        )
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):  # file paths may hold characters the console cannot show
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(
         description="Zero-dependency pure-Python Haylou Fun v4.0.8 APK patcher & v2/v3 signer"
     )
@@ -7829,7 +7934,7 @@ def main():
         else DEFAULT_OUT_NOCLOCK
     )
 
-    build_modded_apk(
+    _build_or_exit(
         src_apk=args.src,
         out_apk=out_path,
         keystore_path=args.keystore,
