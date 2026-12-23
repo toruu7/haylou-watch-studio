@@ -41,7 +41,8 @@ Modular patch flags (default: --all):
                   Exercise Load / EPOC, Recovery Time (minutes), Per-Workout VO2 Max,
                   missing workout HR stats (avr/max/min from heartrate[]), and 10-second
                   moving GPS speed streams (SportTable.speedArray / SportNetBean.speedList)
-                  for cycling rides (live before Cloud upload + 30-day backfill); also fixes
+                  for every GPS workout, plus pace for runs, walks and hikes (SportTable.spaceArray /
+                  SportNetBean.paceList; live before Cloud upload + 30-day backfill); also fixes
                   Health Connect Sleep sync crashes on Watch 4S zero-duration sleep stages.
   --hrv-active    classes6/7.dex: Stress-derived 30-min HRV engine (HrvTable from Watch 4S's
                   24/7 PPG Stress + quiet HR) and Hourly Active/Standing Hours engine
@@ -4049,9 +4050,14 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     Walks the last 30 days of ALL workouts (idempotently, and runs live inside CommonUtil.z
     before Haylou Cloud upload) and populates the fields Watch 4S leaves blank:
       Stage A) Missing HR summary stats (avrHeartRate, maxHeartRate, minHeartRate) from heartrate[]
-      Stage B) Cycling 10-second moving GPS speed stream (SportTable.speedArray = SportNetBean.speedList,
-               native (int)(kmh * 100) units) from SportTable.points, unlocking Haylou Fun's Speed
-               Line Chart + Max Speed card and supplying speedList to Haylou Cloud
+      Stage B) 10-second moving GPS speed stream (SportTable.speedArray =
+               SportNetBean.speedList, native (int)(kmh * 100) units) from SportTable.points for
+               every sport with a GPS track, unlocking Haylou Fun's Speed Line Chart + Max Speed card for rides and supplying
+               speedList to Haylou Cloud
+      Stage B2) Pace stream (SportTable.spaceArray = SportNetBean.paceList, native seconds
+               per km) derived from speedArray, for every sport that has a Pace Chart in Haylou Fun
+               (runs, walks, hikes...), and for Haylou Cloud.
+               Watch-reported pace is never overwritten.
       Stage C) The 4 native SportDetailActivity analytics panels:
         1) Aerobic & Anaerobic Training Effect (0.2-5.0) -> SportTable.effectInfo ("X.Y_A.B")
         2) Exercise Load / EPOC (5-450)                  -> SportTable.sportsLoad ("<int>")
@@ -4087,6 +4093,22 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
         a.label(f"wa_sp_{pfx}_rst")
         a.const_float(33, 0.0)
         a.const_wide16(31, 0)
+
+    def _emit_skip_if_samples(pfx: str, getter: str, present: str) -> None:
+        # Jump to `present` if the int[] has any non-zero sample; fall through when it is null,
+        # empty or all zeros (Haylou Fun itself treats an all-zero series as "no data").
+        a.invoke_virtual([14], refs[getter])
+        a.move_result_object(0)
+        a.if_eqz(0, f"wa_{pfx}_none")
+        a.array_length(1, 0)
+        a.const4(2, 0)
+        a.label(f"wa_{pfx}_scan")
+        a.if_ge(2, 1, f"wa_{pfx}_none")
+        a.aget(3, 0, 2)
+        a.if_nez(3, present)
+        a.add_int_lit8(2, 2, 1)
+        a.goto16(f"wa_{pfx}_scan")
+        a.label(f"wa_{pfx}_none")
 
     # Load AppDatabase (v29), SportDao (v28), HeartRateDataDao (v27)
     a.sget_object(0, refs["F_APPDB_A"])
@@ -4283,31 +4305,24 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     a.invoke_virtual([14, 10], refs["M_SPORT_SET_MINHR"])
     a.const16(37, 1)
 
-    # ---- Stage B: Populate missing cycling speedArray ((int)(kmh * 100)) from 10s GPS windows ----
+    # ---- Stage B: Populate missing speedArray for any sport with GPS ((int)(kmh * 100)) from 10s GPS windows ----
     a.label("wa_speed_stage")
     a.invoke_virtual([14], refs["M_SPORT_GET_TYPE"])
     a.move_result(1)
-    a.sget_object(0, refs["F_STM_INST"])
-    a.invoke_virtual([0, 1], refs["M_STM_MAIN_TYPE"])
+    a.sget_object(0, refs["F_ITEM_PACE_CHART"])
+    a.invoke_static([1, 0], refs["M_SPORT_HAS_ITEM"])
     a.move_result(0)
-    a.const4(1, 2)
-    a.if_ne(0, 1, "wa_analytics_stage")
+    a.move(38, 0)  # v38 = 1 when Haylou Fun shows a Pace Chart for this sport (runs, walks, hikes...)
 
-    a.invoke_virtual([14], refs["M_SPORT_GET_SPEEDARR"])
-    a.move_result_object(0)
-    a.if_eqz(0, "wa_sp_need_spd")
-    a.array_length(0, 0)
-    a.if_gtz(0, "wa_analytics_stage")
-
-    a.label("wa_sp_need_spd")
+    _emit_skip_if_samples("spd", "M_SPORT_GET_SPEEDARR", "wa_pace_stage")
     a.invoke_virtual([14], refs["M_SPORT_GET_POINTS"])
     a.move_result_object(0)
-    a.if_eqz(0, "wa_analytics_stage")
+    a.if_eqz(0, "wa_pace_stage")
     a.move_object(30, 0)
     a.invoke_interface([0], refs["M_LIST_SIZE"])
     a.move_result(12)  # v12 = ptsSize
     a.const4(1, 5)
-    a.if_lt(12, 1, "wa_analytics_stage")
+    a.if_lt(12, 1, "wa_pace_stage")
 
     # Allocate temp int[min(ptsSize, 4000)] in v36 (v35 = bufLen) and float[3] in v8
     a.move(0, 12)
@@ -4371,6 +4386,10 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     a.if_ltz(3, "wa_sp_pt_next")  # reject negative or NaN
     a.long_to_float(1, 9)   # v1 = (float) dtMs
     a.const_float(2, 0.025) # 25 m/s = 90 km/h spike guard
+    a.move(3, 38)
+    a.if_eqz(3, "wa_sp_guard_ok")
+    a.const_float(2, 0.010) # 10 m/s = 36 km/h spike guard (sports on foot)
+    a.label("wa_sp_guard_ok")
     a.mul_float_2addr(2, 1)
     a.cmpl_float(3, 0, 2)
     a.if_gtz(3, "wa_sp_pt_next")
@@ -4406,7 +4425,7 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     a.label("wa_sp_build_arr")
     a.move(0, 34)
     a.const4(1, 3)
-    a.if_lt(0, 1, "wa_analytics_stage")
+    a.if_lt(0, 1, "wa_pace_stage")
     a.new_array(2, 0, refs["T_INT_ARR"])
     a.const4(3, 0)
     a.label("wa_sp_cp_loop")
@@ -4417,6 +4436,34 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
     a.goto16("wa_sp_cp_loop")
     a.label("wa_sp_cp_done")
     a.invoke_virtual([14, 2], refs["M_SPORT_SET_SPEEDARR"])
+    a.const16(37, 1)
+
+    # ---- Stage B2: Populate missing spaceArray (seconds per km) from speedArray ----
+    a.label("wa_pace_stage")
+    a.move(0, 38)
+    a.if_eqz(0, "wa_analytics_stage")
+    _emit_skip_if_samples("pc", "M_SPORT_GET_SPACEARR", "wa_analytics_stage")
+    # Needs real speed samples: an all-zero speedArray must not become a fake 1800 s/km pace
+    _emit_skip_if_samples("ps", "M_SPORT_GET_SPEEDARR", "wa_pc_build")
+    a.goto16("wa_analytics_stage")
+    a.label("wa_pc_build")  # v0 = speedArray, v1 = its length
+    a.new_array(2, 1, refs["T_INT_ARR"])
+    a.const4(3, 0)
+    a.label("wa_pc_loop")
+    a.if_ge(3, 1, "wa_pc_done")
+    a.aget(4, 0, 3)
+    # Below 2 km/h (standing or shuffling) -> 1800 s/km, the slowest pace Haylou Fun charts
+    a.const16(5, 1800)
+    a.const16(6, 200)
+    a.if_lt(4, 6, "wa_pc_put")
+    a.const32(5, 360000)  # 3600 s/h * 100 -> s/km = 360000 / (kmh * 100)
+    a.div_int_2addr(5, 4)
+    a.label("wa_pc_put")
+    a.aput(5, 2, 3)
+    a.add_int_lit8(3, 3, 1)
+    a.goto16("wa_pc_loop")
+    a.label("wa_pc_done")
+    a.invoke_virtual([14, 2], refs["M_SPORT_SET_SPACEARR"])
     a.const16(37, 1)
 
     # ---- Stage C: Workout Analytics (Training Effect, Exercise Load, Recovery Time, VO2 Max) ----
@@ -4717,8 +4764,8 @@ def _build_workout_analytics_insns(refs: dict, pad_words: int) -> bytes:
 
 def patch_classes6_workout_analytics(dex_bytes: bytes) -> bytes:
     """
-    Patch classes6.dex with Workout Analytics Engine (HR summary stats, cycling 10s GPS
-    speedArray/speedList, Aerobic/Anaerobic Training Effect, Exercise Load / EPOC,
+    Patch classes6.dex with Workout Analytics Engine (HR summary stats, 10s GPS
+    speedArray/speedList, pace spaceArray/paceList, Aerobic/Anaerobic Training Effect, Exercise Load / EPOC,
     Recovery Time, and Per-Workout VO2 Max for all Watch 4S workouts).
     """
     print("[*] Patching classes6.dex (Workout Analytics: HR Stats + Speed Chart + TE/Load/Recovery/VO2)...")
@@ -4734,7 +4781,6 @@ def patch_classes6_workout_analytics(dex_bytes: bytes) -> bytes:
         "T_FLOAT_ARR": d6.find_idx("type", "[F"),
         "T_SB": d6.find_idx("type", "Ljava/lang/StringBuilder;"),
         "F_APPDB_A": d6.find_idx("field", "Lcom/liesheng/AppDatabase;->a:Lcom/liesheng/AppDatabase$a;"),
-        "F_STM_INST": d6.find_idx("field", "Lcom/liesheng/hayloufun/sport/data/SportTypeManager;->INSTANCE:Lcom/liesheng/hayloufun/sport/data/SportTypeManager;"),
         "M_APPDB_B": d6.find_idx("method", "Lcom/liesheng/AppDatabase$a;->b()Lcom/liesheng/AppDatabase;"),
         "M_APPDB_SPORT_DAO": d6.find_idx("method", "Lcom/liesheng/AppDatabase;->u()Lcom/liesheng/lib_room/dao/SportDao;"),
         "M_APPDB_HR_DAO": d6.find_idx("method", "Lcom/liesheng/AppDatabase;->l()Lcom/liesheng/lib_room/dao/HeartRateDataDao;"),
@@ -4748,7 +4794,9 @@ def patch_classes6_workout_analytics(dex_bytes: bytes) -> bytes:
         "M_VO2_GET": d6.find_idx("method", "Lcom/liesheng/lib_room/table/Vo2MaxTable;->getMaxMet()I"),
         "M_USER_ALL": d6.find_idx("method", "Lcom/liesheng/lib_room/dao/UserInfoDao;->getAllUserInfo()Ljava/util/List;"),
         "M_USER_AGE": d6.find_idx("method", "Lcom/liesheng/lib_room/table/UserInfoTable;->getAge()I"),
-        "M_STM_MAIN_TYPE": d6.find_idx("method", "Lcom/liesheng/hayloufun/sport/data/SportTypeManager;->getMainTypeByType(I)I"),
+        # Haylou Fun's own "does this sport show this item?" rule, and SportDataItem.PACE_CHART
+        "M_SPORT_HAS_ITEM": d6.find_idx("method", "Ly7/b;->b(ILcom/liesheng/lib_common/sport/SportDataItem;)Z"),
+        "F_ITEM_PACE_CHART": d6.find_idx("field", "Lcom/liesheng/lib_common/sport/SportDataItem;->v:Lcom/liesheng/lib_common/sport/SportDataItem;"),
         "M_SPORT_GET_TYPE": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getType()I"),
         "M_SPORT_GET_DUR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getDuration()I"),
         "M_SPORT_GET_HRARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getHeartrate()[I"),
@@ -4760,6 +4808,8 @@ def patch_classes6_workout_analytics(dex_bytes: bytes) -> bytes:
         "M_SPORT_SET_MINHR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setMinHeartRate(I)V"),
         "M_SPORT_GET_SPEEDARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getSpeedArray()[I"),
         "M_SPORT_SET_SPEEDARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setSpeedArray([I)V"),
+        "M_SPORT_GET_SPACEARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getSpaceArray()[I"),
+        "M_SPORT_SET_SPACEARR": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setSpaceArray([I)V"),
         "M_SPORT_GET_POINTS": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getPoints()Ljava/util/List;"),
         "M_SPORT_GET_EFFECT": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->getEffectInfo()Ljava/lang/String;"),
         "M_SPORT_SET_EFFECT": d6.find_idx("method", "Lcom/liesheng/lib_room/table/SportTable;->setEffectInfo(Ljava/lang/String;)V"),

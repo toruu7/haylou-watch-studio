@@ -62,10 +62,11 @@ Adds a 3rd **Resting Heart Rate** card alongside Heart Rate Range and Average He
 ### 4. `--vitality-vo2` (Vitality Score / PAI + VO2 Max Engine)
 Adds on-device calculation engines in `classes6.dex` that compute daily PAI (Personal Activity Intelligence) and VO2 Max from Watch 4S heart rate records — backfilling up to 30 days on Home launch and updating live on every BLE HR sync.
 
-### 5. `--workout-analytics` (Training Effect, EPOC, HR Stats & Cycling Speed Chart)
+### 5. `--workout-analytics` (Training Effect, EPOC, HR Stats, GPS Speed & Pace Charts)
 Computes the workout metrics Watch 4S leaves blank in `SportDetailActivity` (runs live before Haylou Cloud upload + 30-day backfill on Home launch):
 - **HR Summary Stats**: Populates missing `SportTable.avrHeartRate`, `maxHeartRate`, and `minHeartRate` directly from the workout's `heartrate[]` samples (45–225 bpm).
-- **Cycling GPS Speed Stream (`speedArray` / `speedList`)**: Computes smoothed 10-second moving GPS speed samples in native `(int)(km/h * 100)` units (spike-rejected `> 90 km/h`, skipping `> 30s` stop gaps) from `SportTable.points`, unlocking Haylou Fun's native **Speed Line Chart** & **Fastest Speed** metric and supplying `speedList` to Haylou Cloud.
+- **GPS Speed Stream for every GPS activity (`speedArray` / `speedList`)**: Computes smoothed 10-second moving GPS speed samples in native `(int)(km/h * 100)` units (spike-rejected `> 90 km/h`, or `> 36 km/h` for sports with a pace chart, skipping `> 30s` stop gaps) from `SportTable.points`, unlocking Haylou Fun's native **Speed Line Chart** & **Fastest Speed** metric for rides and supplying `speedList` to Haylou Cloud.
+- **Pace Stream (`spaceArray` / `paceList`)**: Every sport that has a pace chart in Haylou Fun (runs, walks, hikes; decided by the app's own `y7.b.b(type, PACE_CHART)` rule) also gets pace in native seconds per km (capped at 30:00 /km below 2 km/h) for Haylou Fun's **Pace Chart** and Haylou Cloud. Pace reported by the watch is never overwritten; missing or all-zero series are filled.
 - **Training Analytics**: Computes **Aerobic & Anaerobic Training Effect (`0.2–5.0`)**, **Exercise Load / EPOC**, **Recovery Time (minutes)**, and **Per-Workout VO2 Max**.
 
 ### 5b. Health Connect Sleep Zero-Duration Stage Fix *(always applied on `classes6.dex`)*

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+- `--workout-analytics` now covers every activity with a GPS track, not just cycling: a 10-second speed stream, plus a matching pace stream (seconds per km) for runs, walks, hikes and any other activity with a pace chart in Haylou Fun, are filled in before the Haylou Cloud upload when the watch leaves them blank, aimed at the blocky per-kilometre Strava pace graph on runs (#1). Activities already on Strava do not change.
+- Tests that execute the patcher's generated workout bytecode without needing the Haylou Fun APK.
+
 ### Fixed
 - Studio's **APK Patcher** tab now offers the XOSS G+ Gen2 Companion module (`--xoss-companion`). Previously, APKs built in the Studio left it out even with every box ticked, so VeloPulse never received Watch 4S heart rate for ride merging.
 
