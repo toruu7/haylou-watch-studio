@@ -92,7 +92,8 @@ WIRELESS_SHARE_PORT = int(os.environ.get("STUDIO_SHARE_PORT", "8468"))
 ALLOWED_PATCH_FLAGS = {
     "--noclock", "--unlock-cards", "--rhr", "--vitality-vo2",
     "--workout-analytics", "--hrv-active", "--hourly-charts",
-    "--night-raise-to-wake", "--cycling-fixes", "--voip-calls", "--all",
+    "--night-raise-to-wake", "--cycling-fixes", "--xoss-companion",
+    "--voip-calls", "--all",
 }
 _uploaded_src_apk = {"path": "", "name": ""}
 _wireless_state = {"server": None, "thread": None, "apk_path": "", "lock": threading.Lock()}

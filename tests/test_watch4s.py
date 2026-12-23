@@ -458,6 +458,19 @@ class TestStudioSecurity(unittest.TestCase):
         self.assertTrue(studio_server.origin_allowed({"Origin": f"http://127.0.0.1:{studio_server.PORT}"}))
         self.assertFalse(studio_server.origin_allowed({"Origin": "https://evil.example"}))
 
+    def test_studio_patcher_offers_every_patch_module(self):
+        import inspect
+        import re
+        import patch_and_build_apk
+
+        params = inspect.signature(patch_and_build_apk.build_modded_apk).parameters.values()
+        modules = {"--" + p.name.replace("_", "-") for p in params if isinstance(p.default, bool)}
+        self.assertIn("--xoss-companion", modules)
+        with open(os.path.join(STUDIO_DIR, "index.html"), encoding="utf-8-sig") as f:
+            offered = set(re.findall(r'type="checkbox" value="(--[a-z0-9-]+)"', f.read()))
+        self.assertEqual(offered, modules)
+        self.assertEqual(studio_server.ALLOWED_PATCH_FLAGS - {"--all"}, modules)
+
 
 class TestJieliFirmwareUnpacker(unittest.TestCase):
     def test_lfsr_and_sfc_xor_roundtrip_across_0x400_boundary(self):

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Studio's **APK Patcher** tab now offers the XOSS G+ Gen2 Companion module (`--xoss-companion`). Previously, APKs built in the Studio left it out even with every box ticked, so VeloPulse never received Watch 4S heart rate for ride merging.
+
 ## 3.0.0 (VeloPulse 5.0.0, `versionCode 11`)
 
 ### Added
